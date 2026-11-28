@@ -7,6 +7,28 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.29.0"
+date = "2026-11-28"
+title = "Des paquets écrits par des agents, relus, rangés au catalogue"
+summary = "Paquet « workshop » : un agent écrit un paquet (commandes et rôles), un agent de sécurité cherche à le refuser, un agent catalogue le range avec sa revue. Rien ne s'installe tout seul : vous lisez et installez, hors du maître."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Rôle `workshop/author` : écrit un paquet dans son dossier d'après un besoin. Il reçoit le format et les règles d'écriture comme fichier de son rôle, et `check-pack`, qui lit un paquet exactement comme l'installation."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Rôle `workshop/security` : lit un paquet en entier et répond « NO OBJECTION » ou une liste d'objections avec fichier et ligne. Il ne fait que lire."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Rôle `workshop/catalogue` : `submit-pack` range une copie du paquet sous son identifiant, `rule-pack` consigne « accepté » ou « refusé » avec la revue, `list-shelf` montre l'étagère et signale une copie changée après coup."
+
+[[release.changes]]
+kind = "attention"
+text = "Un paquet accepté attend sous `<étagère>/accepted`. Pour l'utiliser, hors du maître : `talixio-agent pack show <nom> --from <étagère>/accepted` (comparez l'identifiant à celui de la revue, lisez les scripts), puis `pack install`. Les relecteurs sont des modèles : votre lecture reste la barrière."
+
+[[release]]
 version = "0.28.0"
 date = "2026-11-28"
 title = "Des conteneurs qu'un agent se fabrique, et des fichiers avec les rôles"

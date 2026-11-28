@@ -93,6 +93,10 @@ est conçu.
   Dockerfile, le construit et le lance sur un dossier, dans un conteneur jetable et fermé : rien
   à installer par tâche. Sur une machine à part par ssh (conseillé), ou sur le Docker du maître.
   Un rôle de paquet peut aussi apporter des fichiers (un Dockerfile, des réglages) à son agent.
+- **Des paquets écrits par des agents.** Avec le paquet `workshop` livré, un agent écrit un
+  nouveau paquet (commandes et rôles), un relecteur de sécurité cherche à le refuser, et un
+  agent catalogue le range sur une étagère avec sa revue. Rien ne s'installe tout seul : vous
+  le lisez et l'installez, hors du maître.
 - **Des secrets pour les commandes.** Un jeton ou un mot de passe va à une commande d'un paquet
   installé, le temps d'un lancement, jamais à un modèle : ajouté chez le maître (page
   « Secrets »), lié à une commande et à des rôles, scellé jusqu'à l'agent qui lance la commande,

@@ -389,7 +389,7 @@ Manifest fields are single-line, bounded and free of control characters, or the 
 | `pack tui` | Full-screen browser over the same operations and checks: `i` install, `r` remove, `v` verify, `q` quit, each change confirmed explicitly. It shows whether the source is signed and how much of a pack's text has been read. |
 | `pack keygen --out <file>`, `pack publish --from <packs> --out <dir> --key-file <file>` | For publishers: create a signing key (private part in a 0600 file) and write a signed repository. |
 
-Sources: the packs embedded in the executable (`catalogue`, `audit`, `notify`, `docker`, `task`), a local directory
+Sources: the packs embedded in the executable (`catalogue`, `audit`, `notify`, `docker`, `task`, `workshop`), a local directory
 (`--from`, unsigned), or a signed repository (`--depot` with `--key`). Destination: `--dir`,
 `TALIXIO_PACKS`, or `/opt/talixio/packs` as root with the dedicated account. An installed role is
 named `pack/role`: `spawn_agent` with that name gives the child the role's instructions and
@@ -463,6 +463,19 @@ may also name a command of another installed pack (`commands = ["task/build-task
 pack with one role, a Dockerfile and settings, and no script, then stands on the commands of
 `task`. The master does not start if a named command is not installed. Files that go with a
 command need nothing new: a command reads them from its pack's directory.
+
+**The `workshop` pack.** Lets agents prepare new packs while installing stays the operator's.
+Three roles. `author` writes a pack in its directory; the format and the writing rules reach it
+as a file of its role. `security` reads a pack whole and tries to refuse it; it only reads.
+`catalogue` keeps a shelf: a copy of each submitted pack under its identifier, its reviews,
+and a ruling. Four commands. `check-pack` reads a directory with the very code of the
+installation and lists the places a reviewer must read, without judging. `submit-pack` stores
+the copy. `rule-pack` records "accepted" or "refused" with the review, after checking that the
+copy is still the one submitted, and lays an accepted pack out under `<shelf>/accepted`.
+`list-shelf` shows the shelf and flags a copy changed after its ruling. Nothing here installs
+anything: section 3.5 holds unchanged. The operator, outside the master, runs `pack show
+--from <shelf>/accepted`, compares the identifier with the review, reads, and installs. That
+reading is the control: reviewers are models, and the shelf is a directory an agent can write.
 
 **The `notify` pack.** Sends work out of the cluster. `send-mail <file> [subject]` sends one
 file as an attachment (10 MiB at most) over an encrypted SMTP connection only;
@@ -565,6 +578,7 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | 37–39 | Packs are installed by the operator, never by the master; hashes verified at start and at each call; installed roles are shown read-only; with the dedicated account, everything the master reads is owned by root. | The master cannot extend its own powers, and file ownership enforces it. |
 | 46 | The master builds the image its agents work in, by a pack command, from the Dockerfile of an operator-installed pack. | Tools live in a disposable agent container, not beside the master; no model writes what gets installed. |
 | 47, 48 | An agent builds and runs containers from a Dockerfile it wrote, through two pack commands, on a separate machine by ssh or on the master's Docker; a role brings files and may use commands of another pack. | No pack to install per job, while an agent still launches nothing but pack commands; the operator decides where builds run and whether a run has network. |
+| 49 | Agents write packs, a reviewer agent tries to refuse them, a catalogue agent keeps them with a ruling; installation stays a manual act outside the master. | New commands and roles can be prepared by the cluster without the master ever gaining a command by itself. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews

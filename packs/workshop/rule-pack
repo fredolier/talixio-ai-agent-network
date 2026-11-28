@@ -1,0 +1,43 @@
+#!/bin/bash
+# Records the outcome of the review of a submitted pack: "accepted" or "refused", with the
+# review that says why. The copy on the shelf must still be the one that was submitted. An
+# accepted pack is also laid out under <shelf>/accepted/<name>, where the operator, and nobody
+# else, may take it from (talixio-agent pack show / pack install --from <shelf>/accepted).
+# Nothing here installs anything: the master never gains a command by this.
+# Usage: rule-pack <shelf> <name> <identifier, 12 digits> accepted|refused <review file>
+ME=rule-pack
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+[ $# -eq 5 ] || die "usage: rule-pack <shelf> <name> <identifier> accepted|refused <review file>"
+shelf="$1"; pack="$2"; short="$3"; ruling="$4"; review="$5"
+shelf_ok "$shelf"
+[[ "$pack" =~ $NAME ]] || die "not a pack name"
+[[ "$short" =~ ^[0-9a-f]{12}$ ]] || die "the identifier is the 12 digits submit-pack printed"
+[ "$ruling" = accepted ] || [ "$ruling" = refused ] || die "the ruling is accepted or refused"
+[ -f "$review" ] && [ ! -L "$review" ] || die "the review is a file"
+size="$(wc -c < "$review")"
+[ "$size" -ge 200 ] && [ "$size" -le 200000 ] || die "a review says what was read and why (200 characters at least, 200 000 at most)"
+entry="$shelf/$pack/$short"
+[ -d "$entry/src/$pack" ] && [ ! -L "$shelf/$pack" ] && [ ! -L "$entry" ] && [ ! -L "$entry/src" ] || die "no such pack on the shelf: see list-shelf"
+take "$entry/src/$pack" again
+[ "${id:0:12}" = "$short" ] || die "the copy on the shelf is no longer the pack that was submitted (identifier ${id:0:12}): submit it again"
+cp "$review" "$work/review.md"
+[ ! -L "$entry/review.md" ] || rm -f "$entry/review.md"
+plain < "$work/review.md" > "$entry/review.md"
+echo "$ruling $(date +%s) $id $version" > "$entry/status"
+if [ "$ruling" = accepted ]; then
+    [ ! -L "$shelf/accepted" ] || die "the shelf holds a link where a directory should be"
+    mkdir -p "$shelf/accepted"
+    [ ! -L "$shelf/accepted/$pack" ] || rm -f "$shelf/accepted/$pack"
+    rm -rf "$shelf/accepted/$pack"
+    cp -R "$work/again/$pack" "$shelf/accepted/$pack"
+    echo "accepted: $pack version $version, identifier $id"
+    echo "for the operator, outside the master: talixio-agent pack show $pack --from $shelf/accepted (the identifier must be the one above), then pack install $pack --from $shelf/accepted"
+else
+    # a refused version is not left where the operator takes packs from
+    if [ -d "$shelf/accepted/$pack" ] && [ ! -L "$shelf/accepted/$pack" ] && [ ! -L "$shelf/accepted" ]; then
+        mkdir "$work/was"; cp -R "$shelf/accepted/$pack" "$work/was/$pack"
+        was="$("$TALIXIO_AGENT" pack show "$pack" --from "$work/was" 2>/dev/null | sed -n 's/^Identifiant : \([0-9a-f]\{64\}\)$/\1/p' | head -n 1)"
+        [ "$was" != "$id" ] || rm -rf "$shelf/accepted/$pack"
+    fi
+    echo "refused: $pack version $version, identifier $id"
+fi

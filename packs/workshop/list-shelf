@@ -1,0 +1,24 @@
+#!/bin/bash
+# Lists what the shelf holds: each submitted pack, its version, its identifier, its status, and
+# whether the copy is still the one that was submitted and ruled on.
+# Usage: list-shelf <shelf>
+ME=list-shelf
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+[ $# -eq 1 ] || die "usage: list-shelf <shelf>"
+shelf="$1"; shelf_ok "$shelf"
+count=0
+for entry in "$shelf"/*/*/; do
+    entry="${entry%/}"; short="$(basename "$entry")"; pack="$(basename "$(dirname "$entry")")"
+    [[ "$pack" =~ $NAME ]] && [[ "$short" =~ ^[0-9a-f]{12}$ ]] && [ ! -L "$entry" ] && [ ! -L "$shelf/$pack" ] || continue
+    count=$((count + 1)); [ "$count" -le 200 ] || break
+    read -r status when full version < <(head -c 300 "$entry/status" 2>/dev/null | plain; echo) || true
+    state="unchanged"
+    now="$( (take "$entry/src/$pack" "l$count" >/dev/null 2>&1; echo "$id") 2>/dev/null || true)"
+    [ "$now" = "${full:-none}" ] || state="CHANGED SINCE IT WAS RULED ON: do not use"
+    review="no review"; [ -f "$entry/review.md" ] && review="review: $entry/review.md"
+    echo "$pack  version ${version:-?}  ${short}  ${status:-?}  $state  $review" | cut -c1-400 | plain
+done
+[ "$count" -gt 0 ] || echo "(the shelf is empty)"
+if [ -d "$shelf/accepted" ] && [ ! -L "$shelf/accepted" ]; then
+    echo "accepted, for the operator to take: $(ls "$shelf/accepted" 2>/dev/null | head -n 100 | tr '\n' ' ' | plain)"
+fi
