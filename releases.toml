@@ -7,6 +7,32 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.28.0"
+date = "2026-11-28"
+title = "Des conteneurs qu'un agent se fabrique, et des fichiers avec les rôles"
+summary = "Paquet « task » : un agent écrit un Dockerfile, construit l'image et la lance sur un dossier, sans rien installer par tâche ; sur une machine à part par ssh, ou sur le Docker du maître. Un rôle de paquet peut apporter des fichiers (Dockerfile, réglages) et employer les commandes d'un autre paquet."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `task` : `build-task <nom> <dossier>` construit l'image `talixio-task-<nom>` à partir du Dockerfile que l'agent a écrit ; `run-task <nom> <dossier>` la lance sur une copie du dossier, dans un conteneur jetable et fermé (pas de réseau, racine en lecture seule, compte sans droit), puis rapporte les fichiers produits. Rôles `task/worker` et `task/worker-net`."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Une machine à part pour ces conteneurs : ajoutez pour `task/build-task` et `task/run-task` un secret `TASK_SSH_KEY` avec `TASK_SSH_HOST` et `TASK_SSH_HOSTKEY`. Le maître n'a alors plus besoin du socket Docker de sa machine. `TASK_NETWORK=open` ouvre le réseau aux conteneurs d'un rôle, par ssh seulement."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Des fichiers avec un rôle : `files = [\"Dockerfile\", \"app.conf\"]` dans un `[[role]]` de `pack.toml`. L'agent de ce rôle les lit ou les copie dans son dossier avec l'outil `role_file` ; il n'atteint aucun autre fichier du paquet."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Un rôle peut employer les commandes d'un autre paquet installé : `commands = [\"task/build-task\", \"task/run-task\"]`. Un paquet sans script (un rôle, un Dockerfile, des réglages) suffit pour une tâche préparée d'avance."
+
+[[release.changes]]
+kind = "attention"
+text = "Une construction `build-task` exécute, avec le réseau, ce qu'un modèle a écrit : donnez-lui une machine à part qui ne tient rien d'autre. L'image « claude » reçoit le client ssh : reconstruisez-la (`./tools.sh build claude`)."
+
+[[release]]
 version = "0.27.0"
 date = "2026-11-28"
 title = "Le maître construit le conteneur de ses agents"

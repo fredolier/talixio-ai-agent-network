@@ -82,6 +82,10 @@ A few intended uses; the first two have been tried, the others are what the tool
 - **Containers the master builds.** The bundled `docker` pack gives the master one command,
   `build-image <pack>`: it builds the image that holds a pack's tools from the Dockerfile you
   installed with the pack, then starts its agents in it. The master itself stays bare.
+- **Containers an agent makes for itself.** With the bundled `task` pack an agent writes a
+  Dockerfile, builds it and runs it on one directory, in a closed disposable container: nothing
+  to install per task. On a machine of its own through ssh (recommended), or on the master's
+  Docker. A role of a pack can also bring files (a Dockerfile, settings) to its agent.
 - **Secrets for commands.** A token or a password goes to one command of an installed pack,
   for one run, never to a model: added on the master ("Secrets" page), tied to a command and
   to roles, sealed on its way to the agent that runs the command, removed from its output.

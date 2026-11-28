@@ -640,6 +640,9 @@ pub struct Bootstrap {
     /// it holds itself. Their instructions and rules still come from the operator's packs.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pack_roles: BTreeMap<String, crate::pack::InstalledRole>,
+    /// The files that go with the child's own role, when it is an installed one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub role_files: Vec<crate::pack::RoleFile>,
 }
 
 /// Ce que l'enfant reçoit au lancement : de quoi joindre son parent, et sa configuration

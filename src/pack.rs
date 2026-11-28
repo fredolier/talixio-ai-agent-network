@@ -63,6 +63,14 @@ const EMBEDDED: &[(&str, Files)] = &[(
         ("guide.md", include_bytes!("../packs/docker/guide.md")),
         ("build-image", include_bytes!("../packs/docker/build-image")),
     ],
+), (
+    "task",
+    &[
+        (MANIFEST, include_bytes!("../packs/task/pack.toml")),
+        ("guide.md", include_bytes!("../packs/task/guide.md")),
+        ("build-task", include_bytes!("../packs/task/build-task")),
+        ("run-task", include_bytes!("../packs/task/run-task")),
+    ],
 )];
 
 #[derive(Clone, Debug, Deserialize)]
@@ -153,6 +161,28 @@ pub struct Role {
     /// Cible conseillée, si le maître l'a.
     #[serde(default)]
     pub target: Option<String>,
+    /// Files of the pack that go with this role (a Dockerfile, a configuration file): an agent
+    /// of this role may read them and copy them where it may write. Nobody else sees them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+}
+
+/// A file that goes with an installed role: where it is, and the content it must still have.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoleFile {
+    pub name: String,
+    pub path: PathBuf,
+    pub sha256: String,
+}
+
+/// The name a role gives to a command: one of its own pack, or `pack/program` of another.
+fn command_ref(own: &str, name: &str) -> Option<(String, String)> {
+    match name.split_once('/') {
+        None => Some((own.to_string(), name.to_string())),
+        Some((pack, program)) if plain_name(pack) && plain_name(program) && pack != own => Some((pack.to_string(), program.to_string())),
+        Some(_) => None,
+    }
 }
 
 #[derive(Debug, Default, Deserialize, Serialize)]
@@ -183,6 +213,9 @@ pub struct InstalledRole {
     pub pack_id: String,
     pub role: Role,
     pub exec: Vec<ExecRule>,
+    /// The files that go with the role, for the agent that receives it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<RoleFile>,
 }
 
 /// The installed roles a child receives: none unless it may create agents, and then only the
@@ -322,8 +355,20 @@ impl Pack {
             if manifest.roles.iter().filter(|r| r.name == role.name).count() > 1 {
                 bail!("rôle « {} » : déclaré deux fois", role.name);
             }
-            if let Some(unknown) = role.commands.iter().find(|c| !manifest.commands.iter().any(|k| k.program == **c)) {
+            // a command of this pack, or `pack/program`: one of another pack, checked at start
+            // against what is installed
+            let known = |c: &String| match c.contains('/') {
+                true => command_ref(&manifest.name, c).is_some(),
+                false => manifest.commands.iter().any(|k| k.program == *c),
+            };
+            if let Some(unknown) = role.commands.iter().find(|c| !known(c)) {
                 bail!("rôle « {} » : commande « {} » absente du paquet", role.name, crate::clean(unknown, 80, false));
+            }
+            if role.commands.len() > 32 || role.files.len() > 16 {
+                bail!("role \"{}\": at most 32 commands and 16 files", role.name);
+            }
+            if let Some(bad) = role.files.iter().find(|f| !files.contains_key(*f) || *f == MANIFEST || role.files.iter().filter(|o| o == f).count() > 1) {
+                bail!("role \"{}\": file \"{}\" is not a file of the pack, or is named twice", role.name, crate::clean(bad, 80, false));
             }
         }
         // sur un disque qui ne distingue pas les majuscules, deux noms n'en feraient qu'un
@@ -425,6 +470,9 @@ impl Pack {
             }
             if !role.commands.is_empty() {
                 extra.push(format!("commandes : {}", role.commands.join(", ")));
+            }
+            if !role.files.is_empty() {
+                extra.push(format!("files given to the agent: {}", role.files.join(", ")));
             }
             out.push_str(&format!("  {}/{} : {}\n", m.name, role.name, role.description));
             if !extra.is_empty() {
@@ -597,10 +645,10 @@ pub fn load_installed(dir: &Path, strict: bool) -> Result<Installed> {
         }
         let id = pack.id();
         for role in &pack.manifest.roles {
+            let files = role.files.iter().map(|f| RoleFile { name: f.clone(), path: dest.join(f), sha256: sha256_hex(&pack.files[f]) }).collect();
             // toujours « paquet/rôle » : un rôle installé ne prend pas la place d'un rôle que le
-            // maître nomme lui-même
-            let exec = rules.iter().filter(|r| role.commands.iter().any(|c| r.program.file_name().is_some_and(|f| f == c.as_str()))).cloned().collect();
-            installed.roles.insert(format!("{name}/{}", role.name), InstalledRole { pack: name.clone(), version: pack.manifest.version.clone(), pack_id: id.clone(), role: role.clone(), exec });
+            // maître nomme lui-même ; ses commandes sont posées plus bas, tous les paquets lus
+            installed.roles.insert(format!("{name}/{}", role.name), InstalledRole { pack: name.clone(), version: pack.manifest.version.clone(), pack_id: id.clone(), role: role.clone(), exec: Vec::new(), files });
         }
         // the commands that accept secrets, once per program: every rule of a program declares the same
         for command in pack.manifest.commands.iter().filter(|c| !c.secrets.is_empty()) {
@@ -608,14 +656,44 @@ pub fn load_installed(dir: &Path, strict: bool) -> Result<Installed> {
             if installed.secret_commands.iter().any(|known| known.name == full) {
                 continue;
             }
-            let roles = pack.manifest.roles.iter().filter(|r| r.commands.contains(&command.program)).map(|r| format!("{name}/{}", r.name)).collect();
-            installed.secret_commands.push(SecretCommand { name: full, program: dest.join(&command.program), secrets: command.secrets.clone(), env: command.env.clone(), roles, sha256: sha256_hex(&pack.files[&command.program]) });
+            installed.secret_commands.push(SecretCommand { name: full, program: dest.join(&command.program), secrets: command.secrets.clone(), env: command.env.clone(), roles: Vec::new(), sha256: sha256_hex(&pack.files[&command.program]) });
         }
         installed.exec.extend(rules);
         installed.names.push(format!("{name} {} ({})", pack.manifest.version, &id[..12]));
         installed.ids.insert(name, id);
     }
+    // the commands of each role, once every pack is read: a role may use a command of another
+    // installed pack (`pack/program`), never one that is not there
+    let Installed { roles, exec, secret_commands, .. } = &mut installed;
+    for (full, role) in roles.iter_mut() {
+        for command in &role.role.commands {
+            let (pack, program) = command_ref(&role.pack, command).with_context(|| format!("role {full}: command \"{command}\""))?;
+            let at = dir.join(&pack).join(&program);
+            let rules: Vec<ExecRule> = exec.iter().filter(|r| r.program == at).cloned().collect();
+            if rules.is_empty() {
+                bail!("role {full}: its command \"{command}\" is not installed (install the pack \"{pack}\", or one that still has this command)");
+            }
+            role.exec.extend(rules);
+            if let Some(known) = secret_commands.iter_mut().find(|known| known.program == at) {
+                known.roles.push(full.clone());
+            }
+        }
+    }
     Ok(installed)
+}
+
+/// The content of a file that goes with a role, if it is still the one that was installed.
+pub fn read_role_file(file: &RoleFile) -> Result<Vec<u8>, String> {
+    let gone = || format!("\"{}\" is not on this machine as it was installed: the operator reinstalls the pack, or rebuilds the image of this agent", file.name);
+    let meta = file.path.symlink_metadata().map_err(|_| gone())?;
+    if !meta.is_file() || meta.len() > MAX_FILE {
+        return Err(gone());
+    }
+    let bytes = std::fs::read(&file.path).map_err(|_| gone())?;
+    if sha256_hex(&bytes) != file.sha256 {
+        return Err(gone());
+    }
+    Ok(bytes)
 }
 
 /// Le programme d'une règle à empreinte est-il encore celui qui a été installé ?
@@ -696,6 +774,39 @@ mod tests {
         load_installed(tmp.path(), false).unwrap();
         remove(tmp.path(), "catalogue").unwrap();
         assert!(load_installed(tmp.path(), false).unwrap().exec.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_role_brings_its_files_and_the_commands_of_another_pack() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pack = |files: &[(&str, &str)]| Pack::parse(files.iter().map(|(n, c)| (n.to_string(), c.as_bytes().to_vec())).collect());
+        let tool = pack(&[("pack.toml", "name = 'tool'\nversion = '1'\ndescription = 'd'\n[[command]]\nprogram = 'make'\nargs = ['*']\nsecrets = ['TOOL_KEY']\n"), ("make", "#!/bin/sh\n")]).unwrap();
+        let job = "name = 'job'\nversion = '1'\ndescription = 'd'\n[[role]]\nname = 'maker'\ndescription = 'd'\ninstructions = 'i'\ncommands = ['tool/make']\nfiles = ['Dockerfile', 'app.conf']\n";
+        let job = pack(&[("pack.toml", job), ("Dockerfile", "FROM scratch\n"), ("app.conf", "a = 1\n"), ("other", "x")]).unwrap();
+        // alone, the role names a command that is not there: the master does not start
+        let dest = job.install(tmp.path(), false, false).unwrap();
+        assert!(format!("{:#}", load_installed(tmp.path(), false).err().unwrap()).contains("not installed"));
+        tool.install(tmp.path(), false, false).unwrap();
+        let installed = load_installed(tmp.path(), false).unwrap();
+        let role = &installed.roles["job/maker"];
+        assert_eq!(role.exec.len(), 1);
+        assert!(role.exec[0].program.ends_with("tool/make") && role.exec[0].sha256.is_some());
+        // the secret of the command may be tied to this role too
+        assert_eq!(installed.secret_commands[0].roles, ["job/maker"]);
+        // its files, and no other file of the pack
+        assert_eq!(role.files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["Dockerfile", "app.conf"]);
+        assert_eq!(read_role_file(&role.files[0]).unwrap(), b"FROM scratch\n");
+        std::fs::write(dest.join("Dockerfile"), "FROM evil\n").unwrap();
+        assert!(read_role_file(&role.files[0]).unwrap_err().contains("as it was installed"));
+        std::fs::remove_file(dest.join("Dockerfile")).unwrap();
+        std::os::unix::fs::symlink("/etc/passwd", dest.join("Dockerfile")).unwrap();
+        assert!(read_role_file(&role.files[0]).is_err());
+        // a role names files of its pack only, once each, and never the manifest
+        for bad in ["files = ['absent']", "files = ['pack.toml']", "files = ['other', 'other']", "files = ['../x']", "commands = ['job/x']", "commands = ['a/b/c']", "commands = ['../make']"] {
+            let text = format!("name = 'job'\nversion = '1'\ndescription = 'd'\n[[role]]\nname = 'r'\ndescription = 'd'\ninstructions = 'i'\n{bad}\n");
+            assert!(pack(&[("pack.toml", &text), ("other", "x")]).is_err(), "accepted: {bad}");
+        }
     }
 
     #[test]

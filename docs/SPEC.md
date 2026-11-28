@@ -803,6 +803,59 @@ Demandé le 2026-11-20. Rien n'est codé.
       être essayés dans la session (registre limité). L'image est à reconstruire après une mise
       à jour du maître ou d'un paquet.
 
+47. **Des conteneurs qu'un agent se fabrique : le paquet « task »** (2026-11-28, « il faudrait
+    que le maître puisse déléguer à quelqu'un la création des dockers, parce qu'il faut qu'il se
+    connecte au SSH quelque part […] il va falloir à chaque fois faire un tool build quelque
+    chose ou pack install quelque chose, et c'est pas top » ; formulaire
+    `2026-11-28-conteneurs-libres` : contenu libre, « c'est l'outil qui dicte ce qui peut être
+    exécuté », les deux lieux, « si SSH, on n'autorise pas les privilèges au docker du maître »,
+    réseau fermé par défaut, « c'est la commande qui le dicte »).
+    - *Deux commandes.* `build-task <nom> <dossier>` construit l'image `talixio-task-<nom>` à
+      partir d'un dossier que l'agent a écrit lui-même (Dockerfile libre et ses fichiers).
+      `run-task <nom> <dossier> [mots]` lance cette image sur une copie du dossier et rapporte
+      ce qu'elle y a laissé. Rôles `task/worker` et `task/worker-net`. Rien à installer par
+      tâche.
+    - *Ce qui tient.* Un agent ne lance toujours que des commandes de paquets : ce qui s'exécute
+      est ce que dit l'image, dans le conteneur. Conteneur jetable, racine en lecture seule,
+      aucune capacité Linux, compte 65532, mémoire, processus et durée bornés, aucun dossier
+      d'aucune machine monté (copie à l'aller, copie au retour : fichiers ordinaires seulement,
+      200 Mio au plus), aucun secret dedans.
+    - *Où.* Sur une machine à part, par ssh : la clé, l'adresse et la clé publique attendue de
+      la machine sont un secret de l'exploitant pour ces deux commandes (`TASK_SSH_KEY`,
+      `TASK_SSH_HOST`, `TASK_SSH_HOSTKEY`) ; le maître n'a alors besoin ni du socket Docker de
+      sa machine ni d'aucun privilège. Ou, sans clé, sur le Docker confié au maître
+      (`TALIXIO_DOCKER=1`), pour des essais.
+    - *Réseau.* Fermé à l'exécution. Ouvert seulement si l'exploitant pose `TASK_NETWORK=open`
+      à côté du secret d'un rôle, et jamais sur le Docker du maître. Une construction, elle, a
+      toujours le réseau.
+    - *Risque accepté.* Une construction exécute, en root dans un conteneur de construction et
+      avec le réseau, ce qu'un modèle a écrit. D'où la machine à part recommandée, qui ne tient
+      rien d'autre.
+    - *Limites.* Un conteneur à la fois, aucun service laissé en marche. Compose, swarm et
+      kubernetes : demandés « à terme », pas faits. Essayé pour de vrai : un agent `task/worker`
+      a écrit son Dockerfile, construit et lancé sa tâche, résultat juste du premier coup ;
+      mode ssh essayé à la main contre un serveur ssh local (clé d'hôte fausse et clé cliente
+      fausse refusées).
+
+48. **Des fichiers avec un rôle, et un rôle qui emploie les commandes d'un autre paquet**
+    (2026-11-28, « il faudrait qu'on puisse associer des fichiers aux commandes et aux rôles
+    […] des fichiers de configuration, qu'on envoie tout ça aux agents, qu'ils construisent les
+    dockers, potentiellement qu'ils mettent des fichiers dans les dockers »).
+    - *Avec une commande* : c'était déjà le cas, un paquet porte des fichiers à côté de ses
+      commandes, qui les lisent depuis leur dossier (le `Dockerfile` de `build-image`, les
+      gabarits du rapport d'audit).
+    - *Avec un rôle* : `files = ["Dockerfile", "app.conf"]` dans un `[[role]]` nomme des fichiers
+      du paquet. L'agent créé avec ce rôle en reçoit la liste et l'outil `role_file` : lire un
+      fichier, ou le copier tel quel (`to`) dans un dossier qu'il peut écrire. Le fichier est
+      revérifié par son empreinte à chaque usage. Le dossier des paquets reste interdit aux
+      outils de fichiers : un agent n'atteint que les fichiers de son propre rôle.
+    - *Commandes d'un autre paquet* : `commands = ["task/build-task", "task/run-task"]`. Un petit
+      paquet « métier » (un rôle, un Dockerfile, des réglages, aucun script) s'appuie ainsi sur
+      les commandes du paquet `task`. Le maître ne démarre pas si la commande nommée n'est pas
+      installée. Le secret d'une commande peut être lié à un tel rôle.
+    - *Essayé pour de vrai* : un rôle `count/counter` d'un paquet d'essai a copié son Dockerfile
+      et son script, construit et lancé sa tâche, résultat juste.
+
 ## 5. Architecture
 
 ```

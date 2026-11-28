@@ -89,6 +89,10 @@ est conçu.
 - **Des conteneurs que le maître construit.** Le paquet `docker` livré donne au maître une
   commande, `build-image <paquet>` : elle construit l'image des outils d'un paquet à partir du
   Dockerfile que vous avez installé avec lui, et le maître y lance ses agents. Lui reste nu.
+- **Des conteneurs qu'un agent se fabrique.** Avec le paquet `task` livré, un agent écrit un
+  Dockerfile, le construit et le lance sur un dossier, dans un conteneur jetable et fermé : rien
+  à installer par tâche. Sur une machine à part par ssh (conseillé), ou sur le Docker du maître.
+  Un rôle de paquet peut aussi apporter des fichiers (un Dockerfile, des réglages) à son agent.
 - **Des secrets pour les commandes.** Un jeton ou un mot de passe va à une commande d'un paquet
   installé, le temps d'un lancement, jamais à un modèle : ajouté chez le maître (page
   « Secrets »), lié à une commande et à des rôles, scellé jusqu'à l'agent qui lance la commande,

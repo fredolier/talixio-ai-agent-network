@@ -15,6 +15,7 @@ const TOKEN: &str = "jeton-de-test-0123456789";
 /// Le faux modèle : le maître crée un agent par son rôle, sans consignes ni commandes ;
 /// l'agent, s'il a bien reçu les consignes du rôle, lance la commande du paquet.
 async fn fake_model(State(program): State<String>, Json(body): Json<Value>) -> Json<Value> {
+    let work = Path::new(&program).parent().unwrap().parent().unwrap().parent().unwrap().join("work");
     let messages = body["messages"].as_array().unwrap();
     let system = messages[0]["content"].as_str().unwrap();
     let is_root = system.contains("agent maître");
@@ -31,11 +32,20 @@ async fn fake_model(State(program): State<String>, Json(body): Json<Value>) -> J
         (true, "user") if text.contains("salue") => {
             assert!(system.contains("# Rôles installés") && system.contains("- bonjour/salueur : Dit bonjour."), "{system}");
             let name = if text.contains("encore") { "second" } else { "premier" };
-            call("spawn_agent", json!({ "name": name, "role": "bonjour/salueur", "objective": "Dis bonjour.", "success_criteria": "Le bonjour est rendu." }))
+            call("spawn_agent", json!({ "name": name, "role": "bonjour/salueur", "objective": "Dis bonjour.", "success_criteria": "Le bonjour est rendu.", "capabilities": { "fs_write": [work] } }))
         }
         (true, _) => say("C'est noté."),
         (false, "user") => {
             assert!(system.contains("CONSIGNE-DU-ROLE"), "les consignes du rôle manquent : {system}");
+            // the file of the role: listed, read, then copied where the agent may write
+            assert!(system.contains("# Files of your role") && system.contains("modele.conf"), "{system}");
+            call("role_file", json!({ "name": "modele.conf" }))
+        }
+        (false, "tool") if text.contains("reglage = 1") => call("role_file", json!({ "name": "modele.conf", "to": work.join("copie.conf") })),
+        (false, "tool") if text.contains("copie.conf") => call("role_file", json!({ "name": "dire" })),
+        (false, "tool") if text.contains("not a file of your role") => call("role_file", json!({ "name": "modele.conf", "to": "/ailleurs.conf" })),
+        (false, "tool") if text.contains("Erreur") && !text.contains("commande refusée") => {
+            assert!(!text.contains("écrits"), "a copy outside the agent's directories: {text}");
             call("run_command", json!({ "program": program, "args": ["monde"] }))
         }
         (false, _) => finish(format!("Rendu : {}", text.chars().take(300).collect::<String>())),
@@ -112,10 +122,12 @@ async fn un_paquet_installe_sert_et_reste_verifie() {
     let source = tmp.join("source/bonjour");
     std::fs::create_dir_all(&source).unwrap();
     std::fs::write(source.join("dire"), "#!/bin/sh\necho \"bonjour $1\"\n").unwrap();
+    std::fs::write(source.join("modele.conf"), "reglage = 1\n").unwrap();
+    std::fs::create_dir_all(tmp.join("work")).unwrap();
     std::fs::write(
         source.join("pack.toml"),
         "name = 'bonjour'\nversion = '1'\ndescription = 'Dire bonjour.'\n[[command]]\nprogram = 'dire'\nargs = ['*']\n\
-         [[role]]\nname = 'salueur'\ndescription = 'Dit bonjour.'\ninstructions = 'CONSIGNE-DU-ROLE : lance ta commande.'\ncommands = ['dire']\n",
+         [[role]]\nname = 'salueur'\ndescription = 'Dit bonjour.'\ninstructions = 'CONSIGNE-DU-ROLE : lance ta commande.'\ncommands = ['dire']\nfiles = ['modele.conf']\n",
     )
     .unwrap();
     let from = tmp.join("source");
@@ -135,7 +147,8 @@ async fn un_paquet_installe_sert_et_reste_verifie() {
         format!(
             "model = \"main\"\nlisten = \"127.0.0.1:{port}\"\nstate_dir = {state:?}\npacks_dir = {packs:?}\npacks_unprotected = {unprotected}\n\
              [models.main]\nprovider = \"openai\"\nbase_url = \"http://127.0.0.1:{model_port}/v1\"\nmodel = \"faux\"\n\
-             [capabilities.spawn]\nmax_children = 4\nmax_depth = 1\n"
+             [capabilities]\nfs_write = [{work:?}]\n[capabilities.spawn]\nmax_children = 4\nmax_depth = 1\n",
+            work = tmp.join("work")
         )
     };
 
@@ -160,6 +173,8 @@ async fn un_paquet_installe_sert_et_reste_verifie() {
     api.say("salue").await;
     let report = api.wait_event("le bonjour", |e| e["kind"] == "report" && e["text"].as_str().is_some_and(|t| t.contains("Rendu :"))).await;
     assert!(report["text"].as_str().unwrap().contains("bonjour monde"), "{report}");
+    assert_eq!(std::fs::read_to_string(tmp.join("work/copie.conf")).unwrap(), "reglage = 1\n");
+    assert!(!Path::new("/ailleurs.conf").exists());
     // la règle de l'enfant porte l'empreinte du programme, sans que le maître l'ait recopiée
     let tree = api.get("/api/tree").await;
     let rule = &tree["children"][0]["capabilities"]["exec"][0];

@@ -96,6 +96,18 @@ pub fn specs(node: &Node) -> Vec<ToolSpec> {
             &["path"],
         ));
     }
+    if !node.role_files.is_empty() {
+        let names: Vec<&str> = node.role_files.iter().map(|f| f.name.as_str()).collect();
+        tools.push(spec(
+            "role_file",
+            format!(
+                "A file that comes with your role, as the operator installed it: {}. Without `to`, returns its text. With `to` (an absolute path in a directory you may write), copies it there byte for byte: use that rather than write_file to put it in place.",
+                names.join(", ")
+            ),
+            json!({ "name": { "type": "string", "enum": names }, "to": { "type": "string", "description": "Absolute path of the copy (optional)." } }),
+            &["name"],
+        ));
+    }
     if !caps.exec.is_empty() {
         let allowed = caps.exec.iter().map(|r| r.shown()).collect::<Vec<_>>().join(" ; ");
         tools.push(spec(
@@ -450,6 +462,22 @@ pub async fn execute(node: &Arc<Node>, name: &str, input: &Value) -> Result<Stri
         "make_dir" => {
             let (node, asked) = (node.clone(), PathBuf::from(text(input, "path")?));
             blocking(move || make_dir_checked(&node.caps, &node.deny, &asked)).await
+        }
+        "role_file" => {
+            let name = text(input, "name")?;
+            let file = node.role_files.iter().find(|f| f.name == name).cloned().ok_or("not a file of your role")?;
+            let to = input.get("to").and_then(Value::as_str).filter(|to| !to.is_empty()).map(PathBuf::from);
+            let node = node.clone();
+            blocking(move || {
+                let bytes = crate::pack::read_role_file(&file)?;
+                match to {
+                    // the copy lands where write_file could have put it, nowhere else
+                    Some(to) => write_checked(&node.caps, &node.deny, &to, &bytes),
+                    None if bytes.len() as u64 > MAX_READ => Err(format!("too large to read here ({} bytes): copy it with `to`", bytes.len())),
+                    None => Ok(String::from_utf8_lossy(&bytes).into_owned()),
+                }
+            })
+            .await
         }
         "run_command" => run_command(node, input).await,
         "list_provider_models" => {
@@ -957,6 +985,7 @@ async fn spawn_agent(node: &Arc<Node>, input: &Value, resumed: Option<&str>) -> 
         natures: node.natures().iter().filter(|(alias, _)| caps.models.contains(alias)).map(|(a, n)| (a.clone(), n.clone())).collect(),
         // a child that may create agents can use the installed roles whose commands it holds itself
         pack_roles: crate::pack::roles_for_child(&node.pack_roles, &caps),
+        role_files: template.map(|t| t.files.clone()).unwrap_or_default(),
     };
     // sa configuration part scellée : il ne l'ouvrira qu'avec la clé que ce parent lui remettra
     let seal_key = crate::config::Envelope::new_key().map_err(|e| e.to_string())?;

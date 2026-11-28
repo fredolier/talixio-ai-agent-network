@@ -1,0 +1,82 @@
+#!/bin/bash
+# Builds a container image for one kind of task, from a Dockerfile an agent wrote.
+# The caller gives a name and a directory that holds a file named Dockerfile, with whatever that
+# Dockerfile copies. The image is named talixio-task-<name> and serves one purpose: run-task.
+# A build runs what the Dockerfile says, as root in a build container, with network access, on
+# the Docker the operator chose: another machine over ssh when the operator gave a key (the
+# safe way), this machine's own Docker otherwise.
+# Usage: build-task <name> <directory>
+ME=build-task
+MAX_CONTEXT_KB=51200
+set -euo pipefail
+export PATH=/usr/local/bin:/usr/bin:/bin LC_ALL=C
+unset DOCKER_HOST DOCKER_CONTEXT DOCKER_BUILDKIT BUILDKIT_PROGRESS DOCKER_TLS_VERIFY DOCKER_CERT_PATH DOCKER_DEFAULT_PLATFORM
+
+die() { echo "$ME: $*" >&2; exit 1; }
+
+case "${TALIXIO_AGENT:-}" in /*) ;; *) die "this command is run by an agent of a Talixio Agent Network, not by hand" ;; esac
+command -v docker >/dev/null || die "the docker command is not installed here"
+
+# what a run stopped by force left behind, more than an hour ago
+find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'talixio-task.*' -user "$(id -u)" -mmin +60 -exec rm -rf {} + 2>/dev/null || true
+work="$(mktemp -d "${TMPDIR:-/tmp}/talixio-task.XXXXXXXX")"
+container=""
+cleanup() {
+    [ -z "$container" ] || docker rm --force --volumes "$container" >/dev/null 2>&1 || true
+    rm -rf "$work"
+}
+trap cleanup EXIT
+mkdir "$work/cfg" "$work/bin"
+# docker reads no configuration and no plug-in of this account
+export DOCKER_CONFIG="$work/cfg"
+
+# Which Docker: the operator's. With a key (a secret, with its settings), another machine, over
+# ssh; without one, the Docker this agent's own machine was given, if it was given one.
+if [ -n "${TASK_SSH_KEY:-}" ]; then
+    command -v ssh >/dev/null || die "the ssh command is not installed here"
+    there="${TASK_SSH_HOST:-}"; hostkey="${TASK_SSH_HOSTKEY:-}"
+    [[ "$there" =~ ^([a-z_][a-z0-9_-]{0,31})@([A-Za-z0-9][A-Za-z0-9.-]{0,252})(:([0-9]{1,5}))?$ ]] || die "TASK_SSH_HOST must be user@host or user@host:port"
+    user="${BASH_REMATCH[1]}"; host="${BASH_REMATCH[2]}"; port="${BASH_REMATCH[4]:-22}"
+    [[ "$hostkey" =~ ^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521))\ [A-Za-z0-9+/=]{40,1000}$ ]] || die "TASK_SSH_HOSTKEY must be the public key of that machine (\"ssh-ed25519 AAAA...\", as printed by ssh-keyscan, without the host name)"
+    ( umask 077
+      printf '%s' "$TASK_SSH_KEY" | base64 -d > "$work/key" 2>/dev/null || die "TASK_SSH_KEY must be the private key file encoded with base64 on one line"
+      if [ "$port" = 22 ]; then printf '%s %s\n' "$host" "$hostkey"; else printf '[%s]:%s %s\n' "$host" "$port" "$hostkey"; fi > "$work/known"
+      # the one machine the operator named, recognised by the key the operator gave; nothing else of ssh
+      printf 'Host *\n  IdentityFile %s\n  IdentitiesOnly yes\n  UserKnownHostsFile %s\n  GlobalKnownHostsFile /dev/null\n  StrictHostKeyChecking yes\n  BatchMode yes\n  ForwardAgent no\n  ForwardX11 no\n  ClearAllForwardings yes\n  ConnectTimeout 20\n  ServerAliveInterval 30\n  LogLevel ERROR\n' "$work/key" "$work/known" > "$work/ssh_config"
+      printf '#!/bin/bash\nexec /usr/bin/ssh -F %q "$@"\n' "$work/ssh_config" > "$work/bin/ssh"
+      chmod 700 "$work/bin/ssh" )
+    unset TASK_SSH_KEY
+    export PATH="$work/bin:$PATH" DOCKER_HOST="ssh://$user@$host:$port"
+    where="the machine the operator chose"
+    timeout 40 docker version --format '{{.Server.Version}}' > /dev/null 2>&1 || die "Docker on $where does not answer (its address, the key given for it, or the key it must show): this is for the operator, not for you"
+    network="none"; [ "${TASK_NETWORK:-none}" = open ] && network="bridge"
+else
+    where="this machine's Docker"
+    # without the operator's settings, a task never reaches the network
+    network="none"
+fi
+
+[ $# -eq 2 ] || die "usage: build-task <name> <directory>"
+name="$1"; dir="$2"
+[[ "$name" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || die "a task name is made of lowercase letters, digits and dashes"
+[ -d "$dir" ] && [ ! -L "$dir" ] || die "the second argument is a directory that holds a file named Dockerfile"
+[ -f "$dir/Dockerfile" ] && [ ! -L "$dir/Dockerfile" ] || die "no file named Dockerfile in that directory"
+[ "$(wc -c < "$dir/Dockerfile")" -le 65536 ] || die "the Dockerfile is too large"
+# the builder is the one of this Docker: a Dockerfile does not bring another one from the network
+if grep -Eiq '^[[:space:]]*#[[:space:]]*syntax[[:space:]]*=' "$dir/Dockerfile"; then die "a \"# syntax=\" line is refused: remove it"; fi
+[ "$(du -sk "$dir" | cut -f1)" -le "$MAX_CONTEXT_KB" ] || die "the directory is larger than $((MAX_CONTEXT_KB / 1024)) MiB: keep in it only what the Dockerfile copies"
+
+# a copy that cannot change during the build, without links: nothing outside the directory goes in
+cp -R -P "$dir" "$work/context"
+find "$work/context" ! -type f ! -type d -delete
+chmod -R u+rwX,go+rX,go-w "$work/context"
+
+image="talixio-task-$name"
+if timeout 840 docker build --network default --label "talixio.task=$name" -t "$image" -f "$work/context/Dockerfile" "$work/context" > "$work/log" 2>&1; then
+    id="$(docker image inspect --format '{{.Id}}' "$image" 2>/dev/null | cut -c1-19)"
+    echo "built $image ($id) on $where: run it with run-task $name <directory>"
+else
+    echo "build-task: the image was not built. Last lines of the build:" >&2
+    tail -n 30 "$work/log" | cut -c1-300 | tr -c '[:print:]\n' '?' >&2
+    exit 1
+fi

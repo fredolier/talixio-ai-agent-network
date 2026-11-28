@@ -91,6 +91,8 @@ pub struct Node {
     pub targets: BTreeMap<String, Target>,
     /// Rôles des paquets installés. Seul le maître en a.
     pub pack_roles: BTreeMap<String, crate::pack::InstalledRole>,
+    /// The files that go with this agent's own role (none for the master).
+    pub role_files: Vec<crate::pack::RoleFile>,
     /// The master's vault of secrets for commands. No other agent has one.
     pub vault: Option<crate::secrets::Vault>,
     /// Requests for secrets per child, in the current minute.
@@ -368,6 +370,7 @@ impl Node {
             advertise: cfg.advertise.clone(),
             targets: cfg.targets.clone(),
             pack_roles: cfg.pack_roles.clone(),
+            role_files: Vec::new(),
             vault: Some(crate::secrets::Vault::open(&cfg.state_dir, cfg.secret_commands.clone())?),
             secret_rate: Mutex::default(),
             tree_dirty: Notify::new(),
@@ -417,6 +420,7 @@ impl Node {
             advertise: None,
             targets: BTreeMap::new(),
             pack_roles: boot.pack_roles.clone(),
+            role_files: boot.role_files.clone(),
             vault: None,
             secret_rate: Mutex::default(),
             tree_dirty: Notify::new(),
