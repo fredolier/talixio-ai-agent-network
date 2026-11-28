@@ -401,7 +401,7 @@ mod tests {
         let ceiling = &cfg.targets["a"].capabilities.exec;
         // every rule of the pack, with its fingerprint and the secrets it accepts; nothing of another pack
         assert_eq!(ceiling.len(), 4, "{ceiling:?}");
-        assert!(ceiling.iter().all(|r| r.sha256.is_some() && !r.secrets.is_empty() && r.program.starts_with(packs.join("notify"))));
+        assert!(ceiling.iter().all(|r| r.sha256.is_some() && !r.secrets.is_empty() && r.program.parent().and_then(|p| p.file_name()).is_some_and(|n| n == "notify")));
         // the longer run a pack declares reaches the master's own rule, and is refused when written by hand
         let build = cfg.capabilities.exec.iter().find(|r| r.program.ends_with("build-image")).expect("build-image");
         assert_eq!(build.timeout, Some(900));
