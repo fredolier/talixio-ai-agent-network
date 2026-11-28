@@ -25,8 +25,12 @@ kind = "nouveau"
 text = "Rôle `workshop/catalogue` : `submit-pack` range une copie du paquet sous son identifiant, `rule-pack` consigne « accepté » ou « refusé » avec la revue, `list-shelf` montre l'étagère et signale une copie changée après coup."
 
 [[release.changes]]
+kind = "sécurité"
+text = "`pack show` met la description d'un paquet en retrait : un paquet ne peut plus y écrire une fausse ligne « Identifiant ». Revue indépendante du paquet `workshop` : neuf constats, corrigés, deux limites dites dans le guide."
+
+[[release.changes]]
 kind = "attention"
-text = "Un paquet accepté attend sous `<étagère>/accepted`. Pour l'utiliser, hors du maître : `talixio-agent pack show <nom> --from <étagère>/accepted` (comparez l'identifiant à celui de la revue, lisez les scripts), puis `pack install`. Les relecteurs sont des modèles : votre lecture reste la barrière."
+text = "Un paquet accepté attend sous `<étagère>/accepted`. Copiez-le d'abord hors de portée des agents, puis `talixio-agent pack show <nom> --from <votre copie>`, lisez, et `pack install` depuis cette même copie. Tout ce que dit l'étagère est écrit par des agents : seule votre lecture compte."
 
 [[release]]
 version = "0.28.0"

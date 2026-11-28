@@ -16,27 +16,32 @@ shelf_ok "$shelf"
 [ -f "$review" ] && [ ! -L "$review" ] || die "the review is a file"
 size="$(wc -c < "$review")"
 [ "$size" -ge 200 ] && [ "$size" -le 200000 ] || die "a review says what was read and why (200 characters at least, 200 000 at most)"
-entry="$shelf/$pack/$short"
-[ -d "$entry/src/$pack" ] && [ ! -L "$shelf/$pack" ] && [ ! -L "$entry" ] && [ ! -L "$entry/src" ] || die "no such pack on the shelf: see list-shelf"
+entry="$shelf/submitted/$pack/$short"
+[ ! -L "$shelf/submitted" ] && [ ! -L "$shelf/submitted/$pack" ] && [ ! -L "$entry" ] && [ ! -L "$entry/src" ] && [ -d "$entry/src/$pack" ] || die "no such pack on the shelf: see list-shelf"
 take "$entry/src/$pack" again
 [ "${id:0:12}" = "$short" ] || die "the copy on the shelf is no longer the pack that was submitted (identifier ${id:0:12}): submit it again"
-cp "$review" "$work/review.md"
-[ ! -L "$entry/review.md" ] || rm -f "$entry/review.md"
-plain < "$work/review.md" > "$entry/review.md"
-echo "$ruling $(date +%s) $id $version" > "$entry/status"
+head -c 200000 "$review" | plain > "$work/review.md"
 if [ "$ruling" = accepted ]; then
-    [ ! -L "$shelf/accepted" ] || die "the shelf holds a link where a directory should be"
+    # not a judgement, a guard against a slip: the review is about this pack, and says no objection
+    grep -qF -- "$id" "$work/review.md" || die "the review does not carry the full identifier of this pack ($id): a pack is accepted on a review of that very content"
+    grep -q '^[[:space:]*#]*NO OBJECTION' "$work/review.md" || die "accepted needs a review with a line \"NO OBJECTION\""
+    ! grep -q '^[[:space:]*#]*OBJECTIONS' "$work/review.md" || die "the review holds a line \"OBJECTIONS\": a pack with an objection is refused"
+fi
+rm -f "$entry/review.md" "$entry/status"
+cp "$work/review.md" "$entry/review.md"
+echo "$ruling $(date +%s) $id $version" > "$entry/status"
+[ ! -L "$shelf/accepted" ] || die "the shelf holds a link where a directory should be"
+if [ "$ruling" = accepted ]; then
     mkdir -p "$shelf/accepted"
     [ ! -L "$shelf/accepted/$pack" ] || rm -f "$shelf/accepted/$pack"
     rm -rf "$shelf/accepted/$pack"
     cp -R "$work/again/$pack" "$shelf/accepted/$pack"
     echo "accepted: $pack version $version, identifier $id"
-    echo "for the operator, outside the master: talixio-agent pack show $pack --from $shelf/accepted (the identifier must be the one above), then pack install $pack --from $shelf/accepted"
+    echo "for the operator, outside the master: copy $shelf/accepted/$pack out of the agents' reach, then talixio-agent pack show $pack --from <that copy's parent>, read it, and pack install from the same copy. See the guide of the pack workshop."
 else
     # a refused version is not left where the operator takes packs from
-    if [ -d "$shelf/accepted/$pack" ] && [ ! -L "$shelf/accepted/$pack" ] && [ ! -L "$shelf/accepted" ]; then
-        mkdir "$work/was"; cp -R "$shelf/accepted/$pack" "$work/was/$pack"
-        was="$("$TALIXIO_AGENT" pack show "$pack" --from "$work/was" 2>/dev/null | sed -n 's/^Identifiant : \([0-9a-f]\{64\}\)$/\1/p' | head -n 1)"
+    if [ -d "$shelf/accepted/$pack" ] && [ ! -L "$shelf/accepted/$pack" ]; then
+        was="$( (take "$shelf/accepted/$pack" was >/dev/null 2>&1; echo "$id") 2>/dev/null || true)"
         [ "$was" != "$id" ] || rm -rf "$shelf/accepted/$pack"
     fi
     echo "refused: $pack version $version, identifier $id"

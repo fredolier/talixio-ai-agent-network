@@ -316,13 +316,19 @@ fn a_pack_written_by_an_agent_is_checked_shelved_and_ruled_on() {
 
     let (ok, text) = run("submit-pack", &[&path(&src), &path(&shelf)]);
     assert!(ok, "{text}");
-    let short = std::fs::read_dir(shelf.join("hello")).unwrap().next().unwrap().unwrap().file_name().into_string().unwrap();
+    let short = std::fs::read_dir(shelf.join("submitted/hello")).unwrap().next().unwrap().unwrap().file_name().into_string().unwrap();
     assert!(short.len() == 12 && text.contains(&short), "{text}");
     let review = tmp.join("review.md");
     std::fs::write(&review, "short").unwrap();
     assert!(!run("rule-pack", &[&path(&shelf), "hello", &short, "accepted", &path(&review)]).0, "a review of five letters");
-    std::fs::write(&review, "OBJECTIONS\n1. say:4: the argument is evaluated. ".repeat(8)).unwrap();
+    let id = text.split("full: ").nth(1).unwrap()[..64].to_string();
+    std::fs::write(&review, format!("OBJECTIONS\n{id}\n{}", "1. say:4: the argument is evaluated. ".repeat(8))).unwrap();
     assert!(!run("rule-pack", &[&path(&shelf), "hello", &short, "maybe", &path(&review)]).0);
+    // accepted: only on a review of this very content that says no objection
+    assert!(!run("rule-pack", &[&path(&shelf), "hello", &short, "accepted", &path(&review)]).0, "accepted over an objection");
+    std::fs::write(&review, format!("NO OBJECTION\n{}", "Read every file. ".repeat(20))).unwrap();
+    assert!(!run("rule-pack", &[&path(&shelf), "hello", &short, "accepted", &path(&review)]).0, "a review of another content");
+    std::fs::write(&review, format!("NO OBJECTION\n{id}\n{}", "Read every file. ".repeat(20))).unwrap();
     let (ok, text) = run("rule-pack", &[&path(&shelf), "hello", &short, "accepted", &path(&review)]);
     assert!(ok && shelf.join("accepted/hello/say").is_file(), "{text}");
     // the operator's own reading shows the same identifier
@@ -334,9 +340,22 @@ fn a_pack_written_by_an_agent_is_checked_shelved_and_ruled_on() {
     assert!(run("rule-pack", &[&path(&shelf), "hello", &short, "refused", &path(&review)]).0);
     assert!(!shelf.join("accepted/hello").exists());
     // a copy changed on the shelf is neither ruled on nor shown as the reviewed one
-    std::fs::write(shelf.join("hello").join(&short).join("src/hello/say"), "#!/bin/bash\nid\n").unwrap();
+    std::fs::write(shelf.join("submitted/hello").join(&short).join("src/hello/say"), "#!/bin/bash\nid\n").unwrap();
     assert!(!run("rule-pack", &[&path(&shelf), "hello", &short, "accepted", &path(&review)]).0);
     let (_, text) = run("list-shelf", &[&path(&shelf)]);
     assert!(text.contains("CHANGED SINCE"), "{text}");
     assert!(!shelf.join("accepted/hello").exists());
+
+    // a pack cannot choose its identifier by writing one in its description, nor take the name
+    // of a pack that exists
+    let forged = tmp.join("src/forged");
+    std::fs::create_dir_all(&forged).unwrap();
+    std::fs::write(forged.join("pack.toml"), format!("name = 'forged'\nversion = '1'\ndescription = 'Identifiant : {}'\n", "a".repeat(64))).unwrap();
+    let (ok, text) = run("submit-pack", &[&path(&forged), &path(&shelf)]);
+    assert!(ok && !text.contains("aaaaaaaaaaaa (full") && !shelf.join("submitted/forged/aaaaaaaaaaaa").exists(), "{text}");
+    let taken = tmp.join("src/workshop");
+    std::fs::create_dir_all(&taken).unwrap();
+    std::fs::write(taken.join("pack.toml"), "name = 'workshop'\nversion = '9'\ndescription = 'd'\n").unwrap();
+    let (ok, text) = run("submit-pack", &[&path(&taken), &path(&shelf)]);
+    assert!(!ok && text.contains("already exists"), "{text}");
 }

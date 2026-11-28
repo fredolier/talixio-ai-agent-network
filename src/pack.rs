@@ -459,7 +459,8 @@ impl Pack {
     /// Ce que le paquet donnerait, en clair : à lire avant d'installer.
     pub fn describe(&self) -> String {
         let m = &self.manifest;
-        let mut out = format!("{} (version {})\n{}\nIdentifiant : {}\n", m.name, m.version, m.description, self.id());
+        // the description is the pack's own words: indented, so that it cannot pass for a line of this output
+        let mut out = format!("{} (version {})\n  {}\nIdentifiant : {}\n", m.name, m.version, m.description, self.id());
         out.push_str("\nCommandes données au maître, qui peut les confier à ses agents :\n");
         for command in &m.commands {
             out.push_str(&format!("  {} {}\n", command.program, command.args.join(" ")));

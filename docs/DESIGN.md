@@ -475,7 +475,9 @@ copy is still the one submitted, and lays an accepted pack out under `<shelf>/ac
 `list-shelf` shows the shelf and flags a copy changed after its ruling. Nothing here installs
 anything: section 3.5 holds unchanged. The operator, outside the master, runs `pack show
 --from <shelf>/accepted`, compares the identifier with the review, reads, and installs. That
-reading is the control: reviewers are models, and the shelf is a directory an agent can write.
+reading, on a copy taken out of the agents' reach, is the control: reviewers are models, and
+everything the shelf says was written by agents. The commands guard against slips (a changed
+copy, a review of another content, an existing pack's name), not against an agent that means harm.
 
 **The `notify` pack.** Sends work out of the cluster. `send-mail <file> [subject]` sends one
 file as an attachment (10 MiB at most) over an encrypted SMTP connection only;
@@ -613,6 +615,7 @@ reviewer's.
 | 20 | `notify` pack: `send-mail` and `send-webhook` | 8: 2 medium, 3 low, 3 info | 7 fixed, 1 noted (check-then-open race common to `{read}` commands) |
 | 21 | `docker` pack (`build-image`), targets with `packs`, per-command time limit | 8: 1 medium, 5 low, 2 info | 7 fixed, 1 noted (a pack's Dockerfile is not re-fingerprinted at use); egress of agent containers is not restricted |
 | 22 | `task` pack (`build-task`, `run-task`), files of a role (`role_file`), commands of another pack | 12: 2 high, 5 medium, 4 low, 1 info | 9 fixed (containers and keys left by a killed run; a directory argument holding a forbidden directory, fixed for every command; copy back through links; builder directive bypass; silent fall-back to the master's Docker; shared image names across network kinds); 3 stated as inherent to a free Dockerfile (a build reads every image and loopback service of its Docker machine, unbounded build and volume size) |
+| 23 | `workshop` pack (`check-pack`, `submit-pack`, `rule-pack`, `list-shelf`, three roles) | 9: 1 high, 2 medium, 5 low, 1 info | fixed: a pack could choose its own identifier through its description (`pack show` now indents it); name of an existing pack; acceptance guarded by the review's content; strict reading of the shelf. Stated as inherent: what the shelf says is written by agents, so only the operator's own reading on a copy out of their reach counts |
 
 Findings knowingly left open:
 

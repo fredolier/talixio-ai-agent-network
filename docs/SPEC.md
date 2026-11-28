@@ -1088,6 +1088,25 @@ les seules options passées à `claude`, sans contrôle de ce qu'il fait réelle
 | K11 | Basse | `<état>/claude` pouvait être un lien symbolique posé avant le démarrage. | ✅ Refusé au démarrage. |
 | K12 | Basse | Une invite commençant par « / » pouvait être prise pour une commande de `claude`. | ✅ Jamais en tête d'invite (et `--disable-slash-commands`). |
 
+### Vingt-troisième passe (2026-11-28) : le paquet `workshop`
+
+Revue indépendante avant publication, sur banc (GNU et busybox). Tenu : aucune de ces commandes
+n'installe, ne change ni ne masque un paquet installé ; rien n'est écrit hors de l'étagère ;
+pas d'injection par les noms, les arguments ou le contenu ; liens, tubes et dossiers d'un paquet
+refusés avant copie.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| M1 | haut | Un paquet choisissait son identifiant : une description « Identifiant : aaaa… » passait avant la vraie ligne dans `pack show`, que lisent les commandes et l'exploitant. La détection d'une copie changée devenait nulle. | ✅ `pack show` met la description en retrait ; les commandes lisent l'identifiant à sa ligne et refusent toute autre ligne qui y ressemble. Testé. |
+| M2 | moyen | Le guide promettait trop : l'identifiant de référence vient lui-même des agents, et tout ce que dit l'étagère est écrit par eux. Lire puis installer depuis l'étagère vivante laissait une fenêtre. | ✅ Guide réécrit : seule compte la lecture par l'exploitant, sur une copie sortie de la portée des agents. Garde contre l'étourderie : « accepté » exige une revue portant l'identifiant complet et « NO OBJECTION », sans « OBJECTIONS ». ❌ Un agent malveillant qui tient ces commandes peut faire dire n'importe quoi à l'étagère : propre au dessin, dit. |
+| M3 | moyen | Un paquet pouvait porter le nom d'un paquet existant (`workshop`) et le remplacer à l'installation. | ✅ Nom d'un paquet livré ou installé refusé à la soumission ; règle de refus ajoutée ; « jamais `--replace` depuis une étagère » dans le guide. |
+| M4 | bas | `check-pack` sautait les fichiers `.md` et `.txt` même s'ils étaient des commandes ; il lisait `pack.toml` au lieu de ce que l'installation comprend. | ✅ Commandes prises dans la lecture de l'installation ; octets non textuels cherchés dans tous les fichiers. |
+| M5 | bas | Arrêt muet sur une première ligne très longue ; plafond de 80 lignes muet. | ✅ Corrigé ; le reste est annoncé. |
+| M6 | bas | Texte libre de l'étagère (fichier d'état) rendu aux modèles par `list-shelf`. | ✅ État lu seulement s'il a exactement la forme écrite par les commandes. |
+| M7 | bas | Liens suivis par endroits sous l'étagère (les outils de fichiers n'en créent pas). | ✅ Contrôles ajoutés ; état et revue recréés, jamais écrits à travers un lien. ❌ Courses entre contrôle et usage : propres au shell, notées. |
+| M8 | bas | `pack.lock` hors de l'identifiant ; noms d'entrées et dossier `accepted` confondus. | ✅ `pack.lock` refusé ; entrées sous `submitted/`. |
+| M9 | info | Dossier temporaire à tenir hors des dossiers des agents ; tailles ; sortie trop longue ; consignes du catalogue (relecteur muet = objection, identifiant exigé) ; règles de relecture manquantes (commandes d'un autre paquet, secrets, processus laissés, imitation d'une sortie d'outil). | ✅ Corrigés ou dits dans le guide. |
+
 ### Vingt-deuxième passe (2026-11-28) : le paquet `task`, les fichiers de rôle, les commandes d'un autre paquet
 
 Revue indépendante avant publication, sur banc (Docker local, serveur ssh local, aucun service
