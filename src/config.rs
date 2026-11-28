@@ -471,8 +471,9 @@ impl RootConfig {
                 }
                 // `packs`: the ceiling takes every command of these installed packs, as installed
                 for pack in &target.packs {
-                    let home = real.join(pack);
-                    let rules: Vec<_> = installed.exec.iter().filter(|k| k.program.parent() == Some(home.as_path())).cloned().collect();
+                    // by the path as written or as resolved: the rules carry the first, a link in it gives the second
+                    let homes = [dir.join(pack), real.join(pack)];
+                    let rules: Vec<_> = installed.exec.iter().filter(|k| k.program.parent().is_some_and(|parent| homes.iter().any(|home| home == parent))).cloned().collect();
                     if rules.is_empty() {
                         bail!("[targets.{name}] packs: \"{pack}\" is not an installed pack with commands (talixio-agent pack list)");
                     }
