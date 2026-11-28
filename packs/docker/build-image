@@ -65,6 +65,6 @@ if timeout 840 docker build --network default --label "talixio.pack=$name" --lab
     echo "built $image ($id) for ${version}: agents of a docker target that names this image can start"
 else
     echo "build-image: the image was not built. Last lines of the build:" >&2
-    tail -n 25 "$work/log" | cut -c1-300 | tr -c '[:print:]\n' '?' >&2
+    tail -n 25 "$work/log" | cut -c1-300 | tr -c '\12\40-\176' '?' >&2
     exit 1
 fi

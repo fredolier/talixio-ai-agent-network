@@ -162,7 +162,8 @@ pub struct Role {
     #[serde(default)]
     pub target: Option<String>,
     /// Files of the pack that go with this role (a Dockerfile, a configuration file): an agent
-    /// of this role may read them and copy them where it may write. Nobody else sees them.
+    /// of this role may read them and copy them where it may write. Not a place for anything
+    /// confidential: an agent that may create the role can read them through it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
 }
@@ -364,8 +365,8 @@ impl Pack {
             if let Some(unknown) = role.commands.iter().find(|c| !known(c)) {
                 bail!("rôle « {} » : commande « {} » absente du paquet", role.name, crate::clean(unknown, 80, false));
             }
-            if role.commands.len() > 32 || role.files.len() > 16 {
-                bail!("role \"{}\": at most 32 commands and 16 files", role.name);
+            if role.commands.len() > 32 || role.files.len() > 16 || role.commands.iter().any(|c| role.commands.iter().filter(|o| *o == c).count() > 1) {
+                bail!("role \"{}\": at most 32 commands and 16 files, each command named once", role.name);
             }
             if let Some(bad) = role.files.iter().find(|f| !files.contains_key(*f) || *f == MANIFEST || role.files.iter().filter(|o| o == f).count() > 1) {
                 bail!("role \"{}\": file \"{}\" is not a file of the pack, or is named twice", role.name, crate::clean(bad, 80, false));
@@ -803,7 +804,7 @@ mod tests {
         std::os::unix::fs::symlink("/etc/passwd", dest.join("Dockerfile")).unwrap();
         assert!(read_role_file(&role.files[0]).is_err());
         // a role names files of its pack only, once each, and never the manifest
-        for bad in ["files = ['absent']", "files = ['pack.toml']", "files = ['other', 'other']", "files = ['../x']", "commands = ['job/x']", "commands = ['a/b/c']", "commands = ['../make']"] {
+        for bad in ["files = ['absent']", "files = ['pack.toml']", "files = ['other', 'other']", "files = ['../x']", "commands = ['job/x']", "commands = ['a/b/c']", "commands = ['../make']", "commands = ['tool/make', 'tool/make']"] {
             let text = format!("name = 'job'\nversion = '1'\ndescription = 'd'\n[[role]]\nname = 'r'\ndescription = 'd'\ninstructions = 'i'\n{bad}\n");
             assert!(pack(&[("pack.toml", &text), ("other", "x")]).is_err(), "accepted: {bad}");
         }

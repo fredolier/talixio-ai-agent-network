@@ -823,11 +823,14 @@ Demandé le 2026-11-20. Rien n'est codé.
     - *Où.* Sur une machine à part, par ssh : la clé, l'adresse et la clé publique attendue de
       la machine sont un secret de l'exploitant pour ces deux commandes (`TASK_SSH_KEY`,
       `TASK_SSH_HOST`, `TASK_SSH_HOSTKEY`) ; le maître n'a alors besoin ni du socket Docker de
-      sa machine ni d'aucun privilège. Ou, sans clé, sur le Docker confié au maître
-      (`TALIXIO_DOCKER=1`), pour des essais.
+      sa machine ni d'aucun privilège. Ou, si l'exploitant l'écrit (`TASK_SSH_KEY` valant
+      `this-machine`), sur le Docker confié au maître (`TALIXIO_DOCKER=1`), pour des essais.
+      Sans aucun réglage, les commandes refusent : une clé qui n'arrive pas ne déplace jamais
+      une construction chez le maître.
     - *Réseau.* Fermé à l'exécution. Ouvert seulement si l'exploitant pose `TASK_NETWORK=open`
-      à côté du secret d'un rôle, et jamais sur le Docker du maître. Une construction, elle, a
-      toujours le réseau.
+      à côté du secret d'un rôle, et jamais sur le Docker du maître. Les images de ces rôles
+      ont un nom à part (`talixio-nettask-<nom>`) : un agent sans réseau ne peut pas remplacer
+      une image lancée avec le réseau. Une construction, elle, a toujours le réseau.
     - *Risque accepté.* Une construction exécute, en root dans un conteneur de construction et
       avec le réseau, ce qu'un modèle a écrit. D'où la machine à part recommandée, qui ne tient
       rien d'autre.
@@ -848,7 +851,8 @@ Demandé le 2026-11-20. Rien n'est codé.
       du paquet. L'agent créé avec ce rôle en reçoit la liste et l'outil `role_file` : lire un
       fichier, ou le copier tel quel (`to`) dans un dossier qu'il peut écrire. Le fichier est
       revérifié par son empreinte à chaque usage. Le dossier des paquets reste interdit aux
-      outils de fichiers : un agent n'atteint que les fichiers de son propre rôle.
+      outils de fichiers : un agent n'atteint que les fichiers de son propre rôle. Rien de
+      confidentiel n'y a sa place : qui peut créer un agent de ce rôle peut les lire par lui.
     - *Commandes d'un autre paquet* : `commands = ["task/build-task", "task/run-task"]`. Un petit
       paquet « métier » (un rôle, un Dockerfile, des réglages, aucun script) s'appuie ainsi sur
       les commandes du paquet `task`. Le maître ne démarre pas si la commande nommée n'est pas
@@ -1054,6 +1058,34 @@ les seules options passées à `claude`, sans contrôle de ce qu'il fait réelle
 | K10 | Basse | Filtre des secrets de l'environnement sensible à la casse (Windows ne l'est pas). | ✅ Comparaison sans casse. Ce que `claude_env` laisse passer reste à la charge de l'exploitant (noté). |
 | K11 | Basse | `<état>/claude` pouvait être un lien symbolique posé avant le démarrage. | ✅ Refusé au démarrage. |
 | K12 | Basse | Une invite commençant par « / » pouvait être prise pour une commande de `claude`. | ✅ Jamais en tête d'invite (et `--disable-slash-commands`). |
+
+### Vingt-deuxième passe (2026-11-28) : le paquet `task`, les fichiers de rôle, les commandes d'un autre paquet
+
+Revue indépendante avant publication, sur banc (Docker local, serveur ssh local, aucun service
+extérieur). Tenu sous essai : aucune valeur d'un modèle n'atteint une option de docker, la ligne
+de commande ou la configuration de ssh ; la clé n'apparaît ni dans les arguments, ni dans le
+contexte, ni dans le conteneur ; liens, tubes, périphériques et bit setuid ne passent ni à
+l'aller ni au retour ; `role_file` ne rend que les fichiers du rôle de l'agent, revérifiés, et
+n'écrit que là où `write_file` écrirait ; une commande d'un autre paquet ne s'obtient
+qu'installée, et son secret que si l'exploitant le lie au rôle.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| L1 | haut | Une exécution tuée (échéance, arrêt de l'agent) laissait son conteneur en marche sans limite, et `timeout` de coreutils sortait du groupe de processus tué : la construction continuait. La clé ssh décodée restait sur disque. | ✅ `timeout --foreground` ; chaque exécution retire les conteneurs de tâches de plus de vingt minutes et les restes de plus de trente ; durée d'une exécution ramenée à dix minutes, sous l'échéance ; la clé ne touche plus le disque (voir L8). Rejoué : après un arrêt forcé, plus aucun processus ni clé, conteneur retiré par l'exécution suivante. |
+| L2 | haut (selon la disposition) | Une commande à `{read}` ou `{write}` reçoit un dossier entier : si un dossier interdit (état du maître, paquets) est dessous, `build-task` le copiait dans une image, et `run-task` le rendait lisible. | ✅ Règle générale dans `policy.rs` : un argument `{read}`/`{write}` qui contient un chemin interdit est refusé, pour toute commande. Testé. |
+| L3 | moyen | Le retour des fichiers suivait un lien (ou un lien physique) déjà présent dans le dossier de l'agent : écriture hors du dossier. | ✅ Ce qui gêne un fichier de la tâche (lien, fichier à plusieurs noms) est retiré avant la copie ; un échec de copie ne fait plus perdre la sortie. Rejoué, aussi sous busybox. |
+| L4 | moyen | Le refus de `# syntax=` se contournait de trois façons (BOM, `//`, première ligne JSON). | ✅ Les trois formes refusées. Rejoué. |
+| L5 | moyen | Une construction lit toutes les images de ce Docker, les adresses web que sa machine seule atteint (la sienne comprise), sans borne de disque ni de mémoire. | ❌ Propre à un Dockerfile libre : dit dans le guide, d'où la machine à part. |
+| L6 | moyen | Sans clé reçue (secret non lié, désactivé, périmé), les constructions retombaient en silence sur le Docker du maître. | ✅ Le mode local est un choix écrit (`TASK_SSH_KEY` valant `this-machine`) ; sans réglage, refus. |
+| L7 | moyen | Un seul espace de noms d'images : un agent sans réseau pouvait remplacer l'image qu'un rôle à réseau lance. | ✅ Images à part pour les rôles à réseau (`talixio-nettask-`). Entre agents de même sorte, les noms restent partagés : dit dans le guide. |
+| L8 | bas | La clé ssh décodée restait dans un fichier temporaire le temps de l'exécution. | ✅ Chargée dans un agent ssh propre à la commande, en mémoire ; fichier seulement si `ssh-agent` manque. |
+| L9 | bas | Le volume de travail du conteneur n'est pas borné en taille pendant l'exécution. | ❌ Noté dans le guide (seul le retour est borné, à 200 Mio). |
+| L10 | bas | Les fichiers d'un rôle sont lisibles par tout agent qui peut créer ce rôle. | ✅ Dit (rien de confidentiel dans ces fichiers) ; la formulation « personne d'autre » retirée. |
+| L11 | bas | Un rôle « tâche préparée » n'est pas plus étroit que `task/worker`. | ✅ Dit dans le guide. |
+| L12 | info | Commande nommée deux fois dans un rôle ; secret lié au nom d'un rôle d'un autre paquet, gardé si ce paquet est remplacé ; retirer `task` sous un paquet qui en dépend empêche le démarrage (refus, voulu). | ✅ Doublon refusé. ❌ Les deux autres notés. |
+
+Vu aussi pendant les corrections : sous busybox (image du maître), la sortie d'une tâche était
+brouillée par `tr` ; corrigé, y compris dans `build-image` (paquet `docker` version 2).
 
 ### Vingt et unième passe (2026-11-28) : le paquet `docker`, les cibles à paquets, la durée d'une commande
 

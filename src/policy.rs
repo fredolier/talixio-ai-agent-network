@@ -371,7 +371,9 @@ impl ExecRule {
     fn allows(&self, args: &[String], caps: &Capabilities, denied: &[PathBuf]) -> Option<Vec<String>> {
         let Some(pattern) = &self.args else { return Some(args.to_vec()) };
         let free = |arg: &String| !arg.starts_with('-');
-        let real = |path: Result<PathBuf, String>| path.ok().and_then(|p| p.to_str().map(str::to_string));
+        // a command works on the whole of what it is given: never a directory that holds a
+        // forbidden one (the agent's own state, the packs), which the file tools refuse one by one
+        let real = |path: Result<PathBuf, String>| path.ok().filter(|p| !denied.iter().any(|d| d.starts_with(p))).and_then(|p| p.to_str().map(str::to_string));
         let mut resolved = Vec::with_capacity(args.len());
         let mut given = args.iter();
         for (i, expected) in pattern.iter().enumerate() {
@@ -577,6 +579,13 @@ mod tests {
         assert!(ok(&allowed.join("a.txt")));
         assert!(!ok(&secret.join("s.txt")));
         assert!(!ok(&allowed.join("../secret/s.txt")));
+        // a command takes a directory whole: not one that holds a forbidden directory
+        let state = allowed.join(".talixio");
+        std::fs::create_dir_all(allowed.join("sub")).unwrap();
+        std::fs::create_dir_all(&state).unwrap();
+        let with = |arg: &Path| caps.check_exec(&abs("/bin/cat"), &[arg.display().to_string()], std::slice::from_ref(&state)).is_ok();
+        assert!(with(&allowed.join("a.txt")) && with(&allowed.join("sub")));
+        assert!(!with(&allowed) && !with(&state) && ok(&allowed));
     }
 
     #[test]

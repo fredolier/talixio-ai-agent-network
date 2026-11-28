@@ -16,7 +16,16 @@ and `task/worker-net`, hold both commands.
   only).
 - **An agent still runs nothing by itself**: it holds these two commands and no shell. What runs
   is what the image says, inside the container. No secret goes into a container.
-- Images are named `talixio-task-<name>`: an agent cannot replace an image of another kind.
+- Images are named `talixio-task-<name>`, and `talixio-nettask-<name>` for a role whose tasks
+  have network: an agent cannot replace an image of a pack, and an agent without network
+  cannot replace an image that runs with network. Agents of the same kind do share names: one
+  can rebuild a task another runs.
+
+What a build reaches, on the machine that holds that Docker, and that nothing here stops:
+every image stored there (`FROM`, `COPY --from`), web addresses that machine alone can reach,
+its own included (`ADD http://127.0.0.1...`), the network, and as much disk, memory and time
+(13 minutes) as it takes. A run can fill the disk of that Docker for as long as it lasts. This
+is why that machine should hold nothing else.
 
 ## Where: a Docker of its own (recommended)
 
@@ -28,8 +37,9 @@ master, "Secrets" page, add one secret for the command `task/build-task` and one
 - `TASK_SSH_HOST`: `user@host` or `user@host:port`.
 - `TASK_SSH_HOSTKEY`: the machine's public key, `ssh-ed25519 AAAA...` (from
   `ssh-keyscan -t ed25519 host`, without the host name). Another key is refused.
-- `TASK_NETWORK` (run-task only): `open` to give the containers of that role the network.
-  Leave it out for `task/worker`; set it for `task/worker-net` if you want one.
+- `TASK_NETWORK`: `open` to give the containers of that role the network. Leave it out for
+  `task/worker`. For `task/worker-net`, set it on both commands, in a secret tied to that role
+  only: its images are then kept apart from those of roles without network.
 - `TASK_MEMORY` (run-task only): for example `4g`. 2 GiB without it.
 
 The master then needs the `docker` and `ssh` commands and nothing else: do not give it the
@@ -38,9 +48,13 @@ a build or a run happens on that other machine: keep nothing else there.
 
 ## Where: the master's own Docker (trials)
 
-Without a key, the commands use the Docker the master was given (`TALIXIO_DOCKER=1`). Builds
-then run on the machine that holds the master, its keys and your data, and whoever takes the
-master over commands that machine. Runs never get the network in this mode.
+Add the secret `TASK_SSH_KEY` with the value `this-machine`, for both commands. They then use
+the Docker the master was given (`TALIXIO_DOCKER=1`). Builds run on the machine that holds the
+master, its keys and your data, and read every image stored there; whoever takes the master
+over commands that machine. Runs never get the network in this mode.
+
+Without any secret the commands refuse to run: a build never lands on the master's machine
+because a key failed to arrive.
 
 ## A task prepared in advance
 
@@ -57,10 +71,14 @@ commands = ["task/build-task", "task/run-task"]
 files = ["Dockerfile", "convert.conf"]
 ```
 
-The secrets above are then tied to that role as well.
+The secrets above are then tied to that role as well. Such a role is not narrower than
+`task/worker`: its agent holds the same two commands, and may build another Dockerfile than
+the one it was given. The files of a role are not confidential either: an agent that may
+create the role can read them through it.
 
 ## Limits
 
 One container at a time per run, no service left running, no compose file, no cluster: a task
-starts, works on its directory and ends. Images stay on the Docker machine until you remove
-them (`docker image prune`, or `docker image rm talixio-task-<name>`).
+starts, works on its directory and ends, ten minutes at most. A run stopped by force can leave
+its container behind: the next run removes those older than twenty minutes. Images stay on the Docker machine until you remove
+them (`docker image prune`, or `docker image rm talixio-task-<name>`), and so does the build cache (`docker builder prune`).

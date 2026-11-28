@@ -18,7 +18,7 @@ text = "Paquet `task` : `build-task <nom> <dossier>` construit l'image `talixio-
 
 [[release.changes]]
 kind = "nouveau"
-text = "Une machine à part pour ces conteneurs : ajoutez pour `task/build-task` et `task/run-task` un secret `TASK_SSH_KEY` avec `TASK_SSH_HOST` et `TASK_SSH_HOSTKEY`. Le maître n'a alors plus besoin du socket Docker de sa machine. `TASK_NETWORK=open` ouvre le réseau aux conteneurs d'un rôle, par ssh seulement."
+text = "Une machine à part pour ces conteneurs : ajoutez pour `task/build-task` et `task/run-task` un secret `TASK_SSH_KEY` avec `TASK_SSH_HOST` et `TASK_SSH_HOSTKEY`. Le maître n'a alors plus besoin du socket Docker de sa machine. Pour un essai sur le Docker du maître, le secret `TASK_SSH_KEY` vaut `this-machine` ; sans réglage, les commandes refusent. `TASK_NETWORK=open` ouvre le réseau aux conteneurs d'un rôle, par ssh seulement."
 
 [[release.changes]]
 kind = "nouveau"
@@ -27,6 +27,10 @@ text = "Des fichiers avec un rôle : `files = [\"Dockerfile\", \"app.conf\"]` da
 [[release.changes]]
 kind = "nouveau"
 text = "Un rôle peut employer les commandes d'un autre paquet installé : `commands = [\"task/build-task\", \"task/run-task\"]`. Un paquet sans script (un rôle, un Dockerfile, des réglages) suffit pour une tâche préparée d'avance."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Une commande qui reçoit un dossier (`{read}`, `{write}`) le refuse s'il contient un dossier interdit à l'agent (l'état du maître, les paquets). Revue indépendante du paquet `task` et des fichiers de rôle : douze constats, neuf corrigés, trois propres à un Dockerfile libre et dits dans le guide."
 
 [[release.changes]]
 kind = "attention"

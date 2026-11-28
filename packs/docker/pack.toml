@@ -3,7 +3,7 @@
 # master does it by a command it cannot change, from a text it cannot change. The operator alone
 # gives access to Docker (TALIXIO_DOCKER=1 with tools.sh); without it this command fails.
 name = "docker"
-version = "1"
+version = "2"
 description = "Build the container image of an installed pack from the pack's own Dockerfile (the tools its commands need). The master then starts agents in that image through a docker target. Needs access to Docker, given by the operator alone."
 guide = "guide.md"
 

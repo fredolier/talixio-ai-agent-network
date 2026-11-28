@@ -443,9 +443,12 @@ machine (one directory copied in, plain files copied back, 200 MiB at most) and 
 Where: on a machine of its own through ssh, given by the operator as a secret of the two
 commands (private key, address, and the host key the machine must show; section 3.10), in
 which case the master needs neither the Docker socket of its machine nor any privilege; or,
-without a key, on the Docker the master was given, for trials. A run has no network unless the
+when the operator writes so in that secret, on the Docker the master was given, for trials.
+With no setting at all the commands refuse, so a key that fails to arrive never moves a build
+onto the master's machine. A run has no network unless the
 operator sets `TASK_NETWORK=open` beside the secret of a role, and never on the master's own
-Docker. The accepted risk is stated in the guide: a build runs, as root in a build container
+Docker. Images of roles with network are named apart, so an agent without network cannot
+replace an image that runs with it. The accepted risk is stated in the guide: a build runs, as root in a build container
 with network access, what a model wrote, hence the separate machine that holds nothing else.
 One container at a time; compose files and clusters are not handled.
 
@@ -453,7 +456,9 @@ One container at a time; compose files and clusters are not handled.
 Dockerfile, a configuration file). The agent created with that role gets one more tool,
 `role_file`: read one of those files, or copy it byte for byte where the agent may write. The
 file is checked against its installed fingerprint at each use, and the packs directory stays
-closed to the file tools, so an agent reaches the files of its own role and no other. A role
+closed to the file tools, so an agent reaches the files of its own role and no other. They
+are not a place for anything confidential: an agent that may create the role can read them
+through it. A role
 may also name a command of another installed pack (`commands = ["task/build-task"]`): a small
 pack with one role, a Dockerfile and settings, and no script, then stands on the commands of
 `task`. The master does not start if a named command is not installed. Files that go with a
@@ -593,6 +598,7 @@ reviewer's.
 | 19 | `build-report` (audit pack): parts assembled into Markdown and a standalone HTML page | 7: 1 medium, 5 low, 1 info | 6 fixed, 1 noted |
 | 20 | `notify` pack: `send-mail` and `send-webhook` | 8: 2 medium, 3 low, 3 info | 7 fixed, 1 noted (check-then-open race common to `{read}` commands) |
 | 21 | `docker` pack (`build-image`), targets with `packs`, per-command time limit | 8: 1 medium, 5 low, 2 info | 7 fixed, 1 noted (a pack's Dockerfile is not re-fingerprinted at use); egress of agent containers is not restricted |
+| 22 | `task` pack (`build-task`, `run-task`), files of a role (`role_file`), commands of another pack | 12: 2 high, 5 medium, 4 low, 1 info | 9 fixed (containers and keys left by a killed run; a directory argument holding a forbidden directory, fixed for every command; copy back through links; builder directive bypass; silent fall-back to the master's Docker; shared image names across network kinds); 3 stated as inherent to a free Dockerfile (a build reads every image and loopback service of its Docker machine, unbounded build and volume size) |
 
 Findings knowingly left open:
 
