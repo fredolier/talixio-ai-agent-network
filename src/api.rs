@@ -168,6 +168,7 @@ async fn roles(State(app): State<App>, headers: HeaderMap) -> Response {
                 "model": role.role.model,
                 "target": role.role.target,
                 "exec": role.exec,
+                "files": role.files.iter().map(|f| &f.name).collect::<Vec<_>>(),
             })
         })
         .collect();

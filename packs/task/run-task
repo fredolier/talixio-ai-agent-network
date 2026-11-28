@@ -1,0 +1,151 @@
+#!/bin/bash
+# Runs one task in a container of an image made by build-task, and brings its files back.
+# The caller gives the name of the image, a directory, and at most four plain words handed to
+# the image's own command. The directory is copied into the container as /task/work (the
+# working directory), the image's command runs, and what /task/work holds at the end is copied
+# back over the directory. Nothing else is shared: no directory of this machine is mounted.
+# The container is disposable, read-only apart from /task and /tmp, without any privilege,
+# under an account without rights, bounded in memory, processes and time, and without network
+# unless the operator said otherwise for this role.
+# Usage: run-task <name> <directory> [word ...]
+ME=run-task
+MAX_IN_KB=204800
+MAX_OUT_BYTES=209715200
+RUN_SECONDS=600
+set -euo pipefail
+export PATH=/usr/local/bin:/usr/bin:/bin LC_ALL=C
+unset DOCKER_HOST DOCKER_CONTEXT DOCKER_BUILDKIT BUILDKIT_PROGRESS DOCKER_TLS_VERIFY DOCKER_CERT_PATH DOCKER_DEFAULT_PLATFORM
+
+die() { echo "$ME: $*" >&2; exit 1; }
+
+case "${TALIXIO_AGENT:-}" in /*) ;; *) die "this command is run by an agent of a Talixio Agent Network, not by hand" ;; esac
+# coreutils' timeout would otherwise leave the group this command is stopped by
+TIMEOUT="timeout"; timeout --foreground 1 true 2>/dev/null && TIMEOUT="timeout --foreground"
+command -v docker >/dev/null || die "the docker command is not installed here"
+
+# what a run stopped by force left behind, more than half an hour ago
+find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'talixio-task.*' -user "$(id -u)" -mmin +30 -exec rm -rf {} + 2>/dev/null || true
+work="$(mktemp -d "${TMPDIR:-/tmp}/talixio-task.XXXXXXXX")"
+container=""; agent_pid=""
+cleanup() {
+    [ -z "$container" ] || docker rm --force --volumes "$container" >/dev/null 2>&1 || true
+    [ -z "$agent_pid" ] || kill "$agent_pid" 2>/dev/null || true
+    rm -rf "$work"
+}
+trap cleanup EXIT
+mkdir "$work/cfg" "$work/bin"
+# docker reads no configuration and no plug-in of this account
+export DOCKER_CONFIG="$work/cfg"
+
+# Which Docker: the operator says, with a secret of this command. A private key (with the
+# address and the host key beside it): another machine, over ssh. The word "this-machine": the
+# Docker this agent's own machine was given. Nothing: nowhere, so that a secret that fails to
+# arrive never moves a build onto the master's machine.
+kind="task"
+if [ "${TASK_SSH_KEY:-}" = this-machine ]; then
+    unset TASK_SSH_KEY
+    where="this machine's Docker"
+    # on the master's own Docker, a task never reaches the network
+    network="none"
+elif [ -n "${TASK_SSH_KEY:-}" ]; then
+    command -v ssh >/dev/null || die "the ssh command is not installed here"
+    there="${TASK_SSH_HOST:-}"; hostkey="${TASK_SSH_HOSTKEY:-}"
+    [[ "$there" =~ ^([a-z_][a-z0-9_-]{0,31})@([A-Za-z0-9][A-Za-z0-9.-]{0,252})(:([0-9]{1,5}))?$ ]] || die "TASK_SSH_HOST must be user@host or user@host:port"
+    user="${BASH_REMATCH[1]}"; host="${BASH_REMATCH[2]}"; port="${BASH_REMATCH[4]:-22}"
+    [[ "$hostkey" =~ ^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521))\ [A-Za-z0-9+/=]{40,1000}$ ]] || die "TASK_SSH_HOSTKEY must be the public key of that machine (\"ssh-ed25519 AAAA...\", as printed by ssh-keyscan, without the host name)"
+    badkey="TASK_SSH_KEY must be the private key file encoded with base64 on one line"
+    if command -v ssh-agent >/dev/null && command -v ssh-add >/dev/null; then
+        # the key lives in the memory of an agent of ssh that ends with this command, in no file
+        ssh-agent -D -a "$work/agent" >/dev/null 2>&1 &
+        agent_pid=$!
+        n=0; until [ -S "$work/agent" ] || [ "$n" -ge 50 ]; do sleep 0.1; n=$((n + 1)); done
+        printf '%s' "$TASK_SSH_KEY" | base64 -d 2>/dev/null | SSH_AUTH_SOCK="$work/agent" ssh-add -q - >/dev/null 2>&1 || die "$badkey"
+        identity="IdentityAgent $work/agent"$'\n'"  IdentityFile none"$'\n'"  IdentitiesOnly no"
+    else
+        ( umask 077; printf '%s' "$TASK_SSH_KEY" | base64 -d > "$work/key" 2>/dev/null ) || die "$badkey"
+        identity="IdentityFile $work/key"$'\n'"  IdentitiesOnly yes"
+    fi
+    unset TASK_SSH_KEY
+    ( umask 077
+      if [ "$port" = 22 ]; then printf '%s %s\n' "$host" "$hostkey"; else printf '[%s]:%s %s\n' "$host" "$port" "$hostkey"; fi > "$work/known"
+      # the one machine the operator named, recognised by the key the operator gave; nothing else of ssh
+      printf 'Host *\n  %s\n  UserKnownHostsFile %s\n  GlobalKnownHostsFile /dev/null\n  StrictHostKeyChecking yes\n  BatchMode yes\n  ForwardAgent no\n  ForwardX11 no\n  ClearAllForwardings yes\n  ConnectTimeout 20\n  ServerAliveInterval 30\n  LogLevel ERROR\n' "$identity" "$work/known" > "$work/ssh_config"
+      printf '#!/bin/bash\nexec /usr/bin/ssh -F %q "$@"\n' "$work/ssh_config" > "$work/bin/ssh"
+      chmod 700 "$work/bin/ssh" )
+    export PATH="$work/bin:$PATH" DOCKER_HOST="ssh://$user@$host:$port"
+    where="the machine the operator chose"
+    $TIMEOUT 40 docker version --format '{{.Server.Version}}' > /dev/null 2>&1 || die "Docker on $where does not answer (its address, the key given for it, or the key it must show): this is for the operator, not for you"
+    network="none"
+    # tasks with network have images of their own: an agent without network cannot replace them
+    if [ "${TASK_NETWORK:-none}" = open ]; then network="bridge"; kind="nettask"; fi
+else
+    die "the operator has not said where tasks run for your role (a secret of this command): this is for the operator, not for you"
+fi
+
+[ $# -ge 2 ] && [ $# -le 6 ] || die "usage: run-task <name> <directory> [word ...] (four words at most)"
+name="$1"; dir="$2"; shift 2
+[[ "$name" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || die "a task name is made of lowercase letters, digits and dashes"
+[ -d "$dir" ] && [ ! -L "$dir" ] || die "the second argument is the directory the task works in"
+for word in "$@"; do
+    [[ "$word" =~ ^[A-Za-z0-9_./:=@+,-]{1,200}$ ]] && [[ "$word" != -* ]] || die "a word for the task is plain (letters, digits, . / : = @ + , _ -) and does not start with a dash"
+done
+image="talixio-$kind-$name"
+[ "$(docker image inspect --format '{{index .Config.Labels "talixio.task"}}' "$image" 2>/dev/null)" = "$name" ] || die "no image for the task \"$name\" on $where: build it first with build-task"
+[ "$(du -sk "$dir" | cut -f1)" -le "$MAX_IN_KB" ] || die "the directory is larger than $((MAX_IN_KB / 1024)) MiB"
+
+# what goes in: plain files and directories only
+mkdir "$work/in"
+cp -R -P "$dir" "$work/in/work"
+find "$work/in/work" ! -type f ! -type d -delete
+chmod -R u+rwX "$work/in/work"
+
+# containers a run stopped by force left on that Docker: none lives longer than a run may last
+now="$(date +%s)"
+docker ps --all --filter label=talixio.task-run --format '{{.ID}} {{.Label "talixio.task-run"}}' 2>/dev/null | while read -r id born; do
+    [[ "$id" =~ ^[0-9a-f]{12,64}$ ]] && [[ "$born" =~ ^[0-9]{1,12}$ ]] && [ $((now - born)) -gt 1200 ] && docker rm --force --volumes "$id" >/dev/null 2>&1 || true
+done || true
+memory="${TASK_MEMORY:-}"; [[ "$memory" =~ ^[1-9][0-9]{0,3}[mg]$ ]] || memory="2g"
+container="$(docker create --init --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+    --pids-limit=256 --memory="$memory" --memory-swap="$memory" --cpus=2 --network="$network" \
+    --user=65532:65532 --tmpfs=/tmp --volume=/task --workdir=/task/work --env=HOME=/tmp \
+    --label talixio.task-run="$(date +%s)" --pull=never "$image" "$@" 2>"$work/err")" || {
+    echo "run-task: the container could not be created:" >&2; tail -n 5 "$work/err" | cut -c1-300 | tr -c '\12\40-\176' '?' >&2; exit 1; }
+[[ "$container" =~ ^[0-9a-f]{12,64}$ ]] || die "unexpected answer from docker"
+# owned by the account the task runs under
+docker cp --archive "$work/in/work" "$container:/task/" >/dev/null 2>"$work/err" || {
+    echo "run-task: the directory could not be copied in:" >&2; tail -n 5 "$work/err" | cut -c1-300 | tr -c '\12\40-\176' '?' >&2; exit 1; }
+rm -rf "$work/in"
+
+status=0
+$TIMEOUT "$RUN_SECONDS" docker start --attach "$container" > "$work/out" 2> "$work/errout" || status=$?
+[ "$status" -ne 124 ] || echo "run-task: stopped after $RUN_SECONDS seconds" >&2
+
+# what comes back: bounded, into an empty directory first, plain files and directories only
+mkdir "$work/back"
+set +o pipefail
+docker cp "$container:/task/work" - 2>/dev/null | head -c "$((MAX_OUT_BYTES + 1))" > "$work/back.tar"
+set -o pipefail
+if [ "$(wc -c < "$work/back.tar")" -gt "$MAX_OUT_BYTES" ]; then
+    echo "run-task: the task left more than $((MAX_OUT_BYTES >> 20)) MiB: nothing was brought back" >&2; status=1
+elif tar -x -f "$work/back.tar" -C "$work/back" --no-same-owner 2>/dev/null && [ -d "$work/back/work" ] && [ ! -L "$work/back/work" ]; then
+    find "$work/back" ! -type f ! -type d -delete
+    chmod -R u+rwX,go-w "$work/back/work"
+    # nothing is written through a link, or into a file that has another name elsewhere: what
+    # stands in the way of a file of the task, in the directory, is removed first
+    ( cd "$work/back/work" && find . -mindepth 1 -print0 ) | while IFS= read -r -d '' rel; do
+        dest="$dir/${rel#./}"
+        if [ -L "$dest" ]; then rm -f "$dest"
+        elif [ -f "$dest" ] && { [ "$(stat -c %h "$dest")" -gt 1 ] || [ -d "$work/back/work/$rel" ]; }; then rm -f "$dest"
+        elif [ -e "$dest" ] && [ ! -d "$dest" ] && [ ! -f "$dest" ]; then rm -f "$dest"
+        fi
+    done
+    cp -R "$work/back/work/." "$dir/" 2>/dev/null || { echo "run-task: some files of the task could not be brought back (a directory of yours where the task left a file?)" >&2; status=1; }
+else
+    echo "run-task: the files of the task could not be brought back" >&2; status=1
+fi
+
+# what the task printed, as text
+head -c 20000 "$work/out" | tr -c '\11\12\40-\176' '?'
+head -c 6000 "$work/errout" | tr -c '\11\12\40-\176' '?' >&2
+echo "[run-task: \"$name\" ended with status $status on $where, network $network; its files are in the directory]"
+exit "$status"

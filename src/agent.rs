@@ -312,6 +312,10 @@ fn system_prompt(node: &Node) -> String {
             prompt.push_str(&format!("- {name} : {}{hints}\n", role.role.description));
         }
     }
+    if !node.role_files.is_empty() {
+        let names: Vec<&str> = node.role_files.iter().map(|f| f.name.as_str()).collect();
+        prompt.push_str(&format!("\n# Files of your role\nYour role comes with these files, installed by the operator: {}. Read one, or copy it into a directory of yours, with role_file.\n", names.join(", ")));
+    }
     if !node.instructions.trim().is_empty() {
         prompt.push_str(&format!("\n# Tes consignes\n{}\n", node.instructions.trim()));
     }

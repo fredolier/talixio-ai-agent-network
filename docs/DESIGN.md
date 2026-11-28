@@ -376,7 +376,8 @@ other by the system (section 9).
 A pack is a directory: a manifest `pack.toml` (`name`, `version`, `description`, optional `guide`),
 scripts and text files. `[[command]]` entries name a script of the pack (`program`) and its
 permitted `args`, using the patterns of section 3.2; `[[role]]` entries give a `name`,
-`description`, `instructions`, the `commands` the role uses and an advised `model` and `target`.
+`description`, `instructions`, the `commands` the role uses, the `files` that go with it and an
+advised `model` and `target`.
 Manifest fields are single-line, bounded and free of control characters, or the pack is refused.
 
 | Command | Effect |
@@ -388,7 +389,7 @@ Manifest fields are single-line, bounded and free of control characters, or the 
 | `pack tui` | Full-screen browser over the same operations and checks: `i` install, `r` remove, `v` verify, `q` quit, each change confirmed explicitly. It shows whether the source is signed and how much of a pack's text has been read. |
 | `pack keygen --out <file>`, `pack publish --from <packs> --out <dir> --key-file <file>` | For publishers: create a signing key (private part in a 0600 file) and write a signed repository. |
 
-Sources: the packs embedded in the executable (currently `catalogue` and `audit`), a local directory
+Sources: the packs embedded in the executable (`catalogue`, `audit`, `notify`, `docker`, `task`), a local directory
 (`--from`, unsigned), or a signed repository (`--depot` with `--key`). Destination: `--dir`,
 `TALIXIO_PACKS`, or `/opt/talixio/packs` as root with the dedicated account. An installed role is
 named `pack/role`: `spawn_agent` with that name gives the child the role's instructions and
@@ -430,6 +431,38 @@ to build it. A pack may declare a
 configuration nor an agent can. This mode needs the Docker socket on the master (Decision 36),
 and a build downloads a base image and runs the Dockerfile with network access: the operator
 reads a pack's Dockerfile before installing it.
+
+**The `task` pack.** Lets an agent make the container a job needs, with nothing installed per
+job. `build-task <name> <directory>` builds the image `talixio-task-<name>` from a directory
+the agent wrote itself: a free Dockerfile and its files. `run-task <name> <directory> [words]`
+runs that image on a copy of the directory and brings back what it left. Two roles, `worker`
+and `worker-net`. What holds: an agent still runs pack commands only, so what executes is what
+the image says, inside a disposable container with a read-only root, no Linux capability, an
+account without rights, bounded memory, processes and time, no mounted directory of any
+machine (one directory copied in, plain files copied back, 200 MiB at most) and no secret.
+Where: on a machine of its own through ssh, given by the operator as a secret of the two
+commands (private key, address, and the host key the machine must show; section 3.10), in
+which case the master needs neither the Docker socket of its machine nor any privilege; or,
+when the operator writes so in that secret, on the Docker the master was given, for trials.
+With no setting at all the commands refuse, so a key that fails to arrive never moves a build
+onto the master's machine. A run has no network unless the
+operator sets `TASK_NETWORK=open` beside the secret of a role, and never on the master's own
+Docker. Images of roles with network are named apart, so an agent without network cannot
+replace an image that runs with it. The accepted risk is stated in the guide: a build runs, as root in a build container
+with network access, what a model wrote, hence the separate machine that holds nothing else.
+One container at a time; compose files and clusters are not handled.
+
+**Files of a role, commands of another pack.** A role may list `files` of its pack (a
+Dockerfile, a configuration file). The agent created with that role gets one more tool,
+`role_file`: read one of those files, or copy it byte for byte where the agent may write. The
+file is checked against its installed fingerprint at each use, and the packs directory stays
+closed to the file tools, so an agent reaches the files of its own role and no other. They
+are not a place for anything confidential: an agent that may create the role can read them
+through it. A role
+may also name a command of another installed pack (`commands = ["task/build-task"]`): a small
+pack with one role, a Dockerfile and settings, and no script, then stands on the commands of
+`task`. The master does not start if a named command is not installed. Files that go with a
+command need nothing new: a command reads them from its pack's directory.
 
 **The `notify` pack.** Sends work out of the cluster. `send-mail <file> [subject]` sends one
 file as an attachment (10 MiB at most) over an encrypted SMTP connection only;
@@ -531,6 +564,7 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | 35, 36 | A browser lives in the agent's container, never beside the master; a containerised master may start sibling containers through the Docker socket, on explicit option. | Page scripts run in a disposable container; isolated contexts without Docker-in-Docker, at the cost stated in section 3.9. |
 | 37–39 | Packs are installed by the operator, never by the master; hashes verified at start and at each call; installed roles are shown read-only; with the dedicated account, everything the master reads is owned by root. | The master cannot extend its own powers, and file ownership enforces it. |
 | 46 | The master builds the image its agents work in, by a pack command, from the Dockerfile of an operator-installed pack. | Tools live in a disposable agent container, not beside the master; no model writes what gets installed. |
+| 47, 48 | An agent builds and runs containers from a Dockerfile it wrote, through two pack commands, on a separate machine by ssh or on the master's Docker; a role brings files and may use commands of another pack. | No pack to install per job, while an agent still launches nothing but pack commands; the operator decides where builds run and whether a run has network. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews
@@ -564,6 +598,7 @@ reviewer's.
 | 19 | `build-report` (audit pack): parts assembled into Markdown and a standalone HTML page | 7: 1 medium, 5 low, 1 info | 6 fixed, 1 noted |
 | 20 | `notify` pack: `send-mail` and `send-webhook` | 8: 2 medium, 3 low, 3 info | 7 fixed, 1 noted (check-then-open race common to `{read}` commands) |
 | 21 | `docker` pack (`build-image`), targets with `packs`, per-command time limit | 8: 1 medium, 5 low, 2 info | 7 fixed, 1 noted (a pack's Dockerfile is not re-fingerprinted at use); egress of agent containers is not restricted |
+| 22 | `task` pack (`build-task`, `run-task`), files of a role (`role_file`), commands of another pack | 12: 2 high, 5 medium, 4 low, 1 info | 9 fixed (containers and keys left by a killed run; a directory argument holding a forbidden directory, fixed for every command; copy back through links; builder directive bypass; silent fall-back to the master's Docker; shared image names across network kinds); 3 stated as inherent to a free Dockerfile (a build reads every image and loopback service of its Docker machine, unbounded build and volume size) |
 
 Findings knowingly left open:
 
