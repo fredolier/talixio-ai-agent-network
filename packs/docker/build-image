@@ -1,0 +1,61 @@
+#!/bin/bash
+# Builds the container image of an installed pack: the tools the pack's Dockerfile installs, plus
+# this agent's own executable and the installed packs, at the paths the master knows them by.
+# The caller names a pack and nothing else: what goes into the image is the Dockerfile the
+# operator installed with that pack, never a text an agent wrote. The image is named
+# talixio-pack-<pack>; a "docker" target of the master's configuration starts agents in it.
+# Needs the docker command and access to Docker, which only the operator gives.
+# Usage: build-image <pack>
+set -euo pipefail
+export PATH=/usr/local/bin:/usr/bin:/bin
+unset DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG DOCKER_BUILDKIT BUILDKIT_PROGRESS
+MAX_DOCKERFILE=65536
+TAIL='
+# added by build-image: the agent and the installed packs, read-only, and an account without rights
+USER 0:0
+COPY talixio-agent /talixio-agent
+COPY packs /packs
+USER 65532:65532
+ENV HOME=/tmp PATH=/usr/local/bin:/usr/bin:/bin
+WORKDIR /tmp
+ENTRYPOINT ["/talixio-agent"]
+'
+
+die() { echo "build-image: $*" >&2; exit 1; }
+
+[ $# -eq 1 ] || die "usage: build-image <pack>"
+name="$1"
+[[ "$name" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || die "a pack name is made of lowercase letters, digits and dashes"
+here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"
+packs="$(dirname "$here")"
+file="$packs/$name/Dockerfile"
+[ -f "$packs/$name/pack.toml" ] || die "no pack \"$name\" is installed"
+[ -f "$file" ] && [ ! -L "$file" ] || die "the pack \"$name\" brings no Dockerfile: it has no image to build"
+[ "$(wc -c < "$file")" -le "$MAX_DOCKERFILE" ] || die "the Dockerfile of \"$name\" is too large"
+command -v docker >/dev/null || die "the docker command is not installed here"
+
+# the executable of the agent that runs this command: the image gets the very same one
+agent="${TALIXIO_AGENT:-}"
+[ -n "$agent" ] && [ -f "$agent" ] && version="$("$agent" --version 2>/dev/null | head -n 1)" || version=""
+case "$version" in "talixio-agent "*) ;; *) die "this command is run by an agent of a Talixio Agent Network, not by hand" ;; esac
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/context" "$work/context/packs"
+cp "$agent" "$work/context/talixio-agent"
+# the packs as installed, links not followed; nobody but root writes them in the image
+cp -R -P "$packs/." "$work/context/packs/"
+chmod -R u+rwX,go+rX,go-w "$work/context"
+chmod 0555 "$work/context/talixio-agent"
+{ cat "$file"; printf '%s' "$TAIL"; } > "$work/Dockerfile"
+
+image="talixio-pack-$name"
+if docker build --network default --label "talixio.pack=$name" --label "talixio.agent=${version#talixio-agent }" \
+     -t "$image" -f "$work/Dockerfile" "$work/context" > "$work/log" 2>&1; then
+    id="$(docker image inspect --format '{{.Id}}' "$image" 2>/dev/null | cut -c1-19)"
+    echo "built $image ($id) for ${version}: agents of a docker target that names this image can start"
+else
+    echo "build-image: the image was not built. Last lines of the build:" >&2
+    tail -n 25 "$work/log" | cut -c1-300 | tr -c '[:print:]\n' '?' >&2
+    exit 1
+fi

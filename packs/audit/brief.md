@@ -9,6 +9,11 @@ Audit these repositories, one after the other or several at once if your limits 
 - https://github.com/example/one
 - https://github.com/example/two main
 
+If your configuration has a target named `audit` (a container that holds the tools), build its
+image first: create one agent with the role `docker/builder` and the mission "Build the image of
+the pack audit", wait for its answer, then give `target: "audit"` to every lead you create. The
+working directories must then be under `audits/` in your work directory.
+
 For each repository:
 1. Create a working directory of its own under your work directory, with make_dir (for example
    `audits/<name>`): a directory given to an agent must exist first.

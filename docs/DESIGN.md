@@ -412,6 +412,21 @@ command offers it to no other address. First runs with a real model (an open-wei
 middle size) showed reports whose citations existed but pointed at the wrong line: hence
 `check-report`, and a clone kept apart from the one directory agents write in. The pack needs `git`, `bash` and `python3` where the agents run (`examples/audit` has an image).
 
+**The `docker` pack.** Lets the master build the place its agents work in. Some packs need
+tools the master's container does not have; such a pack brings a `Dockerfile` that installs
+them. `build-image <pack>` builds the image `talixio-pack-<pack>` from that Dockerfile and
+adds the agent's executable, the installed packs at the path the master knows them by, and an
+account without rights. One role, `builder`. An agent gives a pack name and nothing else: what
+goes into an image is the text the operator installed, never one a model wrote. A `docker`
+target then names the image, and `packs = ["audit", "notify"]` gives it every command of those
+packs as its ceiling. A lead created on that target works, with the agents it creates, in one
+disposable container per audit; the master stays without tools. Creating an agent on a target
+whose image is missing answers at once and says how to build it. A pack may declare a
+`timeout` (seconds, 1800 at most) for a command slower than two minutes; neither the
+configuration nor an agent can. This mode needs the Docker socket on the master (Decision 36),
+and a build downloads a base image and runs the Dockerfile with network access: the operator
+reads a pack's Dockerfile before installing it.
+
 **The `notify` pack.** Sends work out of the cluster. `send-mail <file> [subject]` sends one
 file as an attachment (10 MiB at most) over an encrypted SMTP connection only;
 `send-webhook <text file> [title]` posts the start of a text to an incoming webhook (Slack,
@@ -511,6 +526,7 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | 32 | Claude subscription only through the official `claude` command. | Subscription credentials are handled by the vendor's own program, never by this one. |
 | 35, 36 | A browser lives in the agent's container, never beside the master; a containerised master may start sibling containers through the Docker socket, on explicit option. | Page scripts run in a disposable container; isolated contexts without Docker-in-Docker, at the cost stated in section 3.9. |
 | 37–39 | Packs are installed by the operator, never by the master; hashes verified at start and at each call; installed roles are shown read-only; with the dedicated account, everything the master reads is owned by root. | The master cannot extend its own powers, and file ownership enforces it. |
+| 46 | The master builds the image its agents work in, by a pack command, from the Dockerfile of an operator-installed pack. | Tools live in a disposable agent container, not beside the master; no model writes what gets installed. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews

@@ -223,6 +223,16 @@ pub fn docker_args(id: &str, target: &Target, exe: &std::path::Path) -> Vec<Stri
 
 async fn spawn_docker(node: &Node, boot: &Bootstrap, envelope: &[u8], target: &Target) -> Result<Child, String> {
     let exe = std::env::current_exe().map_err(|e| format!("exécutable introuvable : {e}"))?;
+    // an image is never pulled: say at once that it is missing, rather than let the agent die unseen
+    let image = target.image.clone().unwrap_or_default();
+    let mut look = docker(target);
+    look.args(["image", "inspect", "--format", "ok", &image]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    match tokio::time::timeout(std::time::Duration::from_secs(30), look.status()).await {
+        Ok(Ok(status)) if status.success() => {}
+        Ok(Ok(_)) => return Err(format!("the image \"{image}\" of this target does not exist on this Docker (or Docker cannot be reached). An image named talixio-pack-<pack> is built by an agent with the role docker/builder: have it built first, wait for its answer, then create this agent again.")),
+        Ok(Err(e)) => return Err(format!("docker : {e}")),
+        Err(_) => return Err("docker : délai dépassé".into()),
+    }
     let mut command = docker(target);
     command.args(docker_args(&boot.agent_id, target, &exe));
     command.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(log_file(node, boot)?);
@@ -367,6 +377,32 @@ mod tests {
         assert!(error.contains("parent"), "{error}");
         std::fs::write(&path, config(false)).unwrap();
         crate::config::RootConfig::load(&path).expect("parent en lecture seule refusé");
+    }
+
+    #[test]
+    fn a_target_takes_the_commands_of_the_packs_it_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let packs = dir.path().join("packs");
+        for name in ["docker", "notify"] {
+            crate::pack::Pack::find(None, name).unwrap().install(&packs, false, false).unwrap();
+        }
+        let config = |extra: &str| {
+            format!("name = 'm'\nrole = 'r'\nstate_dir = '{}'\npacks_dir = '{}'\npacks_unprotected = true\n[capabilities]\nmax_tokens = 1000\n[targets.a]\nkind = 'docker'\nimage = 'talixio-pack-notify'\nuser = '65532:65532'\n{extra}\n", dir.path().join("state").display(), packs.display())
+        };
+        let path = dir.path().join("t.toml");
+        std::fs::write(&path, config("packs = ['notify']")).unwrap();
+        let cfg = crate::config::RootConfig::load(&path).expect("target with packs");
+        let ceiling = &cfg.targets["a"].capabilities.exec;
+        // every rule of the pack, with its fingerprint and the secrets it accepts; nothing of another pack
+        assert_eq!(ceiling.len(), 4, "{ceiling:?}");
+        assert!(ceiling.iter().all(|r| r.sha256.is_some() && !r.secrets.is_empty() && r.program.starts_with(packs.join("notify"))));
+        // the longer run a pack declares reaches the master's own rule, and is refused when written by hand
+        let build = cfg.capabilities.exec.iter().find(|r| r.program.ends_with("build-image")).expect("build-image");
+        assert_eq!(build.timeout, Some(900));
+        for bad in ["packs = ['absent']", "packs = ['../notify']", "[[targets.a.capabilities.exec]]\nprogram = '/bin/true'\nargs = []\ntimeout = 900"] {
+            std::fs::write(&path, config(bad)).unwrap();
+            assert!(crate::config::RootConfig::load(&path).is_err(), "accepted: {bad}");
+        }
     }
 
     #[test]

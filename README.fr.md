@@ -86,6 +86,9 @@ est conçu.
 - **Envoyer un travail au dehors.** Le paquet `notify` livré envoie un fichier par e-mail ou
   publie un texte dans un salon Slack, Discord ou Teams. Un agent choisit le fichier ; les
   destinataires et le salon sont les vôtres, fixés une fois avec le secret.
+- **Des conteneurs que le maître construit.** Le paquet `docker` livré donne au maître une
+  commande, `build-image <paquet>` : elle construit l'image des outils d'un paquet à partir du
+  Dockerfile que vous avez installé avec lui, et le maître y lance ses agents. Lui reste nu.
 - **Des secrets pour les commandes.** Un jeton ou un mot de passe va à une commande d'un paquet
   installé, le temps d'un lancement, jamais à un modèle : ajouté chez le maître (page
   « Secrets »), lié à une commande et à des rôles, scellé jusqu'à l'agent qui lance la commande,

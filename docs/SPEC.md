@@ -772,6 +772,34 @@ Demandé le 2026-11-20. Rien n'est codé.
       destinataires ne puissent voir. Dit dans `guide.md`.
     - *Limites.* Essayé contre de faux serveurs locaux, pas encore avec un vrai compte de
       messagerie ni un vrai salon. La page HTML part en pièce jointe, jamais dans le corps.
+46. **Le maître construit le conteneur de ses agents : le paquet « docker »** (2026-11-28, « on
+    allait rajouter un outil, genre une commande qui crée des dockers à partir d'un docker file
+    […] le maître pourrait juste lancer cette commande […] un agent qui, en premier lieu,
+    installe un Docker […] et ensuite le maître pourrait lancer l'audit dans ce Docker qu'il a
+    créé. Et tout ça grâce à des commandes et des rôles qu'on définit de manière standard »).
+    - *Une commande, un rôle.* `build-image <paquet>` construit l'image `talixio-pack-<paquet>`
+      à partir du `Dockerfile` que le paquet installé apporte (les outils : git, python…), et y
+      ajoute l'exécutable de l'agent, les paquets installés au même chemin que chez le maître,
+      et un compte sans droit. Rôle `docker/builder`. Les paquets `audit` et `notify` apportent
+      leur Dockerfile.
+    - *Qui choisit quoi.* L'agent ne donne qu'un nom de paquet. Ce qui entre dans l'image est le
+      Dockerfile installé par l'exploitant : aucun modèle ne l'écrit ni ne le change. La règle
+      « le maître n'installe jamais ses outils » change donc ainsi : il construit, par une
+      commande qu'il ne peut pas changer, à partir d'un texte qu'il ne peut pas changer.
+    - *Lancer dedans.* Une cible `docker` de la configuration nomme l'image ; `packs = [...]`
+      lui donne pour plafond toutes les commandes des paquets nommés, telles qu'installées. Le
+      chef d'un audit est créé sur cette cible, et ses agents naissent dans le même conteneur :
+      un conteneur jetable par audit. Si l'image manque, la création le dit et dit quoi faire.
+    - *Durée.* Un paquet peut déclarer `timeout` (secondes, 1800 au plus) pour une commande plus
+      longue que deux minutes ; jamais la configuration, jamais un agent.
+    - *Risques.* Ce mode demande le socket Docker chez le maître (décision 36) : qui prend le
+      maître commande la machine. Une construction télécharge une image de base et exécute le
+      Dockerfile avec le réseau : n'installer que des paquets dont on a lu le Dockerfile.
+    - *Limites.* Essayé pour de vrai (maître nu, image construite par le rôle, chef et agents
+      dans le conteneur, dépôt cloné, parties du rapport écrites), mais avec une image de base
+      locale : le téléchargement de `debian:stable-slim` et l'installation par apt n'ont pas pu
+      être essayés dans la session (registre limité). L'image est à reconstruire après une mise
+      à jour du maître ou d'un paquet.
 
 ## 5. Architecture
 

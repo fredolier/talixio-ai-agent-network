@@ -433,7 +433,7 @@ async fn a_child_cannot_talk_its_way_to_a_secret() {
     let refused = node.secret_for_child("a-child", ask("a-child", Some("demo/holder"))).await.unwrap_err();
     assert!(refused.contains("does not hold"), "{refused}");
     // it holds the command, without the secret
-    let rule = |secrets: &[&str]| ExecRule { program: "/packs/demo/show".into(), args: Some(vec![]), cwd: None, sha256: None, secrets: secrets.iter().map(|s| s.to_string()).collect(), env: Vec::new() };
+    let rule = |secrets: &[&str]| ExecRule { program: "/packs/demo/show".into(), args: Some(vec![]), cwd: None, sha256: None, secrets: secrets.iter().map(|s| s.to_string()).collect(), env: Vec::new(), timeout: None };
     node.children.lock().unwrap().get_mut("a-child").unwrap().caps.exec = vec![rule(&[])];
     assert!(node.secret_for_child("a-child", ask("a-child", None)).await.is_err());
     // it holds both, but this parent does not: nothing goes through an agent that lacks the right

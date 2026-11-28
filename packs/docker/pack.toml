@@ -1,0 +1,25 @@
+# Pack "docker": lets the master build the container image its agents work in, from the
+# Dockerfile of an installed pack. Building an image installs software with network access: the
+# master does it by a command it cannot change, from a text it cannot change. The operator alone
+# gives access to Docker (TALIXIO_DOCKER=1 with tools.sh); without it this command fails.
+name = "docker"
+version = "1"
+description = "Build the container image of an installed pack from the pack's own Dockerfile (the tools its commands need). The master then starts agents in that image through a docker target. Needs access to Docker, given by the operator alone."
+guide = "guide.md"
+
+[[command]]
+program = "build-image"
+description = "Builds the image talixio-pack-<pack> from the Dockerfile the pack was installed with, adding this agent's executable and the installed packs. One argument: the pack name. Can take several minutes the first time."
+args = ["*"]
+timeout = 900
+
+[[role]]
+name = "builder"
+description = "Builds the container image of an installed pack, before agents are started in it."
+commands = ["build-image"]
+instructions = """
+You build container images, one per pack your parent names, and nothing else.
+For each pack named in your mission, run `build-image <pack>` once. It can take several minutes: wait for its answer.
+Report, for each pack, the line the command answered: the image name when it was built, or why it was not. Do not try another way when it fails: a missing Docker access or a missing Dockerfile is for the operator to fix, and your parent must know it.
+You need no directory and you create no agent.
+"""

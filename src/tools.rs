@@ -730,6 +730,10 @@ async fn run_command(node: &Arc<Node>, input: &Value) -> Result<String, String> 
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     spawn::apply_safe_env(&mut command);
+    // a command that builds a place for agents (an image) copies this very executable into it
+    if let Ok(exe) = std::env::current_exe() {
+        command.env("TALIXIO_AGENT", exe);
+    }
     // the secrets this command accepts: asked of the master for this run, set for this command
     // alone, kept nowhere else
     let given = if rule.secrets.is_empty() { Vec::new() } else { node.secrets_for(rule).await };
@@ -743,7 +747,9 @@ async fn run_command(node: &Arc<Node>, input: &Value) -> Result<String, String> 
     node.running.lock().unwrap().insert(group);
     let stdout = tokio::spawn(read_capped(child.stdout.take()));
     let stderr = tokio::spawn(read_capped(child.stderr.take()));
-    let status = tokio::time::timeout(COMMAND_TIMEOUT, child.wait()).await;
+    // two minutes, unless the installed pack declared a longer run for this command
+    let limit = rule.timeout.map_or(COMMAND_TIMEOUT, Duration::from_secs);
+    let status = tokio::time::timeout(limit, child.wait()).await;
     // la commande est finie, ou trop longue : tout son groupe part avec elle, ce qui ferme ses sorties
     crate::os::kill_group(group);
     node.running.lock().unwrap().remove(&group);
@@ -760,7 +766,7 @@ async fn run_command(node: &Arc<Node>, input: &Value) -> Result<String, String> 
     crate::secrets::redact(&mut stderr.0, stderr.1, &given);
     drop(given);
     let Ok(status) = status else {
-        return Err(format!("commande interrompue après {} s", COMMAND_TIMEOUT.as_secs()));
+        return Err(format!("commande interrompue après {} s", limit.as_secs()));
     };
 
     let show = |(bytes, truncated): &(Vec<u8>, bool)| {

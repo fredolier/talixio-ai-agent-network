@@ -65,6 +65,10 @@ pub struct ExecRule {
     /// Plain settings the command accepts next to its secrets (declared by the pack as well).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env: Vec<String>,
+    /// How long one run may last, in seconds, when the pack asks for more than the usual two
+    /// minutes (building an image). Set by the master when it loads its packs, never by an agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -250,6 +254,8 @@ impl Capabilities {
                     // a secret goes down only through a rule that holds it
                     && rule.secrets.iter().all(|name| own.secrets.contains(name))
                     && rule.env.iter().all(|name| own.env.contains(name))
+                    // nor does a run get longer on the way down
+                    && rule.timeout.is_none_or(|t| own.timeout.is_some_and(|limit| t <= limit))
             });
             if !covered {
                 return Err(format!("commande « {} » : hors de vos propres droits", rule.shown()));
@@ -446,7 +452,7 @@ mod tests {
     use super::*;
 
     fn rule(program: &str, args: Option<&[&str]>) -> ExecRule {
-        ExecRule { program: abs(program), args: args.map(|a| a.iter().map(|s| s.to_string()).collect()), cwd: None, sha256: None, secrets: Vec::new(), env: Vec::new() }
+        ExecRule { program: abs(program), args: args.map(|a| a.iter().map(|s| s.to_string()).collect()), cwd: None, sha256: None, secrets: Vec::new(), env: Vec::new(), timeout: None }
     }
 
     /// Les chemins des tests sont écrits à la façon POSIX ; sous Windows, un chemin n'est absolu
@@ -495,6 +501,8 @@ mod tests {
             Capabilities { exec: vec![rule("/usr/bin/git", Some(&["push"]))], ..base.clone() },
             Capabilities { exec: vec![rule("/usr/bin/git", None)], ..base.clone() },
             Capabilities { exec: vec![rule("/bin/rm", None)], ..base.clone() },
+            // a longer run is declared by an installed pack, never taken on the way down
+            Capabilities { exec: vec![ExecRule { timeout: Some(900), ..rule("/usr/bin/git", Some(&["status"])) }], ..base.clone() },
             Capabilities { exec: vec![ExecRule { cwd: Some(abs("/")), ..rule("/usr/bin/git", Some(&["status"])) }], ..base.clone() },
             Capabilities { models: vec!["deep".into()], ..base.clone() },
             Capabilities { max_tokens: Some(1001), ..base.clone() },

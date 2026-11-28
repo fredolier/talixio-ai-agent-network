@@ -115,6 +115,11 @@ pub struct Target {
     pub seccomp: Option<PathBuf>,
     /// Le programme `ssh` ou `docker`. Par défaut `/usr/bin/ssh`, `/usr/bin/docker`.
     pub program: Option<PathBuf>,
+    /// Installed packs whose commands an agent may hold on this target, instead of listing each
+    /// rule: the target must have the same packs at the same path (an image built by the
+    /// `docker` pack does). Needs `packs_dir`.
+    #[serde(default)]
+    pub packs: Vec<String>,
     /// Plafond des droits d'un agent sur cette cible : dossiers et commandes, tels qu'ils
     /// existent là-bas. Un enfant déployé ici n'en reçoit jamais plus.
     #[serde(default)]
@@ -368,11 +373,20 @@ impl RootConfig {
             bail!("`sha256` ne s'écrit pas dans la configuration : il est posé par les paquets installés (packs_dir)");
         }
         // nor is the right to receive a secret: only a command of an installed pack declares it
+        if rules.clone().any(|rule| rule.timeout.is_some()) {
+            bail!("`timeout` is not written in the configuration: only a command of an installed pack declares how long it may run");
+        }
         if rules.clone().any(|rule| !rule.secrets.is_empty() || !rule.env.is_empty()) {
             bail!("`secrets` is not written in the configuration: only a command of an installed pack declares the secrets it accepts");
         }
         // les paquets installés par l'exploitant : vérifiés contre leurs empreintes, et hors de
         // portée d'écriture du maître, sans quoi il ne démarre pas
+        if cfg.packs_dir.is_none() && cfg.targets.values().any(|t| !t.packs.is_empty()) {
+            bail!("a target with `packs` needs `packs_dir`");
+        }
+        if let Some((name, _)) = cfg.targets.iter().find(|(_, t)| !t.packs.is_empty() && (t.kind != "docker" || t.packs.iter().any(|p| !crate::policy::valid_target_name(p)))) {
+            bail!("[targets.{name}] packs: names of installed packs, for a docker target only");
+        }
         if let Some(dir) = &cfg.packs_dir {
             if !dir.is_absolute() {
                 bail!("packs_dir doit être un chemin absolu");
@@ -409,6 +423,16 @@ impl RootConfig {
                     rule.sha256 = known.sha256.clone();
                     rule.secrets = known.secrets.clone();
                     rule.env = known.env.clone();
+                    rule.timeout = known.timeout;
+                }
+                // `packs`: the ceiling takes every command of these installed packs, as installed
+                for pack in &target.packs {
+                    let home = dir.join(pack);
+                    let rules: Vec<_> = installed.exec.iter().filter(|k| k.program.parent() == Some(home.as_path())).cloned().collect();
+                    if rules.is_empty() {
+                        bail!("[targets.{name}] packs: \"{pack}\" is not an installed pack with commands (talixio-agent pack list)");
+                    }
+                    target.capabilities.exec.extend(rules);
                 }
             }
             cfg.secret_commands = installed.secret_commands;
