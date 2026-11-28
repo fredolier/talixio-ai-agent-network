@@ -115,6 +115,11 @@ pub struct Target {
     pub seccomp: Option<PathBuf>,
     /// Le programme `ssh` ou `docker`. Par défaut `/usr/bin/ssh`, `/usr/bin/docker`.
     pub program: Option<PathBuf>,
+    /// Installed packs whose commands an agent may hold on this target, instead of listing each
+    /// rule: the target must have the same packs at the same path (an image built by the
+    /// `docker` pack does). Needs `packs_dir`.
+    #[serde(default)]
+    pub packs: Vec<String>,
     /// Plafond des droits d'un agent sur cette cible : dossiers et commandes, tels qu'ils
     /// existent là-bas. Un enfant déployé ici n'en reçoit jamais plus.
     #[serde(default)]
@@ -133,6 +138,11 @@ pub struct Mount {
     pub container: PathBuf,
     #[serde(default)]
     pub write: bool,
+    /// A volume mount that is never shown whole: each agent started on the target sees only
+    /// the directories it is granted under `container`, taken from the same place under
+    /// `subpath`. Two agents of the same target then share nothing they were not both given.
+    #[serde(default)]
+    pub per_agent: bool,
 }
 
 /// Rien, dans une cible, ne doit pouvoir passer pour une option ou un morceau de commande :
@@ -208,6 +218,7 @@ impl Target {
                         bail!("cible docker : montage sur un emplacement réservé ({})", mount.container.display());
                     }
                     match (&mount.host, &mount.volume) {
+                        (Some(_), None) if mount.per_agent => bail!("docker target: `per_agent` goes with a `volume` mount"),
                         (Some(host), None) if mount.subpath.is_none() => {
                             if !host.is_absolute() || !plain_host_path(host.to_str().unwrap_or("")) {
                                 bail!("cible docker : montage invalide ({})", host.display());
@@ -257,6 +268,44 @@ impl Target {
             other => bail!("type de cible inconnu : « {other} » (ssh ou docker)"),
         }
         Ok(())
+    }
+
+    /// The target as one agent gets it: a `per_agent` mount becomes one mount per directory
+    /// the agent is granted under it, and nothing when it is granted none.
+    pub fn narrowed(&self, caps: &Capabilities) -> Result<Target, String> {
+        let mut target = self.clone();
+        target.mounts.clear();
+        for mount in &self.mounts {
+            if !mount.per_agent {
+                target.mounts.push(mount.clone());
+                continue;
+            }
+            let mut granted: Vec<&PathBuf> = caps.fs_read.iter().chain(&caps.fs_write).filter(|p| p.starts_with(&mount.container)).collect();
+            granted.sort();
+            granted.dedup();
+            // a directory inside another granted one comes with it
+            let tops: Vec<&PathBuf> = granted.iter().filter(|p| !granted.iter().any(|q| q != *p && p.starts_with(q))).copied().collect();
+            for dir in tops {
+                let inside = dir.strip_prefix(&mount.container).ok().and_then(|r| r.to_str()).unwrap_or("");
+                if inside.is_empty() || !plain(inside, "/._-") || inside.split('/').any(|part| part.is_empty() || part.starts_with('.')) {
+                    return Err(format!("on this target an agent is given a directory of its own under {} (letters, digits, dots and dashes), never {} itself: {}", mount.container.display(), mount.container.display(), dir.display()));
+                }
+                // where this machine sees the same directory, it must be a real one: a link there
+                // would have Docker show another part of the volume
+                if std::fs::symlink_metadata(dir).is_ok() && std::fs::canonicalize(dir).ok().as_ref() != Some(dir) {
+                    return Err(format!("{}: not a plain directory (a link is refused)", dir.display()));
+                }
+                target.mounts.push(Mount {
+                    host: None,
+                    volume: mount.volume.clone(),
+                    subpath: Some(format!("{}/{inside}", mount.subpath.as_deref().unwrap_or(""))),
+                    container: dir.clone(),
+                    write: mount.write && caps.fs_write.iter().any(|w| w.starts_with(dir)),
+                    per_agent: false,
+                });
+            }
+        }
+        Ok(target)
     }
 
     /// Une ligne pour décrire la cible à un agent.
@@ -368,11 +417,20 @@ impl RootConfig {
             bail!("`sha256` ne s'écrit pas dans la configuration : il est posé par les paquets installés (packs_dir)");
         }
         // nor is the right to receive a secret: only a command of an installed pack declares it
+        if rules.clone().any(|rule| rule.timeout.is_some()) {
+            bail!("`timeout` is not written in the configuration: only a command of an installed pack declares how long it may run");
+        }
         if rules.clone().any(|rule| !rule.secrets.is_empty() || !rule.env.is_empty()) {
             bail!("`secrets` is not written in the configuration: only a command of an installed pack declares the secrets it accepts");
         }
         // les paquets installés par l'exploitant : vérifiés contre leurs empreintes, et hors de
         // portée d'écriture du maître, sans quoi il ne démarre pas
+        if cfg.packs_dir.is_none() && cfg.targets.values().any(|t| !t.packs.is_empty()) {
+            bail!("a target with `packs` needs `packs_dir`");
+        }
+        if let Some((name, _)) = cfg.targets.iter().find(|(_, t)| !t.packs.is_empty() && (t.kind != "docker" || t.packs.iter().any(|p| !crate::policy::valid_target_name(p)))) {
+            bail!("[targets.{name}] packs: names of installed packs, for a docker target only");
+        }
         if let Some(dir) = &cfg.packs_dir {
             if !dir.is_absolute() {
                 bail!("packs_dir doit être un chemin absolu");
@@ -409,6 +467,16 @@ impl RootConfig {
                     rule.sha256 = known.sha256.clone();
                     rule.secrets = known.secrets.clone();
                     rule.env = known.env.clone();
+                    rule.timeout = known.timeout;
+                }
+                // `packs`: the ceiling takes every command of these installed packs, as installed
+                for pack in &target.packs {
+                    let home = real.join(pack);
+                    let rules: Vec<_> = installed.exec.iter().filter(|k| k.program.parent() == Some(home.as_path())).cloned().collect();
+                    if rules.is_empty() {
+                        bail!("[targets.{name}] packs: \"{pack}\" is not an installed pack with commands (talixio-agent pack list)");
+                    }
+                    target.capabilities.exec.extend(rules);
                 }
             }
             cfg.secret_commands = installed.secret_commands;

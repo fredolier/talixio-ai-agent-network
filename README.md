@@ -79,6 +79,9 @@ A few intended uses; the first two have been tried, the others are what the tool
 - **Sending work out.** The bundled `notify` pack sends a file by e-mail or posts a text to a
   Slack, Discord or Teams channel. An agent chooses the file; the recipients and the channel
   are yours, set once with the secret.
+- **Containers the master builds.** The bundled `docker` pack gives the master one command,
+  `build-image <pack>`: it builds the image that holds a pack's tools from the Dockerfile you
+  installed with the pack, then starts its agents in it. The master itself stays bare.
 - **Secrets for commands.** A token or a password goes to one command of an installed pack,
   for one run, never to a model: added on the master ("Secrets" page), tied to a command and
   to roles, sealed on its way to the agent that runs the command, removed from its output.

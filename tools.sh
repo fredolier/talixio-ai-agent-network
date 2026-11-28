@@ -5,6 +5,8 @@
 #   ./tools.sh up claude     pareil, avec la commande `claude` (abonnement Claude Pro ou Max)
 #   ./tools.sh login         connecte `claude` à votre abonnement, une fois (lien à ouvrir, code à recoller)
 #   ./tools.sh up audit      pareil, avec git, bash et python3 : le paquet « audit » (examples/audit)
+#                            (ou « up claude » avec TALIXIO_DOCKER=1 et le paquet « docker » : le maître
+#                            construit lui-même le conteneur des outils, examples/audit/talixio.docker.toml)
 #   ./tools.sh build [claude|audit]   construit seulement
 #   ./tools.sh run [claude|audit]     lance seulement (l'image doit exister)
 #   ./tools.sh build navigateur   construit l'image des AGENTS qui lisent le web avec un navigateur

@@ -323,7 +323,8 @@ privileges, a read-only root filesystem, bounded memory and process count, state
 mandatory numeric non-root `user`, only the mounts the target lists, and an image that is never
 pulled implicitly. The Docker socket is never mounted into an agent container; a target that tries
 is refused at load. Optional per-target settings are `memory`, `seccomp` (path of a syscall
-filter), `network`, `agent_in_image`, and mounts by `volume` with a mandatory `subpath`.
+filter), `network`, `agent_in_image`, `packs`, and mounts by `volume` with a mandatory `subpath`
+(`per_agent`: only the directories granted to the agent, never the whole subpath).
 
 A master that itself runs in a container can start agents in sibling containers when explicitly
 given the host's Docker socket (Decision 36). Whoever takes over that master process then controls
@@ -411,6 +412,24 @@ adds as a secret for `fetch-repo` (section 3.10), with the address prefix it is 
 command offers it to no other address. First runs with a real model (an open-weight model of
 middle size) showed reports whose citations existed but pointed at the wrong line: hence
 `check-report`, and a clone kept apart from the one directory agents write in. The pack needs `git`, `bash` and `python3` where the agents run (`examples/audit` has an image).
+
+**The `docker` pack.** Lets the master build the place its agents work in. Some packs need
+tools the master's container does not have; such a pack brings a `Dockerfile` that installs
+them. `build-image <pack>` builds the image `talixio-pack-<pack>` from that Dockerfile and
+adds the agent's executable, the installed packs at the path the master knows them by, and an
+account without rights. One role, `builder`. An agent gives a pack name and nothing else: what
+goes into an image is the text the operator installed, never one a model wrote. A `docker`
+target then names the image, and `packs = ["audit", "notify"]` gives it every command of those
+packs as its ceiling. A lead created on that target works, with the agents it creates, in one
+disposable container per audit; the master stays without tools. A volume mount marked
+`per_agent` is never shown whole: each container gets only the directories its agent is
+granted under it, so two audits share nothing. The container does reach the network. Creating an agent on a target
+whose image is missing, or holds another version of the agent, answers at once and says how
+to build it. A pack may declare a
+`timeout` (seconds, 1800 at most) for a command slower than two minutes; neither the
+configuration nor an agent can. This mode needs the Docker socket on the master (Decision 36),
+and a build downloads a base image and runs the Dockerfile with network access: the operator
+reads a pack's Dockerfile before installing it.
 
 **The `notify` pack.** Sends work out of the cluster. `send-mail <file> [subject]` sends one
 file as an attachment (10 MiB at most) over an encrypted SMTP connection only;
@@ -511,6 +530,7 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | 32 | Claude subscription only through the official `claude` command. | Subscription credentials are handled by the vendor's own program, never by this one. |
 | 35, 36 | A browser lives in the agent's container, never beside the master; a containerised master may start sibling containers through the Docker socket, on explicit option. | Page scripts run in a disposable container; isolated contexts without Docker-in-Docker, at the cost stated in section 3.9. |
 | 37–39 | Packs are installed by the operator, never by the master; hashes verified at start and at each call; installed roles are shown read-only; with the dedicated account, everything the master reads is owned by root. | The master cannot extend its own powers, and file ownership enforces it. |
+| 46 | The master builds the image its agents work in, by a pack command, from the Dockerfile of an operator-installed pack. | Tools live in a disposable agent container, not beside the master; no model writes what gets installed. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews
@@ -543,6 +563,7 @@ reviewer's.
 | 18 | `check-report` (audit pack) and the refusal messages shown to agents | 9: 2 medium, 6 low, 1 info | 9 fixed |
 | 19 | `build-report` (audit pack): parts assembled into Markdown and a standalone HTML page | 7: 1 medium, 5 low, 1 info | 6 fixed, 1 noted |
 | 20 | `notify` pack: `send-mail` and `send-webhook` | 8: 2 medium, 3 low, 3 info | 7 fixed, 1 noted (check-then-open race common to `{read}` commands) |
+| 21 | `docker` pack (`build-image`), targets with `packs`, per-command time limit | 8: 1 medium, 5 low, 2 info | 7 fixed, 1 noted (a pack's Dockerfile is not re-fingerprinted at use); egress of agent containers is not restricted |
 
 Findings knowingly left open:
 

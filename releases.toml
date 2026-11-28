@@ -7,6 +7,32 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.27.0"
+date = "2026-11-28"
+title = "Le maître construit le conteneur de ses agents"
+summary = "Paquet « docker » : le maître construit, par une commande, l'image qui contient les outils d'un paquet (git, python…), puis lance ses agents dedans. Lui reste sans outil : l'image « claude » suffit pour auditer, avec `TALIXIO_DOCKER=1` et la configuration d'exemple."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `docker` : `build-image <paquet>` construit l'image `talixio-pack-<paquet>` à partir du Dockerfile que le paquet installé apporte, et y ajoute l'agent et les paquets. Rôle `docker/builder`. Les paquets `audit` (version 4) et `notify` (version 2) apportent leur Dockerfile."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Une cible `docker` peut nommer des paquets (`packs = [\"audit\", \"notify\"]`) : elle reçoit toutes leurs commandes, sans les recopier une à une. Exemple complet : `examples/audit/talixio.docker.toml` (un conteneur jetable par audit, le maître reste sans outil)."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Un montage `per_agent` ne montre à chaque conteneur que les dossiers de son agent : deux audits ne se voient pas. Créer un agent sur une cible dont l'image manque, ou tient une autre version, répond tout de suite en disant comment la construire. Un paquet peut déclarer une durée (`timeout`, 30 minutes au plus) pour une commande plus longue que deux minutes."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Un agent ne donne à `build-image` qu'un nom de paquet : le Dockerfile est celui que vous avez installé, aucun modèle ne l'écrit. Ce mode demande `TALIXIO_DOCKER=1` : le maître reçoit le socket Docker, et qui prend le maître commande alors la machine. Revue de sécurité indépendante."
+
+[[release.changes]]
+kind = "attention"
+text = "Réinstallez les paquets `audit` et `notify` (nouvelles versions), installez `docker`, et lisez un Dockerfile avant d'installer son paquet (`talixio-agent pack show audit --file Dockerfile`). L'image est à reconstruire après chaque mise à jour du maître ou d'un paquet : le maître le fait au début d'un audit."
+
+[[release]]
 version = "0.26.0"
 date = "2026-11-28"
 title = "Envoyer un rapport : e-mail et salon"

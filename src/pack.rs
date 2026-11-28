@@ -45,6 +45,7 @@ const EMBEDDED: &[(&str, Files)] = &[(
         ("new-report", include_bytes!("../packs/audit/new-report")),
         ("check-report", include_bytes!("../packs/audit/check-report")),
         ("build-report", include_bytes!("../packs/audit/build-report")),
+        ("Dockerfile", include_bytes!("../packs/audit/Dockerfile")),
     ],
 ), (
     "notify",
@@ -53,6 +54,14 @@ const EMBEDDED: &[(&str, Files)] = &[(
         ("guide.md", include_bytes!("../packs/notify/guide.md")),
         ("send-mail", include_bytes!("../packs/notify/send-mail")),
         ("send-webhook", include_bytes!("../packs/notify/send-webhook")),
+        ("Dockerfile", include_bytes!("../packs/notify/Dockerfile")),
+    ],
+), (
+    "docker",
+    &[
+        (MANIFEST, include_bytes!("../packs/docker/pack.toml")),
+        ("guide.md", include_bytes!("../packs/docker/guide.md")),
+        ("build-image", include_bytes!("../packs/docker/build-image")),
     ],
 )];
 
@@ -89,6 +98,9 @@ pub struct Command {
     /// name): the operator fills them next to the secret, and they travel with it.
     #[serde(default)]
     pub env: Vec<String>,
+    /// Seconds one run may last, for a command slower than the usual two minutes (at most 1800).
+    #[serde(default)]
+    pub timeout: Option<u64>,
 }
 
 /// A command of an installed pack that accepts secrets: what the master shows to the operator.
@@ -269,6 +281,9 @@ impl Pack {
             }
             if command.description.as_ref().is_some_and(|d| !plain_line(d, 300)) {
                 bail!("commande « {} » : description invalide (une ligne de 300 caractères au plus)", command.program);
+            }
+            if command.timeout.is_some_and(|t| !(1..=1800).contains(&t)) {
+                bail!("command \"{}\": `timeout` is a number of seconds, 1800 at most", command.program);
             }
             // the variables it receives are its own: never one the system or a tool gives a meaning to
             let variables: Vec<&String> = command.secrets.iter().chain(&command.env).collect();
@@ -577,6 +592,7 @@ pub fn load_installed(dir: &Path, strict: bool) -> Result<Installed> {
                 sha256: Some(sha256_hex(&pack.files[&command.program])),
                 secrets: command.secrets.clone(),
                 env: command.env.clone(),
+                timeout: command.timeout,
             });
         }
         let id = pack.id();
@@ -629,6 +645,10 @@ mod tests {
         assert!(packs.iter().any(|p| p.manifest.name == "catalogue" && p.manifest.roles.len() == 3));
         let audit = packs.iter().find(|p| p.manifest.name == "audit").expect("audit pack");
         assert_eq!(audit.manifest.roles.len(), 7);
+        // the packs whose commands need tools bring the Dockerfile that installs them
+        assert!(audit.files.contains_key("Dockerfile"));
+        let docker = packs.iter().find(|p| p.manifest.name == "docker").expect("docker pack");
+        assert!(docker.manifest.commands.iter().all(|c| c.program == "build-image" && c.args == ["*"] && c.timeout == Some(900)));
         // only the lead fetches; the verifier, like every reviewer, only asks read-only questions
         for role in &audit.manifest.roles {
             assert_eq!(role.commands.contains(&"fetch-repo".to_string()), role.name == "lead", "{}", role.name);

@@ -4,7 +4,7 @@
 # any file it may read. Give this pack's role only to agents that read nothing you would not
 # send to those recipients.
 name = "notify"
-version = "1"
+version = "2"
 description = "Send a file by e-mail (as an attachment) or post a text to a Slack, Discord or Teams channel. Recipients, mail account and channel address are fixed by the operator as secrets; an agent chooses the file, never where it goes."
 guide = "guide.md"
 

@@ -3,7 +3,7 @@
 # into agents with opposite rights. The audited repository is never changed and never run.
 # Derived from Talixio AI Claude Auditor (its scripts, its method, its report).
 name = "audit"
-version = "3"
+version = "4"
 description = "Audit a git repository from outside: what it is for, whether its code and AI-assistant setup serve that goal, and how to simplify it without losing what works. One lead per repository, six specialised roles. Report only: the repository is never changed or run."
 # to read before installing, and to send to the master to start the work
 guide = "brief.md"

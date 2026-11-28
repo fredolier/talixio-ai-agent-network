@@ -47,7 +47,50 @@ or a channel on the "Secrets" page (`talixio-agent pack show notify --file guide
 values), and add to the brief: "when a report is built, send its `report.html` by e-mail and
 post its `summary.md` to the channel". The recipients are yours: no agent can change them.
 
-## Run it in Docker
+## Run it with a master that builds its own container
+
+The master stays bare (image "claude", which also serves a Claude subscription) and builds the
+container that holds the tools, from the Dockerfile of the `audit` pack. Each lead then works,
+with its agents, in a disposable container of its own.
+
+```bash
+./tools.sh build claude
+```
+
+```bash
+./tools.sh pack install docker
+```
+
+```bash
+./tools.sh pack install audit
+```
+
+```bash
+./tools.sh pack install notify
+```
+
+```bash
+TALIXIO_DOCKER=1 TALIXIO_CONFIG=examples/audit/talixio.docker.toml ./tools.sh run claude
+```
+
+Then send the brief: the master first creates a `docker/builder` agent, which runs
+`build-image audit` (minutes the first time, seconds afterwards), then one lead per repository
+on the target `audit`.
+
+- `TALIXIO_DOCKER=1` gives the master the Docker socket of this machine: whoever takes the
+  master over commands Docker, hence the machine. Without it nothing can be built.
+- Read a Dockerfile before installing its pack: a build runs it as root in a build container,
+  with network access (`./tools.sh pack show audit --file Dockerfile`).
+- The image holds a copy of the agent and of the installed packs: it is built again at the
+  start of an audit, which is what picks up an update of the master or of a pack.
+- Each container sees the directory of its own audit only. It does reach the network (it has to
+  clone): code that a hostile repository managed to run there could send out what that audit
+  holds and ask for the lead's fetch token, so give that token read access to no more than
+  what you audit.
+- The git data of the clones lives in the container's memory (4 GiB by default in the example)
+  and goes with it: raise `memory` for large repositories.
+
+## Run it in one container
 
 The image "audit" is the master plus what the commands need (git, bash, python3). The master and
 its agents share the container: one container per audit campaign is the isolation boundary.
