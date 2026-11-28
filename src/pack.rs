@@ -71,6 +71,19 @@ const EMBEDDED: &[(&str, Files)] = &[(
         ("build-task", include_bytes!("../packs/task/build-task")),
         ("run-task", include_bytes!("../packs/task/run-task")),
     ],
+), (
+    "workshop",
+    &[
+        (MANIFEST, include_bytes!("../packs/workshop/pack.toml")),
+        ("guide.md", include_bytes!("../packs/workshop/guide.md")),
+        ("lib.sh", include_bytes!("../packs/workshop/lib.sh")),
+        ("pack-format.md", include_bytes!("../packs/workshop/pack-format.md")),
+        ("security-rules.md", include_bytes!("../packs/workshop/security-rules.md")),
+        ("check-pack", include_bytes!("../packs/workshop/check-pack")),
+        ("submit-pack", include_bytes!("../packs/workshop/submit-pack")),
+        ("rule-pack", include_bytes!("../packs/workshop/rule-pack")),
+        ("list-shelf", include_bytes!("../packs/workshop/list-shelf")),
+    ],
 )];
 
 #[derive(Clone, Debug, Deserialize)]
@@ -446,7 +459,8 @@ impl Pack {
     /// Ce que le paquet donnerait, en clair : à lire avant d'installer.
     pub fn describe(&self) -> String {
         let m = &self.manifest;
-        let mut out = format!("{} (version {})\n{}\nIdentifiant : {}\n", m.name, m.version, m.description, self.id());
+        // the description is the pack's own words: indented, so that it cannot pass for a line of this output
+        let mut out = format!("{} (version {})\n  {}\nIdentifiant : {}\n", m.name, m.version, m.description, self.id());
         out.push_str("\nCommandes données au maître, qui peut les confier à ses agents :\n");
         for command in &m.commands {
             out.push_str(&format!("  {} {}\n", command.program, command.args.join(" ")));
@@ -732,6 +746,11 @@ mod tests {
         for role in &audit.manifest.roles {
             assert_eq!(role.commands.contains(&"fetch-repo".to_string()), role.name == "lead", "{}", role.name);
         }
+        // the workshop: its author and its reviewer receive their rules as files of their role
+        let workshop = packs.iter().find(|p| p.manifest.name == "workshop").expect("workshop pack");
+        assert!(workshop.manifest.roles.iter().any(|r| r.name == "author" && r.files == ["pack-format.md"] && r.commands == ["check-pack"]));
+        assert!(workshop.manifest.roles.iter().any(|r| r.name == "security" && r.commands == ["check-pack"]));
+        assert!(packs.iter().any(|p| p.manifest.name == "task" && p.manifest.roles.len() == 2));
         assert!(packs[0].describe().contains("lire-page * *"));
     }
 

@@ -1,0 +1,26 @@
+#!/bin/bash
+# Puts a copy of a pack an agent wrote on the shelf, under its identifier (the fingerprint of
+# its content), with the status "submitted". The copy is what gets reviewed and, later, what
+# the operator may install: the original can change, the copy is checked again each time.
+# Usage: submit-pack <directory of the pack> <shelf>
+ME=submit-pack
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+[ $# -eq 2 ] || die "usage: submit-pack <directory of the pack> <shelf>"
+shelf="$2"; shelf_ok "$shelf"
+NEW=yes; take "$1" src
+entry="$shelf/submitted/$name/${id:0:12}"
+[ ! -L "$shelf/submitted" ] && [ ! -L "$shelf/submitted/$name" ] && [ ! -L "$entry" ] || die "the shelf holds a link where a directory should be"
+if [ -e "$entry" ]; then
+    status_of "$entry"
+    echo "already on the shelf: $name version $version, identifier ${id:0:12}, status: $status"
+    echo "its copy: $entry/src/$name"
+    exit 0
+fi
+mkdir -p "$shelf/submitted"
+[ "$(find "$shelf/submitted" -mindepth 2 -maxdepth 2 | wc -l)" -lt 500 ] || die "the shelf is full (500 entries): the operator clears it"
+mkdir -p "$entry/src"
+cp -R "$work/src/$name" "$entry/src/$name"
+echo "submitted $(date +%s) $id $version" > "$entry/status"
+echo "submitted: $name version $version, identifier ${id:0:12} (full: $id)"
+echo "the copy to review: $entry/src/$name"
+echo "next: have it reviewed, then rule-pack $shelf $name ${id:0:12} accepted|refused <review file>"

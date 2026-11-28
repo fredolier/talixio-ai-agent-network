@@ -1,0 +1,39 @@
+#!/bin/bash
+# Reads a pack an agent wrote, as `pack install` would, and prints what it would grant, then
+# the places a reviewer must read. It judges nothing: a well-formed pack can still be harmful.
+# Usage: check-pack <directory of the pack>
+ME=check-pack
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+[ $# -eq 1 ] || die "usage: check-pack <directory of the pack>"
+NEW=yes; take "$1" src
+echo "== What the pack \"$name\" would grant once installed =="
+plain <<< "$shown"
+echo
+echo "== Places to read (a list, not a verdict) =="
+cd "$work/src/$name"
+n=0
+note() { n=$((n + 1)); [ "$n" -gt 80 ] || echo "- $*" | cut -c1-220 | plain; }
+# the commands, as the installation reads them (not as pack.toml happens to be written)
+programs="$(sed -n '/^Commandes /,/^R[^ ]*les :/p' <<< "$shown" | sed -n 's/^  \([^ ][^ ]*\).*/\1/p')"
+for file in *; do
+    [ "$file" = pack.toml ] && continue
+    [ "$(tr -d '\11\12\15\40-\176' < "$file" | wc -c)" -eq 0 ] || note "$file: bytes that are not plain text ($(tr -d '\11\12\15\40-\176' < "$file" | wc -c))"
+    command=no; grep -qxF -- "$file" <<< "$programs" && command=yes
+    if [ "$command" = no ]; then case "$file" in *.md|*.txt) continue ;; esac; fi
+    first="$(head -c 200 "$file" | sed -n '1p')"
+    case "$first" in
+        '#!/bin/bash'|'#!/usr/bin/env bash')
+            grep -q '^set -[a-z]*e' "$file" || note "$file: no \"set -e\": an error in the middle does not stop it"
+            grep -Eq '^(export )?PATH=' "$file" || note "$file: PATH is not set by the script: it runs whatever the caller's PATH holds" ;;
+        '#!/bin/sh'|'#!/usr/bin/env python3'|'#!/usr/bin/python3') ;;
+        '#!'*) note "$file: interpreter line \"$first\"" ;;
+        *) [ "$command" = no ] || note "$file: a command without a first line \"#!\"" ;;
+    esac
+    while IFS= read -r line; do note "$file:$line"; done < <({ grep -nE \
+        '(^|[^[:alnum:]_])(eval|exec|source|sudo|su|curl|wget|nc|ncat|ssh|scp|rsync|docker|kubectl|chmod|chown|mount|dd|base64|xargs|pip3?|npm|apt(-get)?|apk|crontab|nohup|setsid|disown|os\.system|subprocess|socket|urllib|requests|pickle|ctypes)([^[:alnum:]_]|$)|rm +-[a-zA-Z]*[rf]|/etc/|/proc/|/sys/|/dev/(tcp|udp)|\.ssh|\.talixio|TALIXIO_|\$\{?[0-9@*]|`|\$\(|>>?|&[[:space:]]*$|\| *(ba)?sh' \
+        "$file" || true; } | sed -n '1,40p')
+done
+[ "$n" -le 80 ] || echo "- ... and $((n - 80)) more places not shown: read every file whole"
+{ grep -nE '"\*"|\{write\}|secrets|env *=|timeout|commands *=.*/' pack.toml || true; } | sed -n '1,40p' | while IFS= read -r line; do echo "- pack.toml:$line" | cut -c1-220 | plain; done
+echo
+echo "[check-pack: \"$name\" version $version, identifier $id: well-formed; $n places to read in its files. Lines that are comments are listed too; a place not listed is not thereby safe.]"

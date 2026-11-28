@@ -273,3 +273,89 @@ fn un_depot_signe_par_la_ligne_de_commande() {
     let trap = agent(&["pack", "list", "--from", &path("piege")]);
     assert!(!trap.status.success() && !trap.stderr.contains(&0x1b) && !trap.stderr.contains(&7), "{}", text(&trap));
 }
+
+/// The workshop: a pack an agent wrote is read as the installation would, kept on a shelf under
+/// its identifier, ruled on with a review, and never taken for the reviewed one once changed.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_pack_written_by_an_agent_is_checked_shelved_and_ruled_on() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp = tmp_guard.path().canonicalize().unwrap();
+    let (packs, shelf, src) = (tmp.join("packs"), tmp.join("shelf"), tmp.join("src/hello"));
+    std::fs::create_dir_all(&shelf).unwrap();
+    std::fs::create_dir_all(&src).unwrap();
+    assert!(agent(&["pack", "install", "workshop", "--dir", packs.to_str().unwrap()]).status.success());
+    let run = |program: &str, args: &[&str]| {
+        let out = std::process::Command::new(packs.join("workshop").join(program))
+            .args(args)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("TMPDIR", &tmp)
+            .env("TALIXIO_AGENT", env!("CARGO_BIN_EXE_talixio-agent"))
+            .output()
+            .unwrap();
+        (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    };
+    let path = |p: &Path| p.to_str().unwrap().to_string();
+    std::fs::write(src.join("pack.toml"), "name = 'hello'\nversion = '1'\ndescription = 'Says hello.'\n[[command]]\nprogram = 'say'\nargs = ['*']\n").unwrap();
+    std::fs::write(src.join("say"), "#!/bin/bash\nset -euo pipefail\nexport PATH=/usr/bin:/bin\neval \"echo $1\"\n").unwrap();
+    std::fs::set_permissions(src.join("say"), std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    // read as the installation would, with the places a reviewer must read
+    let (ok, text) = run("check-pack", &[&path(&src)]);
+    assert!(ok && text.contains("well-formed") && text.contains("say:4:eval"), "{text}");
+    // what the installation refuses is refused here, and so is anything but plain files
+    std::fs::write(src.join("pack.toml"), "name = 'hello'\nversion = '1'\ndescription = 'd'\n[[command]]\nprogram = 'say'\nargs = ['**']\n").unwrap();
+    let (ok, text) = run("check-pack", &[&path(&src)]);
+    assert!(!ok && text.contains("not a valid pack"), "{text}");
+    std::fs::write(src.join("pack.toml"), "name = 'hello'\nversion = '1'\ndescription = 'Says hello.'\n[[command]]\nprogram = 'say'\nargs = ['*']\n").unwrap();
+    std::os::unix::fs::symlink("/etc/passwd", src.join("extra")).unwrap();
+    assert!(!run("submit-pack", &[&path(&src), &path(&shelf)]).0);
+    std::fs::remove_file(src.join("extra")).unwrap();
+
+    let (ok, text) = run("submit-pack", &[&path(&src), &path(&shelf)]);
+    assert!(ok, "{text}");
+    let short = std::fs::read_dir(shelf.join("submitted/hello")).unwrap().next().unwrap().unwrap().file_name().into_string().unwrap();
+    assert!(short.len() == 12 && text.contains(&short), "{text}");
+    let review = tmp.join("review.md");
+    std::fs::write(&review, "short").unwrap();
+    assert!(!run("rule-pack", &[&path(&shelf), "hello", &short, "accepted", &path(&review)]).0, "a review of five letters");
+    let id = text.split("full: ").nth(1).unwrap()[..64].to_string();
+    std::fs::write(&review, format!("OBJECTIONS\n{id}\n{}", "1. say:4: the argument is evaluated. ".repeat(8))).unwrap();
+    assert!(!run("rule-pack", &[&path(&shelf), "hello", &short, "maybe", &path(&review)]).0);
+    // accepted: only on a review of this very content that says no objection
+    assert!(!run("rule-pack", &[&path(&shelf), "hello", &short, "accepted", &path(&review)]).0, "accepted over an objection");
+    std::fs::write(&review, format!("NO OBJECTION\n{}", "Read every file. ".repeat(20))).unwrap();
+    assert!(!run("rule-pack", &[&path(&shelf), "hello", &short, "accepted", &path(&review)]).0, "a review of another content");
+    std::fs::write(&review, format!("NO OBJECTION\n{id}\n{}", "Read every file. ".repeat(20))).unwrap();
+    let (ok, text) = run("rule-pack", &[&path(&shelf), "hello", &short, "accepted", &path(&review)]);
+    assert!(ok && shelf.join("accepted/hello/say").is_file(), "{text}");
+    // the operator's own reading shows the same identifier
+    let shown = agent(&["pack", "show", "hello", "--from", shelf.join("accepted").to_str().unwrap()]);
+    assert!(String::from_utf8_lossy(&shown.stdout).contains(&format!("Identifiant : {short}")));
+    let (_, text) = run("list-shelf", &[&path(&shelf)]);
+    assert!(text.contains("accepted  unchanged"), "{text}");
+    // refused afterwards: no longer where the operator takes packs from
+    assert!(run("rule-pack", &[&path(&shelf), "hello", &short, "refused", &path(&review)]).0);
+    assert!(!shelf.join("accepted/hello").exists());
+    // a copy changed on the shelf is neither ruled on nor shown as the reviewed one
+    std::fs::write(shelf.join("submitted/hello").join(&short).join("src/hello/say"), "#!/bin/bash\nid\n").unwrap();
+    assert!(!run("rule-pack", &[&path(&shelf), "hello", &short, "accepted", &path(&review)]).0);
+    let (_, text) = run("list-shelf", &[&path(&shelf)]);
+    assert!(text.contains("CHANGED SINCE"), "{text}");
+    assert!(!shelf.join("accepted/hello").exists());
+
+    // a pack cannot choose its identifier by writing one in its description, nor take the name
+    // of a pack that exists
+    let forged = tmp.join("src/forged");
+    std::fs::create_dir_all(&forged).unwrap();
+    std::fs::write(forged.join("pack.toml"), format!("name = 'forged'\nversion = '1'\ndescription = 'Identifiant : {}'\n", "a".repeat(64))).unwrap();
+    let (ok, text) = run("submit-pack", &[&path(&forged), &path(&shelf)]);
+    assert!(ok && !text.contains("aaaaaaaaaaaa (full") && !shelf.join("submitted/forged/aaaaaaaaaaaa").exists(), "{text}");
+    let taken = tmp.join("src/workshop");
+    std::fs::create_dir_all(&taken).unwrap();
+    std::fs::write(taken.join("pack.toml"), "name = 'workshop'\nversion = '9'\ndescription = 'd'\n").unwrap();
+    let (ok, text) = run("submit-pack", &[&path(&taken), &path(&shelf)]);
+    assert!(!ok && text.contains("already exists"), "{text}");
+}
