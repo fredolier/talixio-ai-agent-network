@@ -83,6 +83,10 @@ on the target `audit`.
   with network access (`./tools.sh pack show audit --file Dockerfile`).
 - The image holds a copy of the agent and of the installed packs: it is built again at the
   start of an audit, which is what picks up an update of the master or of a pack.
+- Each container sees the directory of its own audit only. It does reach the network (it has to
+  clone): code that a hostile repository managed to run there could send out what that audit
+  holds and ask for the lead's fetch token, so give that token read access to no more than
+  what you audit.
 - The git data of the clones lives in the container's memory (4 GiB by default in the example)
   and goes with it: raise `memory` for large repositories.
 

@@ -17,14 +17,19 @@ pack brings a `Dockerfile` that installs them. This pack gives the master one co
 
 It creates a `docker/builder` agent with the mission "build the image of pack audit". The agent
 runs `build-image audit`; the first build downloads the base image and installs the tools
-(minutes), later ones reuse what is there (seconds). Build again after you update the master or
+(minutes), later ones reuse what is there (seconds): the tools stay at the versions of the
+first build. To refresh them, remove the image and the build cache yourself
+(`docker image rm talixio-pack-audit`, `docker builder prune`) and let the master build again.
+Build again after you update the master or
 reinstall a pack: the image holds a copy of the agent and of the packs, and an agent refuses a
-command whose file is not the one the master installed.
+command whose file is not the one the master installed, and the master refuses to start an agent
+in an image built for another version.
 
 ## What goes into an image
 
 The pack's Dockerfile as you installed it, then, added by the command: the agent's executable,
-the installed packs under the same path as on the master, and an account without rights
-(65532). No agent can write or change a Dockerfile; a build runs what the Dockerfile says, as
+every installed pack under `/packs` (so the master's `packs_dir` must be `/packs`, as with
+tools.sh), and the account agents run under (65532, the master's own number in its container).
+Every installed pack goes into every image: whatever runs in such a container can read them all. No agent can write or change a Dockerfile; a build runs what the Dockerfile says, as
 root in a build container, with network access. Install only packs whose Dockerfile you have read
 (`talixio-agent pack show <pack> --file Dockerfile`).

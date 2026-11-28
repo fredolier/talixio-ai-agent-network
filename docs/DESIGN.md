@@ -323,7 +323,8 @@ privileges, a read-only root filesystem, bounded memory and process count, state
 mandatory numeric non-root `user`, only the mounts the target lists, and an image that is never
 pulled implicitly. The Docker socket is never mounted into an agent container; a target that tries
 is refused at load. Optional per-target settings are `memory`, `seccomp` (path of a syscall
-filter), `network`, `agent_in_image`, and mounts by `volume` with a mandatory `subpath`.
+filter), `network`, `agent_in_image`, `packs`, and mounts by `volume` with a mandatory `subpath`
+(`per_agent`: only the directories granted to the agent, never the whole subpath).
 
 A master that itself runs in a container can start agents in sibling containers when explicitly
 given the host's Docker socket (Decision 36). Whoever takes over that master process then controls
@@ -420,8 +421,11 @@ account without rights. One role, `builder`. An agent gives a pack name and noth
 goes into an image is the text the operator installed, never one a model wrote. A `docker`
 target then names the image, and `packs = ["audit", "notify"]` gives it every command of those
 packs as its ceiling. A lead created on that target works, with the agents it creates, in one
-disposable container per audit; the master stays without tools. Creating an agent on a target
-whose image is missing answers at once and says how to build it. A pack may declare a
+disposable container per audit; the master stays without tools. A volume mount marked
+`per_agent` is never shown whole: each container gets only the directories its agent is
+granted under it, so two audits share nothing. The container does reach the network. Creating an agent on a target
+whose image is missing, or holds another version of the agent, answers at once and says how
+to build it. A pack may declare a
 `timeout` (seconds, 1800 at most) for a command slower than two minutes; neither the
 configuration nor an agent can. This mode needs the Docker socket on the master (Decision 36),
 and a build downloads a base image and runs the Dockerfile with network access: the operator
@@ -559,6 +563,7 @@ reviewer's.
 | 18 | `check-report` (audit pack) and the refusal messages shown to agents | 9: 2 medium, 6 low, 1 info | 9 fixed |
 | 19 | `build-report` (audit pack): parts assembled into Markdown and a standalone HTML page | 7: 1 medium, 5 low, 1 info | 6 fixed, 1 noted |
 | 20 | `notify` pack: `send-mail` and `send-webhook` | 8: 2 medium, 3 low, 3 info | 7 fixed, 1 noted (check-then-open race common to `{read}` commands) |
+| 21 | `docker` pack (`build-image`), targets with `packs`, per-command time limit | 8: 1 medium, 5 low, 2 info | 7 fixed, 1 noted (a pack's Dockerfile is not re-fingerprinted at use); egress of agent containers is not restricted |
 
 Findings knowingly left open:
 

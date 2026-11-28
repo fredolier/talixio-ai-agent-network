@@ -789,7 +789,9 @@ Demandé le 2026-11-20. Rien n'est codé.
     - *Lancer dedans.* Une cible `docker` de la configuration nomme l'image ; `packs = [...]`
       lui donne pour plafond toutes les commandes des paquets nommés, telles qu'installées. Le
       chef d'un audit est créé sur cette cible, et ses agents naissent dans le même conteneur :
-      un conteneur jetable par audit. Si l'image manque, la création le dit et dit quoi faire.
+      un conteneur jetable par audit. Un montage `per_agent` ne montre à chaque conteneur
+      que les dossiers accordés à son agent. Si l'image manque, ou tient un agent d'une autre
+      version, la création le dit et dit quoi faire.
     - *Durée.* Un paquet peut déclarer `timeout` (secondes, 1800 au plus) pour une commande plus
       longue que deux minutes ; jamais la configuration, jamais un agent.
     - *Risques.* Ce mode demande le socket Docker chez le maître (décision 36) : qui prend le
@@ -999,6 +1001,25 @@ les seules options passées à `claude`, sans contrôle de ce qu'il fait réelle
 | K10 | Basse | Filtre des secrets de l'environnement sensible à la casse (Windows ne l'est pas). | ✅ Comparaison sans casse. Ce que `claude_env` laisse passer reste à la charge de l'exploitant (noté). |
 | K11 | Basse | `<état>/claude` pouvait être un lien symbolique posé avant le démarrage. | ✅ Refusé au démarrage. |
 | K12 | Basse | Une invite commençant par « / » pouvait être prise pour une commande de `claude`. | ✅ Jamais en tête d'invite (et `--disable-slash-commands`). |
+
+### Vingt et unième passe (2026-11-28) : le paquet `docker`, les cibles à paquets, la durée d'une commande
+
+Revue indépendante avant publication (lecture du code, et `build-image` exécuté sur une copie
+avec un faux `docker`). Aucun constat critique ni haut. Tenu : par `build-image`, un modèle ne
+choisit ni le Dockerfile, ni le contexte, ni le nom de l'image, ni une option de docker, ni un
+autre programme ; `packs` ne donne à une cible que des commandes installées ; le socket Docker
+reste refusé aux conteneurs d'agents.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| K1 | moyen | L'exemple montait tout `work/audits` en écriture dans chaque conteneur : deux audits n'étaient séparés que par le contrôle de l'agent, alors que le conteneur existe pour le cas où git ou python cède devant un dépôt hostile. | ✅ Montage `per_agent` : chaque conteneur ne reçoit que les dossiers accordés à son agent (essayé pour de vrai). Reste dit dans l'exemple : le conteneur a le réseau (il doit cloner), donc ce qui le prend peut faire sortir ce que cet audit détient et demander le jeton de lecture de son chef ; ne donner à ce jeton que la lecture de ce qu'on audite. Réseau à sortie restreinte : ❌ pas fait. |
+| K2 | bas | `timeout` était le seul champ d'une règle pris tel quel dans la demande du modèle : une commande pouvait retomber à 120 s (ou y monter depuis moins). | ✅ Toujours repris de la règle du parent, comme l'empreinte. |
+| K3 | bas | Une construction tuée à l'échéance laissait son dossier temporaire chez le maître. | ✅ `timeout` interne sous la limite, et ménage des restes de plus d'une heure. |
+| K4 | bas | Une image n'est jamais rafraîchie (outils figés à la première construction) et une image tenant un agent d'une autre version démarrait sans rien dire. | ✅ Le maître refuse une image d'une autre version (étiquette `talixio.agent`). Rafraîchir les outils : dit dans le guide, à la main. |
+| K5 | bas | L'image recevait tout le dossier des paquets, fichiers cachés et restes compris. | ✅ Seuls les paquets installés ; dit dans le guide que tout paquet installé entre dans toute image. |
+| K6 | bas | Le client docker lisait sa configuration et ses greffons dans le dossier personnel du maître. | ✅ Configuration vide, propre à chaque construction. |
+| K7 | info | Dossier de paquet qui serait un lien ; `LC_ALL` ; `TALIXIO_AGENT` posé avant les secrets ; `packs_dir` passant par un lien ; formulations du guide. | ✅ Corrigés. |
+| K8 | info | Le Dockerfile n'est pas revérifié par empreinte à l'usage (seuls les programmes le sont) : ne compte que si le dossier des paquets devient inscriptible après le démarrage. Un Dockerfile mal terminé avale la fin ajoutée (le lancement échoue alors). | ❌ Noté. |
 
 ### Vingtième passe (2026-11-28) : le paquet `notify` (`send-mail`, `send-webhook`)
 

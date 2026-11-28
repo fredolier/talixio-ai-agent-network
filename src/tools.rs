@@ -731,14 +731,15 @@ async fn run_command(node: &Arc<Node>, input: &Value) -> Result<String, String> 
         .kill_on_drop(true);
     spawn::apply_safe_env(&mut command);
     // a command that builds a place for agents (an image) copies this very executable into it
-    if let Ok(exe) = std::env::current_exe() {
-        command.env("TALIXIO_AGENT", exe);
-    }
     // the secrets this command accepts: asked of the master for this run, set for this command
     // alone, kept nowhere else
     let given = if rule.secrets.is_empty() { Vec::new() } else { node.secrets_for(rule).await };
     for variable in &given {
         command.env(&variable.name, &variable.value);
+    }
+    // last, so that nothing given above can take its place
+    if let Ok(exe) = std::env::current_exe() {
+        command.env("TALIXIO_AGENT", exe);
     }
     // son propre groupe de process : à la fin, tout ce que la commande a lancé part avec elle
     crate::os::isolate(&mut command);
@@ -848,6 +849,8 @@ async fn spawn_agent(node: &Arc<Node>, input: &Value, resumed: Option<&str>) -> 
     // l'empreinte d'une commande suit sa règle : elle vient toujours de ce parent, jamais de la demande
     for rule in caps.exec.iter_mut() {
         rule.sha256 = node.caps.exec.iter().find(|own| own.program == rule.program && own.sha256.is_some()).and_then(|own| own.sha256.clone());
+        // so does the time one run may last: declared by the pack, never asked for
+        rule.timeout = node.caps.exec.iter().find(|own| own.program == rule.program && own.args == rule.args).and_then(|own| own.timeout);
     }
     let model = input["model"].as_str().map(str::to_string).unwrap_or_else(|| node.model());
     if node.natures().get(&model).is_some_and(|nature| nature != "llm" && nature != "vision") {
@@ -912,6 +915,8 @@ async fn spawn_agent(node: &Arc<Node>, input: &Value, resumed: Option<&str>) -> 
             Some(target.capabilities.clone())
         }
     };
+    // a mount meant for one agent at a time shows this agent its own directories only
+    let target = target.map(|t| t.narrowed(&caps)).transpose()?;
     let parent_addr = match target.as_ref().map(|t| t.kind.as_str()) {
         None => node.dial_addr(false)?,
         // depuis un conteneur, la machine du parent s'appelle host.docker.internal

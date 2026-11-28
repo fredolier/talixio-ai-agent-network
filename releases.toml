@@ -22,7 +22,7 @@ text = "Une cible `docker` peut nommer des paquets (`packs = [\"audit\", \"notif
 
 [[release.changes]]
 kind = "amélioration"
-text = "Créer un agent sur une cible dont l'image n'existe pas répond tout de suite, en disant comment la construire. Un paquet peut déclarer une durée (`timeout`, 30 minutes au plus) pour une commande plus longue que deux minutes."
+text = "Un montage `per_agent` ne montre à chaque conteneur que les dossiers de son agent : deux audits ne se voient pas. Créer un agent sur une cible dont l'image manque, ou tient une autre version, répond tout de suite en disant comment la construire. Un paquet peut déclarer une durée (`timeout`, 30 minutes au plus) pour une commande plus longue que deux minutes."
 
 [[release.changes]]
 kind = "sécurité"

@@ -41,9 +41,13 @@ max_depth = 2
 targets = ["local", "audit"]
 
 # The container of one audit: disposable, read-only, without any Linux capability, in the
-# master's network. It sees the directory of the audits and nothing else of the master's volume;
-# the master creates that directory (make_dir) before it starts the first lead. The git data of
-# the clones stays in the container's memory and goes with it.
+# master's network. `per_agent`: it sees the directory of its own audit and nothing else, neither
+# of the master's volume nor of another audit; the master creates that directory (make_dir)
+# before it starts the lead. The git data of the clone stays in the container's memory and goes
+# with it.
+# What the container does not stop: it reaches the network (it has to clone), so whatever takes
+# it over through a hostile repository can send out what that audit holds, and ask for the
+# fetch token of its lead. Give that token no more than read access to what you audit.
 [targets.audit]
 kind = "docker"
 image = "talixio-pack-audit"
@@ -53,7 +57,7 @@ network = "talixio-net"
 agent_in_image = true
 # every command of these packs, as installed: the image holds the same files at the same path
 packs = ["audit", "notify"]
-mounts = [{ volume = "talixio-data", subpath = "work/audits", container = "/data/work/audits", write = true }]
+mounts = [{ volume = "talixio-data", subpath = "work/audits", container = "/data/work/audits", write = true, per_agent = true }]
 
 [targets.audit.capabilities]
 fs_read = ["/data/work/audits"]

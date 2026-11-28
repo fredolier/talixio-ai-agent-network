@@ -7,8 +7,8 @@
 # Needs the docker command and access to Docker, which only the operator gives.
 # Usage: build-image <pack>
 set -euo pipefail
-export PATH=/usr/local/bin:/usr/bin:/bin
-unset DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG DOCKER_BUILDKIT BUILDKIT_PROGRESS
+export PATH=/usr/local/bin:/usr/bin:/bin LC_ALL=C
+unset DOCKER_HOST DOCKER_CONTEXT DOCKER_BUILDKIT BUILDKIT_PROGRESS DOCKER_TLS_VERIFY DOCKER_CERT_PATH DOCKER_DEFAULT_PLATFORM
 MAX_DOCKERFILE=65536
 TAIL='
 # added by build-image: the agent and the installed packs, read-only, and an account without rights
@@ -29,7 +29,7 @@ name="$1"
 here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"
 packs="$(dirname "$here")"
 file="$packs/$name/Dockerfile"
-[ -f "$packs/$name/pack.toml" ] || die "no pack \"$name\" is installed"
+[ -d "$packs/$name" ] && [ ! -L "$packs/$name" ] && [ -f "$packs/$name/pack.toml" ] || die "no pack \"$name\" is installed"
 [ -f "$file" ] && [ ! -L "$file" ] || die "the pack \"$name\" brings no Dockerfile: it has no image to build"
 [ "$(wc -c < "$file")" -le "$MAX_DOCKERFILE" ] || die "the Dockerfile of \"$name\" is too large"
 command -v docker >/dev/null || die "the docker command is not installed here"
@@ -39,18 +39,27 @@ agent="${TALIXIO_AGENT:-}"
 [ -n "$agent" ] && [ -f "$agent" ] && version="$("$agent" --version 2>/dev/null | head -n 1)" || version=""
 case "$version" in "talixio-agent "*) ;; *) die "this command is run by an agent of a Talixio Agent Network, not by hand" ;; esac
 
-work="$(mktemp -d)"
+# what a build stopped by force left behind, more than an hour ago
+find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'talixio-build.*' -user "$(id -u)" -mmin +60 -exec rm -rf {} + 2>/dev/null || true
+work="$(mktemp -d "${TMPDIR:-/tmp}/talixio-build.XXXXXXXX")"
 trap 'rm -rf "$work"' EXIT
-mkdir "$work/context" "$work/context/packs"
+mkdir "$work/context" "$work/context/packs" "$work/cfg"
+# docker reads no configuration and no plug-in of this account
+export DOCKER_CONFIG="$work/cfg"
 cp "$agent" "$work/context/talixio-agent"
-# the packs as installed, links not followed; nobody but root writes them in the image
-cp -R -P "$packs/." "$work/context/packs/"
+# the installed packs and nothing else of their directory, links not followed; nobody but root
+# writes them in the image
+for dir in "$packs"/*/; do
+    dir="${dir%/}"
+    [ -f "$dir/pack.lock" ] && [ ! -L "$dir" ] && cp -R -P "$dir" "$work/context/packs/"
+done
 chmod -R u+rwX,go+rX,go-w "$work/context"
 chmod 0555 "$work/context/talixio-agent"
 { cat "$file"; printf '%s' "$TAIL"; } > "$work/Dockerfile"
 
 image="talixio-pack-$name"
-if docker build --network default --label "talixio.pack=$name" --label "talixio.agent=${version#talixio-agent }" \
+# stopped a little before the agent would kill this command, so that the directory above is removed
+if timeout 840 docker build --network default --label "talixio.pack=$name" --label "talixio.agent=${version#talixio-agent }" \
      -t "$image" -f "$work/Dockerfile" "$work/context" > "$work/log" 2>&1; then
     id="$(docker image inspect --format '{{.Id}}' "$image" 2>/dev/null | cut -c1-19)"
     echo "built $image ($id) for ${version}: agents of a docker target that names this image can start"
