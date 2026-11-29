@@ -43,9 +43,11 @@ pub fn valid_rel(rel: &str) -> bool {
 /// the agent's rights or a transfer too large refuses the whole request: nothing is skipped
 /// in silence.
 pub fn list(caps: &Capabilities, denied: &[PathBuf], path: &Path) -> Result<(bool, Vec<FileEntry>), String> {
+    not_a_link(path)?;
     let root = caps.resolve_read(path, denied)?;
     let meta = root.symlink_metadata().map_err(|e| e.to_string())?;
     if meta.is_file() {
+        one_name(&meta)?;
         if meta.len() > MAX_FILE {
             return Err(format!("file too large ({} bytes, at most {MAX_FILE})", meta.len()));
         }
@@ -66,6 +68,10 @@ pub fn list(caps: &Capabilities, denied: &[PathBuf], path: &Path) -> Result<(boo
                 return Err(format!("a name cannot travel: {}", crate::clean(&rel, 120, false)));
             }
             let full = item.path();
+            // a reserved directory is not walked, and nothing of it is said
+            if denied.iter().any(|d| full.starts_with(d)) {
+                return Err("the directory holds a directory reserved to the agent".into());
+            }
             let meta = full.symlink_metadata().map_err(|e| e.to_string())?;
             if meta.is_dir() {
                 if depth >= MAX_DEPTH {
@@ -73,8 +79,8 @@ pub fn list(caps: &Capabilities, denied: &[PathBuf], path: &Path) -> Result<(boo
                 }
                 stack.push((full, rel, depth + 1));
             } else if meta.is_file() {
-                // a reserved directory below a directory the agent may read stays out
-                caps.resolve_read(&full, denied)?;
+                caps.resolve_read(&full, denied).map_err(|_| "the directory holds a file the agent may not read".to_string())?;
+                one_name(&meta)?;
                 if meta.len() > MAX_FILE {
                     return Err(format!("{rel}: file too large ({} bytes, at most {MAX_FILE})", meta.len()));
                 }
@@ -103,6 +109,7 @@ pub fn read(caps: &Capabilities, denied: &[PathBuf], path: &Path, rel: &str, off
         }
         path.join(rel)
     };
+    not_a_link(path)?;
     // no link on the way below the directory asked for: what was listed is what is read
     if !rel.is_empty() {
         let mut at = caps.resolve_read(path, denied)?;
@@ -123,6 +130,9 @@ pub fn read(caps: &Capabilities, denied: &[PathBuf], path: &Path, rel: &str, off
         return Err("not a file".into());
     }
     crate::os::same_file(&file, &caps.resolve_read(&asked, denied)?)?;
+    if crate::os::link_count(&file)? > 1 {
+        return Err("a file with several names (hard link) is not sent".into());
+    }
     if offset > meta.len() || meta.len() > MAX_FILE {
         return Err("the file changed during the transfer".into());
     }
@@ -130,6 +140,29 @@ pub fn read(caps: &Capabilities, denied: &[PathBuf], path: &Path, rel: &str, off
     let mut bytes = Vec::new();
     file.take(CHUNK as u64).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
     Ok(bytes)
+}
+
+/// The path asked for is itself what it names, not a link to something else.
+fn not_a_link(path: &Path) -> Result<(), String> {
+    match path.symlink_metadata() {
+        Ok(meta) if meta.file_type().is_symlink() => Err("a link is not sent".into()),
+        Ok(_) => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// A file with a second name elsewhere (hard link) is not sent: it may be a file from
+/// outside the directories the agent may read.
+fn one_name(meta: &std::fs::Metadata) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.nlink() > 1 {
+            return Err("a file with several names (hard link) is not sent".into());
+        }
+    }
+    let _ = meta;
+    Ok(())
 }
 
 /// Parent side: is this listing, sent by a child, one that may be written here? The child is
@@ -231,6 +264,15 @@ mod tests {
         assert!(list(&caps, &denied, &open).is_err());
         assert!(read(&caps, &denied, &open, "sub/b.bin", 0).is_err());
         assert!(list(&caps, &denied, &open.join("a.txt")).is_ok());
+        // and the refusal says nothing of what the reserved directory holds
+        assert!(!list(&caps, &denied, &open).unwrap_err().contains("b.bin"));
+        // a file with a second name elsewhere is not sent
+        #[cfg(unix)]
+        {
+            std::fs::hard_link(root.join("outside.txt"), open.join("twin")).unwrap();
+            assert!(list(&caps, &[], &open).unwrap_err().contains("several names"));
+            assert!(read(&caps, &[], &open, "twin", 0).is_err());
+        }
     }
 
     #[cfg(unix)]
@@ -251,6 +293,15 @@ mod tests {
         std::os::unix::fs::symlink(open.join("plain"), open.join("alias")).unwrap();
         assert!(list(&caps, &[], &open).is_err());
         assert!(read(&caps, &[], &open, "alias", 0).is_err());
+        // nor when the path asked for is itself a link
+        std::fs::remove_file(open.join("alias")).unwrap();
+        std::os::unix::fs::symlink(open.join("plain"), root.join("alias-of-plain")).unwrap();
+        std::os::unix::fs::symlink(&open, root.join("alias-of-open")).unwrap();
+        let wide = Capabilities { fs_read: vec![root.clone()], ..Default::default() };
+        assert!(list(&wide, &[], &root.join("alias-of-plain")).is_err());
+        assert!(list(&wide, &[], &root.join("alias-of-open")).is_err());
+        assert!(read(&wide, &[], &root.join("alias-of-open"), "plain", 0).is_err());
+        std::fs::write(open.join("alias"), b"x").unwrap();
         // nor through a directory that became a link after the listing
         std::fs::remove_file(open.join("alias")).unwrap();
         std::fs::create_dir(open.join("d")).unwrap();

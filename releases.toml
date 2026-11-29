@@ -7,6 +7,28 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.30.0"
+date = "2026-11-29"
+title = "Les fichiers remontent d'un agent vers son parent"
+summary = "Un parent prend un fichier ou un dossier chez l'un de ses enfants, par le lien chiffré qui les relie déjà, même si l'enfant tourne sur une autre machine. C'est ainsi qu'un paquet écrit ailleurs rejoint l'agent catalogue, gardé sur la machine du maître."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Outil `fetch_from_agent` (agent, chemin chez l'enfant, destination ici), pour tout agent qui peut créer des enfants et écrire quelque part. Octet pour octet, sous-dossiers compris ; au plus 512 fichiers, 16 Mio par fichier, 64 Mio en tout. Pour monter de deux niveaux, chaque parent prend à son tour."
+
+[[release.changes]]
+kind = "sécurité"
+text = "L'enfant ne donne que ce que son agent a le droit de lire : jamais ses dossiers réservés, jamais un lien, jamais un fichier à plusieurs noms. Le parent ne croit rien de ce qui lui est annoncé, écrit chaque fichier comme un fichier neuf là où il a lui-même le droit d'écrire, jamais exécutable, et ne garde rien d'un transfert qui échoue. Le journal de l'enfant dit ce que son parent a pris."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Revue indépendante avant publication : neuf constats, aucun critique, deux moyens corrigés (un lien posé pendant le transfert pouvait faire écrire à côté de la destination ; un enfant pouvait retenir son parent en répondant octet par octet)."
+
+[[release.changes]]
+kind = "attention"
+text = "Ce qui change de nature : jusqu'ici un enfant ne remontait que du texte, dit par son modèle. Désormais un parent peut faire venir, tels quels, les fichiers que son enfant a le droit de lire, y compris depuis une machine jointe par ssh. N'accordez en lecture à un agent distant que ce qui peut quitter sa machine."
+
+[[release]]
 version = "0.29.0"
 date = "2026-11-28"
 title = "Des paquets écrits par des agents, relus, rangés au catalogue"

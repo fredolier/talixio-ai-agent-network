@@ -90,6 +90,10 @@ A few intended uses; the first two have been tried, the others are what the tool
   (commands and roles), a security reviewer tries to refuse it, and a catalogue agent keeps it
   on a shelf with its review. Nothing installs itself: you read it and install it, outside the
   master.
+- **Files come up the tree.** A parent takes a file or a directory from one of its children
+  over the link that already joins them, even from another machine: this is how work done
+  elsewhere, or a pack written elsewhere, reaches the master's machine. The child gives only
+  what its agent may read; the parent writes only where it may write, and replaces nothing.
 - **Secrets for commands.** A token or a password goes to one command of an installed pack,
   for one run, never to a model: added on the master ("Secrets" page), tied to a command and
   to roles, sealed on its way to the agent that runs the command, removed from its output.

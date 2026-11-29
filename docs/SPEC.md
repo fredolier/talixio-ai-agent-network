@@ -1113,6 +1113,26 @@ les seules options passées à `claude`, sans contrôle de ce qu'il fait réelle
 | K11 | Basse | `<état>/claude` pouvait être un lien symbolique posé avant le démarrage. | ✅ Refusé au démarrage. |
 | K12 | Basse | Une invite commençant par « / » pouvait être prise pour une commande de `claude`. | ✅ Jamais en tête d'invite (et `--disable-slash-commands`). |
 
+### Vingt-quatrième passe (2026-11-29) : les fichiers pris par un parent chez son enfant (décision 50)
+
+Revue indépendante avant publication, avec preuves par tests temporaires. Tenu : rien n'est
+écrit hors des dossiers inscriptibles du parent ni dans ses dossiers réservés ; un enfant ne
+répond pas pour un autre ; mémoire et disque du parent bornés ; fichiers reçus jamais
+exécutables ; côté enfant, tubes, périphériques et `/proc` sans effet, droits revérifiés à la
+liste et à la lecture.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| N1 | moyen | Un lien posé par l'enfant sous la destination pendant le transfert (dossier partagé, conteneur) faisait écrire le parent à côté, dans un autre de ses dossiers inscriptibles ; le nettoyage laissait ces fichiers en disant « rien n'est gardé ». Prouvé. | ✅ `write_received` : chaque niveau et chaque fichier doit être exactement à son nom sous la destination, dossier réel, créé par le transfert ; test `a_received_file_never_follows_a_planted_link`. |
+| N2 | moyen | Un enfant qui répond un octet à la fois, juste sous le délai, retenait le tour de son parent indéfiniment. | ✅ Morceaux entiers seulement ; délai sur tout le transfert (120 s + 1 s par 256 Kio). |
+| N3 | bas | Texte choisi par l'enfant (nom de fichier, refus) rendu au modèle du parent comme une erreur de son propre outil. | ✅ Les erreurs donnent le rang dans la liste, jamais le nom ; le refus de l'enfant est cité, raccourci, dit « paroles d'un autre agent ». |
+| N4 | bas | « Rien d'existant n'est remplacé » tenait à un contrôle puis une écriture : un autre écrivain du même dossier pouvait être écrasé, ou son dossier supprimé au nettoyage. Prouvé pour le fichier. | ✅ Création exclusive du fichier ; le dossier de destination doit être créé par l'appel ; on ne nettoie que ce qu'on a créé. |
+| N5 | bas | Lister un dossier contenant un dossier réservé remontait un nom de fichier de celui-ci dans le refus. Prouvé. | ✅ Un dossier réservé n'est plus parcouru ; le refus ne nomme rien. |
+| N6 | bas | « Les liens ne sont pas envoyés » ne valait que sous le chemin demandé ; un fichier à plusieurs noms (lien physique) était envoyé. Prouvé. | ✅ Chemin demandé lui-même refusé s'il est un lien ; fichiers à plusieurs noms refusés à la liste et à la lecture. |
+| N7 | info | Ce qui passe et ne passait pas : des octets exacts, jusqu'à 64 Mio par appel, sans le jugement du modèle de l'enfant, y compris d'une machine distante vers le disque du maître. | ❌ Noté : c'est l'objet de la demande. Dit dans DESIGN (limites) et dans les notes de version. Un interrupteur par cible, fermé par défaut, reste possible si le propriétaire le veut. |
+| N8 | info | Une lecture sans liste préalable (parent modifié) ne laissait pas de trace au journal de l'enfant. | ✅ Une lecture n'est servie que sous un chemin d'abord listé ; la liste est journalisée. |
+| N9 | info | Décodage avant de vérifier qu'une réponse est attendue ; dossiers parents d'un fichier seul laissés après échec. | ✅ Vérifié avant décodage ; message corrigé (« aucun fichier n'est gardé »). ❌ Pas de plafond de demandes simultanées côté enfant (seul le parent peut en envoyer). |
+
 ### Vingt-troisième passe (2026-11-28) : le paquet `workshop`
 
 Revue indépendante avant publication, sur banc (GNU et busybox). Tenu : aucune de ces commandes

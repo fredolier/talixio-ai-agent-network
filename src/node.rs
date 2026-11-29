@@ -847,6 +847,11 @@ impl Node {
         answer
     }
 
+    /// Is an answer about files awaited from this child, under this request?
+    pub fn file_awaited(&self, child_id: &str, request_id: &str) -> bool {
+        self.pending_files.lock().unwrap().get(request_id).is_some_and(|(asked, _)| asked == child_id)
+    }
+
     /// The answer of a child about its files. Only the child that was asked may give it.
     pub fn file_answer(&self, child_id: &str, request_id: &str, answer: Result<FileAnswer, String>) {
         let mut pending = self.pending_files.lock().unwrap();
