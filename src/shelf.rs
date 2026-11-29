@@ -67,12 +67,8 @@ fn small_file(path: &Path, max: u64) -> Option<Vec<u8>> {
         return None;
     }
     // a second name elsewhere (hard link) may be a file from outside the shelf
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if meta.nlink() > 1 {
-            return None;
-        }
+    if crate::os::link_count(&file).map_or(true, |names| names > 1) {
+        return None;
     }
     let mut bytes = Vec::new();
     file.take(max).read_to_end(&mut bytes).ok()?;
