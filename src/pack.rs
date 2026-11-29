@@ -255,9 +255,40 @@ pub fn roles_for_child(roles: &BTreeMap<String, InstalledRole>, caps: &crate::po
     kept
 }
 
+/// An installed pack, as the master shows it to the operator.
+#[derive(Clone, Debug, Serialize)]
+pub struct PackInfo {
+    pub name: String,
+    pub version: String,
+    pub id: String,
+    pub description: String,
+    pub commands: Vec<CommandInfo>,
+    /// Its roles, by their full name (`pack/role`).
+    pub roles: Vec<String>,
+    /// Its other files (a guide, the files of its roles), by name.
+    pub files: Vec<String>,
+}
+
+/// A command of an installed pack, as the master shows it.
+#[derive(Clone, Debug, Serialize)]
+pub struct CommandInfo {
+    /// `pack/program`.
+    pub name: String,
+    pub program: PathBuf,
+    pub description: String,
+    pub args: Vec<String>,
+    pub secrets: Vec<String>,
+    pub env: Vec<String>,
+    pub timeout: Option<u64>,
+    /// The installed roles that use it, of this pack or of another.
+    pub roles: Vec<String>,
+}
+
 /// Ce que le maître tire des paquets installés.
 #[derive(Default)]
 pub struct Installed {
+    /// Each installed pack, for the interface.
+    pub packs: Vec<PackInfo>,
     pub exec: Vec<ExecRule>,
     pub secret_commands: Vec<SecretCommand>,
     pub roles: BTreeMap<String, InstalledRole>,
@@ -673,13 +704,37 @@ pub fn load_installed(dir: &Path, strict: bool) -> Result<Installed> {
             }
             installed.secret_commands.push(SecretCommand { name: full, program: dest.join(&command.program), secrets: command.secrets.clone(), env: command.env.clone(), roles: Vec::new(), sha256: sha256_hex(&pack.files[&command.program]) });
         }
+        let programs: Vec<&String> = pack.manifest.commands.iter().map(|c| &c.program).collect();
+        installed.packs.push(PackInfo {
+            name: name.clone(),
+            version: pack.manifest.version.clone(),
+            id: id.clone(),
+            description: pack.manifest.description.clone(),
+            commands: pack
+                .manifest
+                .commands
+                .iter()
+                .map(|c| CommandInfo {
+                    name: format!("{name}/{}", c.program),
+                    program: dest.join(&c.program),
+                    description: c.description.clone().unwrap_or_default(),
+                    args: c.args.clone(),
+                    secrets: c.secrets.clone(),
+                    env: c.env.clone(),
+                    timeout: c.timeout,
+                    roles: Vec::new(),
+                })
+                .collect(),
+            roles: pack.manifest.roles.iter().map(|r| format!("{name}/{}", r.name)).collect(),
+            files: pack.files.keys().filter(|f| f.as_str() != "pack.toml" && !programs.contains(f)).cloned().collect(),
+        });
         installed.exec.extend(rules);
         installed.names.push(format!("{name} {} ({})", pack.manifest.version, &id[..12]));
         installed.ids.insert(name, id);
     }
     // the commands of each role, once every pack is read: a role may use a command of another
     // installed pack (`pack/program`), never one that is not there
-    let Installed { roles, exec, secret_commands, .. } = &mut installed;
+    let Installed { roles, exec, secret_commands, packs, .. } = &mut installed;
     for (full, role) in roles.iter_mut() {
         for command in &role.role.commands {
             let (pack, program) = command_ref(&role.pack, command).with_context(|| format!("role {full}: command \"{command}\""))?;
@@ -691,6 +746,11 @@ pub fn load_installed(dir: &Path, strict: bool) -> Result<Installed> {
             role.exec.extend(rules);
             if let Some(known) = secret_commands.iter_mut().find(|known| known.program == at) {
                 known.roles.push(full.clone());
+            }
+            for known in packs.iter_mut().flat_map(|p| p.commands.iter_mut()).filter(|c| c.program == at) {
+                if !known.roles.contains(full) {
+                    known.roles.push(full.clone());
+                }
             }
         }
     }

@@ -1,5 +1,4 @@
 {
-  "Control · Models": "Maîtrise · Modèles",
   "Every model in the catalog, provider by provider, with its relative quality and indicative price. An enabled model has an alias on the master: it is granted to an agent under that alias.": "Tous les modèles du catalogue, fournisseur par fournisseur, avec leur qualité relative et leur prix indicatif. Un modèle activé porte un alias chez le maître : c'est sous cet alias qu'il s'accorde à un agent.",
   "Search for a model, an alias…": "Chercher un modèle, un alias…",
   "Search for a model": "Chercher un modèle",
@@ -77,7 +76,6 @@
   "Estimated price: to check with the provider": "Prix estimé : à vérifier chez le fournisseur",
   "Connected": "Connecté",
   "Not connected": "Non connecté",
-  "Control · Providers": "Maîtrise · Fournisseurs",
   "Every provider the master knows, wherever they are. Choose one to connect to it from here, with your key. The key stays on the master: no agent receives it, and this page never reads it back.": "Tous les fournisseurs que le maître connaît, d'où qu'ils soient. Choisissez-en un pour vous y connecter d'ici, avec votre clé. La clé reste chez le maître : aucun agent ne la reçoit, et cette page ne la relit jamais.",
   "{n} provider connected out of {total}": "{n} connecté sur {total}",
   "{n} providers connected out of {total}": "{n} connectés sur {total}",

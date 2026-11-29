@@ -30,7 +30,7 @@ export function ReleasesView({ cluster }: { cluster: Cluster }) {
   const data = cluster.releases
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader eyebrow={t("What's new")} title={t('What changed')} lead={data ? t('Version after version. The master runs v{version}.', { version: data.version }) : undefined} />
+      <PageHeader eyebrow={t('Settings · What’s new')} title={t('What changed')} lead={data ? t('Version after version. The master runs v{version}.', { version: data.version }) : undefined} />
       {!data ? (
         <Skeleton className="h-60 max-w-3xl rounded-lg" />
       ) : (

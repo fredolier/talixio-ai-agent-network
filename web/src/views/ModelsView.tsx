@@ -51,7 +51,7 @@ export function ModelsView({ cluster }: { cluster: Cluster }) {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow={t('Control · Models')}
+        eyebrow={t('Settings · Models')}
         title={t('Models')}
         lead={t('Every model in the catalog, provider by provider, with its relative quality and indicative price. An enabled model has an alias on the master: it is granted to an agent under that alias.')}
       >

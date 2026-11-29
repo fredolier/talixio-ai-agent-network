@@ -911,6 +911,33 @@ Demandé le 2026-11-20. Rien n'est codé.
       `file_data` (enfant → parent), sans `seq` : une coupure fait échouer le transfert, que
       l'agent peut refaire.
 
+51. **L'interface en listes indépendantes** (2026-11-29, D142, D143, Q15). Demandée après
+    l'installation réelle (« j'ai pas la nouvelle interface avec les nouveaux menus […] ni la
+    grappe d'agents ») et faite selon la maquette validée (« visuellement c'est pas mal »,
+    « OK c'est bon »).
+    - *Menu en trois groupes*, aux titres plus visibles : Suivre (Machines, Agents, Dialogue,
+      Journal, Tâches), Catalogue (Rôles, Commandes, Paquets, Propositions), Réglages
+      (Fournisseurs, Modèles, Secrets, Nouveautés). La page d'accueil est « Machines » ;
+      l'ancienne adresse `#grappe` mène à « Agents ».
+    - *Une liste par chose, chacune mène aux autres* : rôle → ses commandes, son paquet, les
+      agents et machines où il tourne ; commande → les rôles qui l'emploient, les agents qui la
+      détiennent, ses règles ; machine → ses agents, rôles, commandes ; paquet → ses rôles,
+      commandes, fichiers. Recherche et filtres ; l'adresse garde le choix (`#roles?role=…`).
+      Tout est calculé dans le navigateur (`web/src/lib/derive.ts`) depuis l'arbre et
+      `GET /api/catalogue`.
+    - *Une seule route nouvelle, en lecture* : `GET /api/catalogue` rend les paquets installés
+      (`PackInfo`), les destinations (nom, genre, hôte, image, paquets, programmes ; ni clé ni
+      compte) et l'étagère. Rien ne s'installe ni ne se modifie depuis l'interface.
+    - *L'étagère* (`shelf_dir`, chemin absolu, facultatif ; `src/shelf.rs`) est écrite par des
+      agents : le maître n'en croit rien. Jamais à travers un lien ni un fichier à plusieurs
+      noms, jamais dans un dossier réservé, formes strictes (celles qu'écrivent `submit-pack`
+      et `rule-pack`), coût d'une lecture borné (4000 noms regardés par dossier, 200 entrées,
+      256 Kio de revues), lecture gardée dix secondes, revue en ASCII imprimable. La page dit
+      qu'une revue est un avis d'agent et que rien de l'étagère n'est en service.
+    - *Mots* : « cible » devient « destination » dans l'interface, « étagère » se présente
+      sous « Propositions » (mots proposés, sans réponse contraire ; « paquet » gardé).
+    - Reste : essai avec des agents sur plusieurs machines réelles ; vues en graphe (D143).
+
 ## 5. Architecture
 
 ```
@@ -997,6 +1024,7 @@ est créé au premier démarrage dans `<state_dir>/api-token`.
 | POST | `/api/tasks/{id}`, `/api/tasks/{id}/delete`, `/api/tasks/{id}/run` | Modifie, supprime, ou remet tout de suite la consigne au maître (l'échéance prévue ne bouge pas). |
 | POST | `/api/models/{alias}/default` | Donne au maître ce modèle pour réfléchir (décision 31). Refusé si la configuration fixe `model`, si l'alias n'est pas dans ses droits ou ne tient pas une conversation. |
 | GET | `/api/roles` | Le répertoire des rôles (500 fiches au plus). |
+| GET | `/api/catalogue` | Paquets installés, destinations (sans clé ni compte), étagère lue comme du texte non cru (décision 51). |
 
 ## 6. Questions ouvertes
 
@@ -1112,6 +1140,23 @@ les seules options passées à `claude`, sans contrôle de ce qu'il fait réelle
 | K10 | Basse | Filtre des secrets de l'environnement sensible à la casse (Windows ne l'est pas). | ✅ Comparaison sans casse. Ce que `claude_env` laisse passer reste à la charge de l'exploitant (noté). |
 | K11 | Basse | `<état>/claude` pouvait être un lien symbolique posé avant le démarrage. | ✅ Refusé au démarrage. |
 | K12 | Basse | Une invite commençant par « / » pouvait être prise pour une commande de `claude`. | ✅ Jamais en tête d'invite (et `--disable-slash-commands`). |
+
+### Vingt-cinquième passe (2026-11-29) : `/api/catalogue`, l'étagère lue par le maître, les nouvelles pages (décision 51)
+
+Revue indépendante avant publication. Tenu : la route est derrière le même jeton que les autres
+et ne change rien ; la lecture se fait hors du fil asynchrone ; tubes et périphériques sans
+effet ; noms, identifiants, versions et états en listes fermées ; revue sans caractère de
+contrôle ni bidi ; destinations sans compte, port, clé ni montage ; secrets par leur nom
+seulement ; aucun `dangerouslySetInnerHTML`, liens toujours en `#…`, paramètres d'adresse
+seulement comparés à des valeurs connues ; aucun pouvoir nouveau pour le maître ni les agents.
+
+| N° | Gravité | Constat | Traitement |
+|---|---|---|---|
+| O1 | Moyen | Une lecture pouvait coûter des dizaines de Mio et parcourir un dossier sans borne, à chaque rafraîchissement de chaque page ouverte. | Corrigé : noms regardés bornés avant le filtre, 200 entrées et 256 Kio de revues en tout, lecture gardée dix secondes sous verrou. Test `a_crowded_shelf_is_cut_and_says_so`. |
+| O2 | Moyen | L'interface affirmait ce qu'un agent prétend (« ce paquet exact est installé », « la revue l'a rangé ») : l'identifiant n'est pas recalculé, et tout agent qui écrit sur l'étagère peut forger un verdict. | Corrigé : la fiche dit que rien n'est vérifié ni en service ; le commentaire de la configuration le dit aussi. Recalcul de l'empreinte par le maître : non fait, noté. |
+| O3 | Bas | Un dossier remplacé par un lien pendant la lecture faisait lire ailleurs. | Réduit : une entrée dont le chemin n'est plus canonique après lecture n'est pas montrée (la fenêtre n'est pas fermée ; noms de fichiers fixes, sortie vue du seul détenteur du jeton). |
+| O4 | Bas | Un fichier à plusieurs noms (lien physique) était lu comme revue. | Corrigé : refusé. Même test. |
+| O5 | Bas | Des noms en surnombre pouvaient cacher une proposition. | Corrigé : `truncated` rendu et affiché. |
 
 ### Vingt-quatrième passe (2026-11-29) : les fichiers pris par un parent chez son enfant (décision 50)
 

@@ -7,6 +7,32 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.31.0"
+date = "2026-11-29"
+title = "Nouvelle interface : machines, agents, rôles, commandes, paquets, propositions"
+summary = "Le menu se range en trois groupes, Suivre, Catalogue et Réglages. Chaque chose a sa liste, avec recherche et filtres, et mène aux autres : un rôle à ses commandes et aux machines où il tourne, une commande aux rôles qui l'emploient, un agent à sa machine."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Suivre : « Machines » montre où tournent les agents, une machine sous celle qui y a créé des agents ; « Agents » les liste tous, quelle que soit leur machine, avec filtres par machine, rôle et état, et garde la vue en arbre."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Catalogue : « Rôles » et « Commandes » sont des listes indépendantes, avec recherche croisée (les rôles qui emploient une commande, les commandes d'un paquet, ce qui est détenu sur une machine). « Paquets » dit ce qu'est un paquet et montre ceux qui sont installés. « Propositions » montre les paquets que des agents ont écrits et leur revue, si `shelf_dir` nomme le dossier de l'étagère dans la configuration du maître."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Le mot « cible » devient « destination » dans l'interface : un endroit, nommé dans la configuration du maître, où il peut créer des agents. Les adresses des pages gardent ce qui est choisi (`#roles?role=…`) : elles se copient et se retrouvent."
+
+[[release.changes]]
+kind = "sécurité"
+text = "L'interface ne fait toujours que lire : rien ne s'installe ni ne se modifie depuis une page. L'étagère est écrite par des agents ; le maître la lit sans rien en croire (jamais à travers un lien, tailles bornées, texte brut) et l'interface le dit : une revue est un avis d'agent, rien de l'étagère n'est en service. Revue indépendante avant publication : aucun constat haut, deux moyens et trois bas, tous traités."
+
+[[release.changes]]
+kind = "attention"
+text = "Avec Docker : `git pull` puis `./tools.sh up` (ou `up audit`). La configuration fournie nomme l'étagère `/data/work/shelf` : dites à l'agent du catalogue d'employer ce dossier pour que ses propositions apparaissent."
+
+[[release]]
 version = "0.30.0"
 date = "2026-11-29"
 title = "Les fichiers remontent d'un agent vers son parent"

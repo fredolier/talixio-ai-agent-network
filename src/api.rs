@@ -61,6 +61,7 @@ pub async fn start_listener(
             .route("/api/releases", get(releases))
             .route("/api/models", get(models))
             .route("/api/roles", get(roles))
+            .route("/api/catalogue", get(catalogue))
             .route("/api/activity", get(activity))
             .route("/api/events", get(events))
             .route("/api/messages", post(message))
@@ -173,6 +174,42 @@ async fn roles(State(app): State<App>, headers: HeaderMap) -> Response {
         })
         .collect();
     Json(json!({ "roles": roles, "installed": installed })).into_response()
+}
+
+/// What is installed and where agents may go, for the interface: the installed packs with
+/// their commands and roles, the deployment targets (no key, no path of a key), and the shelf
+/// of proposed packs, read as untrusted text. Read only.
+async fn catalogue(State(app): State<App>, headers: HeaderMap) -> Response {
+    if let Err(response) = authorize(&app, &headers) {
+        return response;
+    }
+    let targets: Vec<_> = app
+        .node
+        .targets
+        .iter()
+        .map(|(name, target)| {
+            json!({
+                "name": name,
+                "kind": target.kind,
+                "host": target.host,
+                "image": target.image,
+                "packs": target.packs,
+                "commands": target.capabilities.exec.iter().map(|r| &r.program).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let shelf = match app.node.shelf_dir.clone() {
+        None => json!({ "configured": false, "entries": [] }),
+        Some(dir) => {
+            let denied = app.node.deny.clone();
+            let shown = dir.display().to_string();
+            match tokio::task::spawn_blocking(move || crate::shelf::read_kept(&dir, &denied)).await.unwrap_or_else(|e| Err(e.to_string())) {
+                Ok(shelf) => json!({ "configured": true, "dir": shown, "entries": shelf.entries, "truncated": shelf.truncated }),
+                Err(error) => json!({ "configured": true, "dir": shown, "entries": [], "error": error }),
+            }
+        }
+    };
+    Json(json!({ "packs": app.node.packs, "targets": targets, "shelf": shelf })).into_response()
 }
 
 /// Les notes de version, pour l'interface : la version qui tourne, puis toutes les notes.

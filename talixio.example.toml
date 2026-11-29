@@ -167,6 +167,9 @@ args = ["-l", "{read}"]
 # --dir <dossier>`) : des commandes et des rôles. Le maître vérifie leurs empreintes au démarrage,
 # et refuse de démarrer s'il peut écrire ce dossier : installez sous un autre compte (sudo).
 # packs_dir = "/opt/talixio/packs"
+# The shelf of the "workshop" pack, if the interface is to show it: the directory where the
+# catalogue agent keeps the packs agents propose. The master only reads it.
+# shelf_dir = "/var/lib/talixio/work/shelf"
 # Fixer les paquets par leur identifiant (donné par `talixio-agent pack verify`) : le maître ne
 # démarre alors qu'avec ceux-là, à ce contenu-là.
 # [packs]

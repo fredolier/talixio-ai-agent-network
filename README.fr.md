@@ -11,7 +11,7 @@ rend compte. Chaque agent est un petit process avec un modèle, des consignes et
 limités. Tout est dans un seul exécutable Rust, `talixio-agent`, que l'on pose sur une machine,
 dans un conteneur ou derrière un `ssh`.
 
-![La grappe dans l'interface](docs/images/interface-grappe.png)
+![Les rôles dans l'interface](docs/images/interface-roles.png)
 
 > **État du projet : jeune.** Le cœur fonctionne et il est testé sous Linux, macOS et Windows à
 > chaque changement, mais plusieurs modes n'ont pas encore servi en conditions réelles. Lisez
@@ -394,12 +394,19 @@ ANTHROPIC_API_KEY=... target/release/talixio-agent root --config talixio.toml
 Ouvrir l'adresse du maître (`https://127.0.0.1:7700/` par défaut) et saisir le jeton de l'API
 (`.talixio/api-token`). Sur un téléphone, la page s'installe comme une application.
 
-![La grappe](docs/images/interface-grappe.png)
+Le menu a trois groupes. **Suivre** : « Machines » montre où tournent les agents, une machine
+sous celle qui y a créé des agents ; « Agents » les liste tous, avec leurs droits, en liste ou
+en arbre ; puis le dialogue, le journal et les tâches programmées. **Catalogue** : « Rôles » et
+« Commandes » sont deux listes qui mènent l'une à l'autre (les commandes qu'un rôle emploie, les
+rôles qui emploient une commande, où chacun tourne en ce moment) ; « Paquets » montre ce que
+l'exploitant a installé ; « Propositions » montre les paquets écrits par des agents et leur
+revue, quand `shelf_dir` nomme l'étagère dans la configuration du maître. **Réglages** :
+fournisseurs, modèles, secrets, nouveautés. L'interface ne fait que lire le catalogue : rien ne
+s'installe ni ne se modifie depuis une page.
 
-L'écran « Commandes » montre ce que le maître a le droit d'exécuter et à qui il l'a confié ;
-« Rôles » montre les agents créés.
+![Les rôles](docs/images/interface-roles.png)
 
-![Les commandes](docs/images/interface-commandes.png)
+![Les paquets](docs/images/interface-paquets.png)
 
 « Fournisseurs » liste tous les fournisseurs du catalogue embarqué (`catalog.toml`) : pays,
 Europe ou non, niveau de confiance, connecté ou non. « Modèles » liste leurs modèles avec leur

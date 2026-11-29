@@ -145,10 +145,11 @@ async fn un_paquet_installe_sert_et_reste_verifie() {
     let config = tmp.join("talixio.toml");
     let text = |unprotected: bool| {
         format!(
-            "model = \"main\"\nlisten = \"127.0.0.1:{port}\"\nstate_dir = {state:?}\npacks_dir = {packs:?}\npacks_unprotected = {unprotected}\n\
+            "model = \"main\"\nlisten = \"127.0.0.1:{port}\"\nstate_dir = {state:?}\npacks_dir = {packs:?}\npacks_unprotected = {unprotected}\nshelf_dir = {shelf:?}\n\
              [models.main]\nprovider = \"openai\"\nbase_url = \"http://127.0.0.1:{model_port}/v1\"\nmodel = \"faux\"\n\
              [capabilities]\nfs_write = [{work:?}]\n[capabilities.spawn]\nmax_children = 4\nmax_depth = 1\n",
-            work = tmp.join("work")
+            work = tmp.join("work"),
+            shelf = tmp.join("work/shelf")
         )
     };
 
@@ -169,7 +170,35 @@ async fn un_paquet_installe_sert_et_reste_verifie() {
 
     // accepté pour l'essai : l'agent créé par son rôle reçoit consignes et commande, et la lance
     std::fs::write(&config, format!("{}[packs]\n{pin}\n", text(true))).unwrap();
+    // a shelf agents wrote, with one honest entry and one that is not what the commands write
+    let full = format!("8c1e04a7d2b9{}", "0".repeat(52));
+    let entry = tmp.join("work/shelf/submitted/wordcount/8c1e04a7d2b9");
+    std::fs::create_dir_all(&entry).unwrap();
+    std::fs::write(entry.join("status"), format!("refused 1795900000 {full} 1.0\n")).unwrap();
+    std::fs::write(entry.join("review.md"), "OBJECTIONS\nline 3 reads outside its directory").unwrap();
+    let odd = tmp.join("work/shelf/submitted/wordcount/aaaaaaaaaaaa");
+    std::fs::create_dir_all(&odd).unwrap();
+    std::fs::write(odd.join("status"), "accepted <b>now</b>\n").unwrap();
     let (mut root, api) = start_root(&config, &state, port).await;
+    // the interface reads what is installed and what is proposed, without an agent
+    let catalogue = api.get("/api/catalogue").await;
+    let pack = &catalogue["packs"][0];
+    assert_eq!((pack["name"].as_str(), pack["version"].as_str(), pack["description"].as_str()), (Some("bonjour"), Some("1"), Some("Dire bonjour.")));
+    assert_eq!(pack["commands"][0]["name"], "bonjour/dire");
+    assert_eq!(pack["commands"][0]["roles"][0], "bonjour/salueur");
+    assert_eq!(pack["roles"][0], "bonjour/salueur");
+    assert_eq!(pack["files"][0], "modele.conf");
+    let shelf = &catalogue["shelf"];
+    assert_eq!(shelf["configured"], true);
+    let entries = shelf["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 2, "{shelf}");
+    let refused = entries.iter().find(|e| e["short"] == "8c1e04a7d2b9").unwrap();
+    assert_eq!((refused["status"].as_str(), refused["laid_out"].as_bool()), (Some("refused"), Some(false)));
+    assert!(refused["review"].as_str().unwrap().starts_with("OBJECTIONS"));
+    assert_eq!(entries.iter().find(|e| e["short"] == "aaaaaaaaaaaa").unwrap()["status"], "unreadable");
+    assert!(catalogue["targets"].as_array().unwrap().is_empty());
+    let anonymous = api.http.get(format!("{}/api/catalogue", api.base)).send().await.unwrap();
+    assert_eq!(anonymous.status(), 401);
     api.say("salue").await;
     let report = api.wait_event("le bonjour", |e| e["kind"] == "report" && e["text"].as_str().is_some_and(|t| t.contains("Rendu :"))).await;
     assert!(report["text"].as_str().unwrap().contains("bonjour monde"), "{report}");

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Empty, Field, PageHeader, RuleLine, StatusMark } from '@/components/bits'
+import { Field, RuleLine, StatusMark } from '@/components/bits'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -12,83 +12,14 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-import { count, flat, moment, statusLabel, targetLabel } from '@/lib/format'
+import { count, moment, statusLabel, targetLabel } from '@/lib/format'
 import { t, tn } from '@/lib/i18n'
+import { href } from '@/lib/nav'
 import type { Cluster } from '@/lib/store'
-import type { Agent, Status } from '@/lib/types'
+import type { Agent } from '@/lib/types'
 import { cn, pick } from '@/lib/utils'
 
-export function TreeView({ cluster }: { cluster: Cluster }) {
-  const all = flat(cluster.tree)
-  const [selectedId, setSelectedId] = useState(cluster.tree.id)
-  const [sheet, setSheet] = useState(false)
-  const selected = all.find((a) => a.id === selectedId) ?? cluster.tree
-  const machines = new Set(all.map((a) => a.host)).size
-  const tally = new Map<Status, number>()
-  all.forEach((a) => tally.set(a.status, (tally.get(a.status) ?? 0) + 1))
-
-  return (
-    <div className="flex flex-col gap-6">
-      <PageHeader
-        eyebrow={t('Cluster')}
-        title={t('The agents, live')}
-        lead={t('{agents} on {machines}. The master runs on {host}.', {
-          agents: tn(all.length, '{n} agent', '{n} agents'),
-          machines: tn(machines, '{n} machine', '{n} machines'),
-          host: cluster.tree.host,
-        })}
-      >
-        <div className="flex flex-wrap gap-x-4 gap-y-1">
-          {[...tally].map(([status, n]) => (
-            <span key={status} className="inline-flex items-baseline gap-1.5">
-              <span className="num text-base font-medium">{n}</span>
-              <StatusMark status={status} />
-            </span>
-          ))}
-        </div>
-      </PageHeader>
-
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(320px,400px)]">
-        <ul className="flex flex-col" aria-label={t('Agents')}>
-          {all.map((agent) => (
-            <AgentRow
-              key={agent.id}
-              agent={agent}
-              selected={agent.id === selected.id}
-              onSelect={() => {
-                setSelectedId(agent.id)
-                if (window.matchMedia('(max-width: 1023px)').matches) setSheet(true)
-              }}
-            />
-          ))}
-          {all.length === 1 && (
-            <li className="mt-4">
-              <Empty title={t('The master is alone')}>
-                {t('Ask it, in the conversation, to create an agent: it will appear here with the permissions the master granted it.')}
-              </Empty>
-            </li>
-          )}
-        </ul>
-        <aside className="sticky top-6 hidden rounded-lg border bg-card p-5 lg:block" aria-live="polite">
-          <AgentDetail agent={selected} cluster={cluster} />
-        </aside>
-      </div>
-
-      <Sheet open={sheet} onOpenChange={setSheet}>
-        <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto p-5 lg:hidden">
-          <SheetHeader className="sr-only">
-            <SheetTitle>{selected.name}</SheetTitle>
-            <SheetDescription>{t('Agent details')}</SheetDescription>
-          </SheetHeader>
-          <AgentDetail agent={selected} cluster={cluster} />
-        </SheetContent>
-      </Sheet>
-    </div>
-  )
-}
-
-function AgentRow({ agent, selected, onSelect }: { agent: Agent; selected: boolean; onSelect: () => void }) {
+export function AgentRow({ agent, selected, onSelect }: { agent: Agent; selected: boolean; onSelect: () => void }) {
   const limit = agent.capabilities.max_tokens
   const depth = Math.min(agent.depth, 6)
   return (
@@ -138,7 +69,7 @@ function AgentRow({ agent, selected, onSelect }: { agent: Agent; selected: boole
   )
 }
 
-function AgentDetail({ agent, cluster }: { agent: Agent; cluster: Cluster }) {
+export function AgentDetail({ agent, cluster }: { agent: Agent; cluster: Cluster }) {
   const caps = agent.capabilities
   const [confirm, setConfirm] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -151,12 +82,12 @@ function AgentDetail({ agent, cluster }: { agent: Agent; cluster: Cluster }) {
           <h2 className="text-lg font-semibold tracking-tight">{agent.name}</h2>
           <StatusMark status={agent.status} />
         </div>
-        <p className="mt-0.5 text-muted-foreground">{agent.role}</p>
+        <p className="mt-0.5"><a href={href('roles', { role: agent.role })} className="text-muted-foreground underline underline-offset-4">{agent.role}</a></p>
       </div>
 
       <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2.5">
         <Field label={t('Model')} mono>{agent.model}</Field>
-        <Field label={t('Machine')}>{agent.host} <span className="text-muted-foreground">({agent.os})</span></Field>
+        <Field label={t('Machine')}><a href={href('machines', { host: agent.host })} className="underline underline-offset-4">{agent.host}</a> <span className="text-muted-foreground">({agent.os})</span></Field>
         <Field label={t('Addresses')} mono>{agent.ips.join(', ') || '—'}</Field>
         <Field label={t('Deployed')}>{targetLabel(agent.target)}</Field>
         <Field label={t('Tokens')} mono>
@@ -197,10 +128,19 @@ function AgentDetail({ agent, cluster }: { agent: Agent; cluster: Cluster }) {
           </Field>
           <Field label={t('Commands')}>
             {caps.exec?.length ? (
-              <ul className="flex flex-col gap-1.5">
-                {caps.exec.map((rule, index) => (
-                  <li key={index}><RuleLine rule={rule} /></li>
-                ))}
+              <ul className="flex flex-col gap-2">
+                {[...new Set(caps.exec.map((rule) => rule.program))].map((program) => {
+                  // the name the pack gave it, when it comes from one: shorter than its path, and it leads to its page
+                  const name = (cluster.catalogue?.packs ?? []).flatMap((p) => p.commands).find((c) => c.program === program)?.name ?? program
+                  return (
+                    <li key={program}>
+                      <a href={href('commandes', { command: name })} title={program} className="font-mono text-[12.5px] font-medium underline-offset-4 hover:underline">{name}</a>
+                      <span className="mt-0.5 flex flex-col gap-1">
+                        {caps.exec!.filter((rule) => rule.program === program).map((rule, index) => <RuleLine key={index} rule={{ ...rule, program: '' }} />)}
+                      </span>
+                    </li>
+                  )
+                })}
               </ul>
             ) : (
               <span className="text-muted-foreground">{t('no command')}</span>

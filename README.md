@@ -10,7 +10,7 @@ back to you. Each agent is a small process with a model, instructions and limite
 Everything ships as a single Rust binary, `talixio-agent`, that you drop on a machine, in a
 container or behind `ssh`.
 
-![The cluster in the web interface](docs/images/interface-grappe.png)
+![The roles in the web interface](docs/images/interface-roles.png)
 
 > **Project status: young.** The core works and is tested on Linux, macOS and Windows on every
 > change, but several modes have not yet been used in real conditions. Read
@@ -389,12 +389,18 @@ Open the master's address (`https://127.0.0.1:7700/` by default) and enter the A
 available in English and French: it follows the browser's language, and the selector at the
 bottom of the menu changes it. (The screenshots below show the French interface.)
 
-![The cluster](docs/images/interface-grappe.png)
+The menu has three groups. **Follow**: "Machines" shows where the agents run, a machine under
+the one that created agents on it; "Agents" lists them all, with their rights, as a list or as
+a tree; then the conversation, the journal and the scheduled tasks. **Catalogue**: "Roles" and
+"Commands" are two lists that lead to each other (the commands a role uses, the roles that use a
+command, where each runs now); "Packs" shows what the operator installed; "Proposals" shows the
+packs agents wrote and their review, when `shelf_dir` names the shelf in the master's
+configuration. **Settings**: providers, models, secrets, release notes. The interface only
+reads the catalogue: nothing is installed or changed from a page.
 
-The "Commands" screen shows what the master is allowed to run and whom it entrusted it to;
-"Roles" shows the agents created.
+![The roles](docs/images/interface-roles.png)
 
-![The commands](docs/images/interface-commandes.png)
+![The packs](docs/images/interface-paquets.png)
 
 "Providers" lists every provider of the embedded catalogue (`catalog.toml`): country, in Europe
 or not, trust level, connected or not. "Models" lists their models with their quality and
