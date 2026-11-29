@@ -25,6 +25,9 @@ pub enum FileAnswer {
     Data(Vec<u8>),
 }
 
+/// An answer awaited about files: the child it was asked of, and where to deliver it.
+type FileWait = (String, tokio::sync::oneshot::Sender<Result<FileAnswer, String>>);
+
 /// How long a child may take to answer about its files.
 const FILE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
@@ -105,7 +108,7 @@ pub struct Node {
     /// The master's vault of secrets for commands. No other agent has one.
     pub vault: Option<crate::secrets::Vault>,
     /// Answers awaited from a child about its files: the request, and the child it was put to.
-    pub pending_files: Mutex<BTreeMap<String, (String, tokio::sync::oneshot::Sender<Result<FileAnswer, String>>)>>,
+    pub pending_files: Mutex<BTreeMap<String, FileWait>>,
     /// Requests for secrets per child, in the current minute.
     pub secret_rate: Mutex<BTreeMap<String, (Instant, u32)>>,
     /// Signale que l'arbre a changé et doit être renvoyé au parent.
