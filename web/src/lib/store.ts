@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { t } from './i18n'
 import { api, forgetToken, keepToken, savedToken, Unauthorized } from './api'
-import type { ActivityEvent, Agent, InstalledRole, ModelsData, Release, RoleEntry } from './types'
+import type { ActivityEvent, Agent, CatalogueData, InstalledRole, ModelsData, Release, RoleEntry } from './types'
 
 const KEPT = 5000
 /** The provider being authorized in the browser, for the time of the round trip. */
@@ -15,6 +15,8 @@ export interface Cluster {
   models: ModelsData | null
   roles: RoleEntry[] | null
   installedRoles: InstalledRole[]
+  /** Installed packs, destinations and the shelf; `null` until read (or on an older master). */
+  catalogue: CatalogueData | null
   releases: { version: string; releases: Release[] } | null
   refresh: () => void
   /** What came back from an authorization in the browser. */
@@ -37,6 +39,7 @@ export function useCluster() {
   const [models, setModels] = useState<Cluster['models']>(null)
   const [roles, setRoles] = useState<RoleEntry[] | null>(null)
   const [installedRoles, setInstalledRoles] = useState<InstalledRole[]>([])
+  const [catalogue, setCatalogue] = useState<CatalogueData | null>(null)
   const [releases, setReleases] = useState<Cluster['releases']>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const after = useRef(0)
@@ -75,6 +78,7 @@ export function useCluster() {
             setInstalledRoles(r.installed ?? [])
           })
           .catch(() => {})
+        api<CatalogueData>(token, '/api/catalogue').then(setCatalogue).catch(() => {})
       }
     } catch (error) {
       if (error instanceof Unauthorized) logout(error.message)
@@ -134,6 +138,7 @@ export function useCluster() {
           models,
           roles,
           installedRoles,
+          catalogue,
           releases,
           refresh,
           notice,

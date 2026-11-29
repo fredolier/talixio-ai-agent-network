@@ -90,7 +90,7 @@ export function TasksView({ cluster }: { cluster: Cluster }) {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow={t('Control · tasks')}
+        eyebrow={t('Follow · Tasks')}
         title={t('What the master does on its own, at set times')}
         lead={t("A scheduled task is an instruction written in advance: the master receives it at the set time, as if you had just written it. It gives the master no extra permission. Agents can neither create nor change one.")}
       >

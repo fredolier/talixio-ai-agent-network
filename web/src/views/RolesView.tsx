@@ -1,146 +1,169 @@
 import { useMemo, useState } from 'react'
 import { Empty, Field, PageHeader, RuleLine, StatusMark } from '@/components/bits'
-import { Input } from '@/components/ui/input'
-import { Skeleton } from '@/components/ui/skeleton'
-import { flat, moment, targetLabel } from '@/lib/format'
+import { Chip, Chips, Filters, ListDetail, Pick, Row, RowName, Rows } from '@/components/lists'
+import { roles, type RoleRow } from '@/lib/derive'
+import { moment } from '@/lib/format'
 import { t, tn } from '@/lib/i18n'
+import { href, setParam, useParam } from '@/lib/nav'
 import type { Cluster } from '@/lib/store'
-import type { RoleEntry } from '@/lib/types'
+
+const short = (command: string) => command.split('/').pop() ?? command
 
 export function RolesView({ cluster }: { cluster: Cluster }) {
-  const [filter, setFilter] = useState('')
-  const alive = useMemo(() => new Map(flat(cluster.tree).map((a) => [a.id, a])), [cluster.tree])
-  const groups = useMemo(() => {
-    const wanted = filter.trim().toLowerCase()
-    const byRole = new Map<string, RoleEntry[]>()
-    for (const entry of cluster.roles ?? []) {
-      const haystack = `${entry.role} ${entry.name} ${entry.instructions ?? ''} ${entry.objective ?? ''}`.toLowerCase()
-      if (wanted && !haystack.includes(wanted)) continue
-      byRole.set(entry.role, [...(byRole.get(entry.role) ?? []), entry])
-    }
-    return [...byRole]
-  }, [cluster.roles, filter])
-  const installed = useMemo(() => {
-    const wanted = filter.trim().toLowerCase()
-    return cluster.installedRoles.filter((role) => !wanted || `${role.name} ${role.description} ${role.instructions}`.toLowerCase().includes(wanted))
-  }, [cluster.installedRoles, filter])
-  const made = (name: string) => (cluster.roles ?? []).filter((entry) => entry.role === name).length
-  const [packsBefore, packsAfter] = t('From packs placed on the machine by {command}. The master can hand them out, not change them: instructions and commands are verified by hash.').split('{command}')
+  const all = useMemo(() => roles(cluster.tree, cluster.installedRoles, cluster.catalogue), [cluster.tree, cluster.installedRoles, cluster.catalogue])
+  const [search, setSearch] = useState('')
+  const [pack, setPack] = useState('')
+  const command = useParam('command')
+  const chosen = useParam('role')
+  const packs = [...new Set(all.map((r) => r.pack).filter(Boolean))].sort()
+  const commandsUsed = [...new Set(all.flatMap((r) => r.commands))].sort()
+  const wanted = search.trim().toLowerCase()
+  const shown = all.filter(
+    (r) =>
+      (!pack || (pack === '-' ? !r.pack : r.pack === pack)) &&
+      (!command || r.commands.includes(command)) &&
+      (!wanted || `${r.name} ${r.pack} ${r.commands.join(' ')} ${r.installed?.description ?? ''}`.toLowerCase().includes(wanted)),
+  )
+  const selected = all.find((r) => r.name === chosen) ?? shown[0] ?? all[0]
+  const select = (name: string) => setParam('role', name)
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow={t('Control · Roles')}
-        title={t('The roles of the cluster')}
-        lead={t("The roles installed by the operator, which the master can give to an agent, then every agent created, by the master or further down, with what it was granted. The directory survives restarts.")}
-      >
-        <Input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={t('Search for a role, a name, an instruction…')} aria-label={t('Search for a role')} className="w-full sm:w-72" />
-      </PageHeader>
-      {installed.length > 0 && (
-        <section aria-labelledby="roles-installes" className="flex flex-col gap-3">
-          <div>
-            <h2 id="roles-installes" className="text-base font-semibold">{t('Installed roles')}</h2>
-            <p className="mt-0.5 max-w-2xl text-sm text-muted-foreground">
-              {packsBefore}<span className="font-mono text-[12.5px]">talixio-agent pack install</span>{packsAfter}
-            </p>
-          </div>
-          <ul className="grid items-start gap-3 lg:grid-cols-2">
-            {installed.map((role) => (
-              <li key={role.name} className="rounded-lg border bg-card px-5 py-4">
-                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <h3 className="font-mono text-sm font-semibold">{role.name}</h3>
-                  <span className="ml-auto text-xs text-muted-foreground">{made(role.name) ? tn(made(role.name), '{n} agent created', '{n} agents created') : t('not used yet')}</span>
-                </div>
-                <p className="mt-1.5">{role.description}</p>
-                <dl className="mt-3 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2">
-                  <Field label={t('Pack')}>
-                    {role.pack} · {t('version {version}', { version: role.version })} · <span className="font-mono text-[12.5px]" title={t('Pack identifier (hash of its content): {id}', { id: role.pack_id })}>{role.pack_id.slice(0, 12)}</span>
-                  </Field>
-                  {(role.model || role.target) && (
-                    <Field label={t('Recommended')}>{[role.model && t('model {model}', { model: role.model }), role.target && t('target {target}', { target: role.target })].filter(Boolean).join(' · ')}</Field>
-                  )}
-                  <Field label={t('Commands')}>
-                    {role.exec.length ? (
-                      <ul className="flex flex-col gap-1">
-                        {role.exec.map((rule, index) => (
-                          <li key={index} title={rule.program}><RuleLine rule={{ ...rule, program: rule.program.split('/').pop() ?? rule.program }} /></li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <span className="text-muted-foreground">{t('no command')}</span>
-                    )}
-                  </Field>
-                  <Field label={t('Instructions')}>
-                    <details>
-                      <summary className="cursor-pointer text-muted-foreground">{t('Read the instructions given to the agent')}</summary>
-                      <p className="mt-2 whitespace-pre-wrap">{role.instructions}</p>
-                    </details>
-                  </Field>
-                </dl>
+        eyebrow={t('Catalogue · Roles')}
+        title={t('The roles')}
+        lead={t('Every role an agent can bear: where it comes from, the commands it uses, and where it runs now. A role installed by a pack is given by the master as it is; the others are named by the master or by an agent.')}
+      />
+      <Filters label={t('Search')} placeholder={t('Name, command used, pack…')} value={search} onChange={setSearch}>
+        <Pick label={t('Pack')} value={pack} onChange={setPack} options={[{ value: '', label: t('All') }, ...packs.map((p) => ({ value: p, label: p })), { value: '-', label: t('Not from a pack') }]} />
+        <Pick label={t('Uses the command')} value={command} onChange={(v) => setParam('command', v)} options={[{ value: '', label: t('Any') }, ...commandsUsed.map((c) => ({ value: c, label: c }))]} />
+      </Filters>
+      {all.length === 0 || !selected ? (
+        <Empty title={t('No role yet')}>{t('Install a pack on the machine of the master, or ask the master to create an agent: its role appears here.')}</Empty>
+      ) : (
+        <ListDetail
+          list={
+            shown.length === 0 ? (
+              <Empty title={t('No role matches')} />
+            ) : (
+              <Rows heads={[t('Role'), t('Pack'), t('Commands used'), t('Agents running'), t('Machines')]}>
+                {shown.map((role) => (
+                  <Row key={role.name} selected={role.name === selected.name} onSelect={() => select(role.name)}>
+                    <td><RowName mono onSelect={() => select(role.name)}>{role.name}</RowName></td>
+                    <td>{role.pack ? <a href={href('paquets', { pack: role.pack })} onClick={(e) => e.stopPropagation()} className="underline-offset-4 hover:underline">{role.pack}</a> : <span className="text-muted-foreground">—</span>}</td>
+                    <td><Chips>{role.commands.map((c) => <Chip key={c} to={href('commandes', { command: c })}>{short(c)}</Chip>)}</Chips></td>
+                    <td className="num">{role.agents.length}</td>
+                    <td className="text-muted-foreground">{role.hosts.join(', ') || '—'}</td>
+                  </Row>
+                ))}
+              </Rows>
+            )
+          }
+          detail={<RoleDetail role={selected} cluster={cluster} />}
+        />
+      )}
+    </div>
+  )
+}
+
+function RoleDetail({ role, cluster }: { role: RoleRow; cluster: Cluster }) {
+  const made = (cluster.roles ?? []).filter((entry) => entry.role === role.name)
+  // a command allowed with several shapes of arguments comes several times: once here
+  const secrets = (cluster.catalogue?.packs ?? []).flatMap((p) => p.commands).filter((c, index, all) => role.commands.includes(c.name) && c.secrets.length > 0 && all.findIndex((o) => o.name === c.name) === index)
+  return (
+    <div className="flex flex-col gap-5">
+      <div>
+        <p className="eyebrow">{role.installed ? t('Installed role') : t('Role named by an agent')}</p>
+        <h2 className="mt-1 font-mono text-base font-semibold">{role.name}</h2>
+        {role.installed?.description && <p className="mt-1.5">{role.installed.description}</p>}
+      </div>
+
+      <div>
+        <p className="eyebrow">{t('Where it runs now')}</p>
+        {role.agents.length === 0 ? (
+          <p className="mt-2 text-muted-foreground">{t('No agent bears this role at the moment.')}</p>
+        ) : (
+          <ul className="mt-2 flex flex-col gap-3 border-l border-rail pl-4">
+            {role.hosts.map((host) => (
+              <li key={host}>
+                <a href={href('machines', { host })} className="font-medium underline underline-offset-4">{host}</a>
+                <ul className="mt-1 flex flex-col gap-1">
+                  {role.agents.filter((a) => a.host === host).map((agent) => (
+                    <li key={agent.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                      <a href={href('agents', { agent: agent.id })} className="underline-offset-4 hover:underline">{agent.name}</a>
+                      <StatusMark status={agent.status} />
+                      {agent.children.length > 0 && <span className="text-xs text-muted-foreground">{tn(agent.children.length, 'created {n} agent', 'created {n} agents')}</span>}
+                    </li>
+                  ))}
+                </ul>
               </li>
             ))}
           </ul>
-        </section>
-      )}
-      {installed.length > 0 && <h2 className="text-base font-semibold">{t('Agents created')}</h2>}
-      {!cluster.roles ? (
-        <Skeleton className="h-40 rounded-lg" />
-      ) : groups.length === 0 ? (
-        <Empty title={filter ? t('No role matches') : t('No role yet')}>
-          {!filter && t('As soon as an agent creates another, its role and permissions appear here.')}
-        </Empty>
-      ) : (
-        groups.map(([role, entries]) => (
-          <section key={role} className="rounded-lg border bg-card">
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-5 py-3.5">
-              <h2 className="text-base font-semibold">{role || t('no role')}</h2>
-              <span className="text-xs text-muted-foreground">{tn(entries.length, '{n} agent', '{n} agents')}</span>
-            </div>
-            <ul>
-              {entries.map((entry) => {
-                const live = alive.get(entry.agent_id)
-                const caps = entry.capabilities
-                return (
-                  <li key={entry.agent_id} className="border-t px-5 py-4">
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <span className="font-medium">{entry.name}</span>
-                      {entry.unverified && <span className="text-xs text-st-off" title={t('What this agent declares exceeds what its parent can grant.')}>{t('inconsistent declaration')}</span>}
-                      {live ? <StatusMark status={live.status} /> : <span className="text-xs text-muted-foreground">{t('no longer in the cluster')}</span>}
-                      <span className="num ml-auto text-xs text-muted-foreground">{moment(entry.first_seen_ms)}</span>
-                    </div>
-                    <dl className="mt-3 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2">
-                      <Field label={t('Created by')}>{entry.parent_id ? (alive.get(entry.parent_id)?.name ?? entry.parent_id) : '—'} · {t('level {depth}', { depth: entry.depth })} · {targetLabel(entry.target) || '—'}</Field>
-                      <Field label={t('Model')} mono>{entry.model || '—'}</Field>
-                      {entry.objective != null ? (
-                        <>
-                          <Field label={t('Mission')}><span className="whitespace-pre-wrap">{entry.objective}</span></Field>
-                          <Field label={t('Success criteria')}><span className="whitespace-pre-wrap">{entry.criteria}</span></Field>
-                          <Field label={t('Instructions')}><span className="whitespace-pre-wrap">{entry.instructions}</span></Field>
-                        </>
-                      ) : (
-                        <Field label={t('Instructions')}><span className="text-muted-foreground">{t('given by its parent, not yet reported up to the master')}</span></Field>
-                      )}
-                      <Field label={t('Permissions')}>
-                        <span className="text-muted-foreground">
-                          {[
-                            tn(caps.fs_read?.length ?? 0, 'reads {n} folder', 'reads {n} folders'),
-                            t('writes to {count}', { count: caps.fs_write?.length ?? 0 }),
-                            caps.spawn ? tn(caps.spawn.max_children, 'can create {n} child', 'can create {n} children') : t('no children'),
-                          ].join(', ')}
-                        </span>
-                        {!!caps.exec?.length && (
-                          <ul className="mt-1.5 flex flex-col gap-1">
-                            {caps.exec.map((rule, index) => <li key={index}><RuleLine rule={rule} /></li>)}
-                          </ul>
-                        )}
-                      </Field>
-                    </dl>
-                  </li>
-                )
-              })}
+        )}
+      </div>
+
+      <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2.5 border-t pt-4">
+        {role.installed && (
+          <Field label={t('Pack')}>
+            <a href={href('paquets', { pack: role.pack })} className="underline underline-offset-4">{role.pack}</a> · {t('version {version}', { version: role.installed.version })}
+          </Field>
+        )}
+        <Field label={t('Commands used')}>
+          <Chips empty={t('no command')}>{role.commands.map((c) => <Chip key={c} to={href('commandes', { command: c })} tone="link">{c}</Chip>)}</Chips>
+        </Field>
+        {role.installed && (
+          <Field label={t('Files')}>
+            <Chips empty={t('none')}>{role.files.map((f) => <Chip key={f}>{f}</Chip>)}</Chips>
+          </Field>
+        )}
+        {secrets.length > 0 && (
+          <Field label={t('Secrets expected')}>
+            <ul className="flex flex-col gap-1">
+              {secrets.map((c) => (
+                <li key={c.name}><span className="font-mono text-[12.5px]">{c.secrets.join(', ')}</span> <span className="text-muted-foreground">{t('for {command}', { command: short(c.name) })}</span></li>
+              ))}
             </ul>
-          </section>
-        ))
+            <a href={href('secrets')} className="mt-1 inline-block text-[13px] underline underline-offset-4">{t('Set them in Secrets')}</a>
+          </Field>
+        )}
+        {(role.installed?.model || role.installed?.target) && (
+          <Field label={t('Recommended')}>
+            {[role.installed.model && t('model {model}', { model: role.installed.model }), role.installed.target && t('destination “{name}”', { name: role.installed.target })].filter(Boolean).join(' · ')}
+          </Field>
+        )}
+        {role.installed && (
+          <Field label={t('Instructions')}>
+            <details>
+              <summary className="cursor-pointer text-muted-foreground">{t('Read the instructions given to the agent')}</summary>
+              <p className="mt-2 whitespace-pre-wrap">{role.installed.instructions}</p>
+              {role.installed.exec.length > 0 && (
+                <ul className="mt-3 flex flex-col gap-1">
+                  {role.installed.exec.map((rule, index) => (
+                    <li key={index} title={rule.program}><RuleLine rule={{ ...rule, program: short(rule.program) }} /></li>
+                  ))}
+                </ul>
+              )}
+            </details>
+          </Field>
+        )}
+      </dl>
+
+      {made.length > 0 && (
+        <div className="border-t pt-4">
+          <p className="eyebrow">{tn(made.length, '{n} agent created with this role', '{n} agents created with this role')}</p>
+          <ul className="mt-2 flex flex-col gap-3">
+            {made.slice(-8).reverse().map((entry) => (
+              <li key={entry.agent_id}>
+                <div className="flex flex-wrap items-baseline gap-x-3">
+                  <span className="font-medium">{entry.name}</span>
+                  <span className="num text-xs text-muted-foreground">{moment(entry.first_seen_ms)}</span>
+                  {entry.unverified && <span className="text-xs text-st-off" title={t('What this agent declares exceeds what its parent can grant.')}>{t('inconsistent declaration')}</span>}
+                </div>
+                {entry.objective && <p className="mt-0.5 line-clamp-3 text-[13px] whitespace-pre-wrap text-muted-foreground">{entry.objective}</p>}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   )

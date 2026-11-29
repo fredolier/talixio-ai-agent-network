@@ -53,7 +53,7 @@ export function ChatView({ cluster }: { cluster: Cluster }) {
 
   return (
     <div className="flex min-h-full flex-col gap-6">
-      <PageHeader eyebrow={t('Conversation')} title={t('Talk to the master')} lead={t('Your instructions and its replies. What it delegates can be followed in the cluster and the journal.')} />
+      <PageHeader eyebrow={t('Follow · Conversation')} title={t('Talk to the master')} lead={t('Your instructions and its replies. What it delegates can be followed in Agents and in the journal.')} />
       <div className="flex flex-1 flex-col gap-3" aria-live="polite">
         {lines.length === 0 && <Empty title={t('Nothing yet')}>{t('Write an instruction: the master will decide whether to handle it alone or to create agents.')}</Empty>}
         {lines.map((event) => {

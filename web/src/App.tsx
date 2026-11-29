@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { BookUser, Boxes, Building2, CalendarClock, History, KeyRound, Languages, LogOut, Menu, MessageSquare, Moon, Network, ScrollText, Sun, Terminal } from 'lucide-react'
+import { BookUser, Boxes, Building2, CalendarClock, History, Inbox, KeyRound, Languages, LogOut, Menu, MessageSquare, Moon, Network, Package, ScrollText, Server, Sun, Terminal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -10,38 +10,48 @@ import { flat } from '@/lib/format'
 import { LANGS, setLang, t, tx, useLang, type Lang } from '@/lib/i18n'
 import { useCluster, type Cluster } from '@/lib/store'
 import { cn } from '@/lib/utils'
+import { AgentsView } from '@/views/AgentsView'
 import { ChatView } from '@/views/ChatView'
 import { CommandsView } from '@/views/CommandsView'
 import { JournalView } from '@/views/JournalView'
+import { MachinesView } from '@/views/MachinesView'
 import { ModelsView } from '@/views/ModelsView'
+import { PacksView } from '@/views/PacksView'
 import { ProvidersView } from '@/views/ProvidersView'
 import { ReleasesView } from '@/views/ReleasesView'
 import { RolesView } from '@/views/RolesView'
 import { SecretsView } from '@/views/SecretsView'
+import { ShelfView } from '@/views/ShelfView'
 import { TasksView } from '@/views/TasksView'
-import { TreeView } from '@/views/TreeView'
 
 const VIEWS = [
-  { id: 'grappe', label: tx('Cluster'), icon: Network, group: 'follow' },
+  { id: 'machines', label: tx('Machines'), icon: Server, group: 'follow' },
+  { id: 'agents', label: tx('Agents'), icon: Network, group: 'follow' },
   { id: 'dialogue', label: tx('Conversation'), icon: MessageSquare, group: 'follow' },
   { id: 'journal', label: tx('Journal'), icon: ScrollText, group: 'follow' },
-  { id: 'commandes', label: tx('Commands'), icon: Terminal, group: 'control' },
-  { id: 'fournisseurs', label: tx('Providers'), icon: Building2, group: 'control' },
-  { id: 'modeles', label: tx('Models'), icon: Boxes, group: 'control' },
-  { id: 'roles', label: tx('Roles'), icon: BookUser, group: 'control' },
-  { id: 'taches', label: tx('Tasks'), icon: CalendarClock, group: 'control' },
-  { id: 'secrets', label: tx('Secrets'), icon: KeyRound, group: 'control' },
-  { id: 'nouveautes', label: tx("What's new"), icon: History, group: 'version' },
+  { id: 'taches', label: tx('Tasks'), icon: CalendarClock, group: 'follow' },
+  { id: 'roles', label: tx('Roles'), icon: BookUser, group: 'catalogue' },
+  { id: 'commandes', label: tx('Commands'), icon: Terminal, group: 'catalogue' },
+  { id: 'paquets', label: tx('Packs'), icon: Package, group: 'catalogue' },
+  { id: 'etagere', label: tx('Proposals'), icon: Inbox, group: 'catalogue' },
+  { id: 'fournisseurs', label: tx('Providers'), icon: Building2, group: 'settings' },
+  { id: 'modeles', label: tx('Models'), icon: Boxes, group: 'settings' },
+  { id: 'secrets', label: tx('Secrets'), icon: KeyRound, group: 'settings' },
+  { id: 'nouveautes', label: tx("What's new"), icon: History, group: 'settings' },
 ] as const
 type ViewId = (typeof VIEWS)[number]['id']
 
 const GROUPS = [
   { id: 'follow', label: tx('Follow') },
-  { id: 'control', label: tx('Control') },
-  { id: 'version', label: tx('Version') },
+  { id: 'catalogue', label: tx('Catalogue') },
+  { id: 'settings', label: tx('Settings') },
 ] as const
 
-const viewFromHash = (): ViewId => VIEWS.find((v) => v.id === location.hash.slice(1).split('?')[0])?.id ?? 'grappe'
+/** The view named by the address; `grappe` is the former name of the agents' tree. */
+const viewFromHash = (): ViewId => {
+  const name = location.hash.slice(1).split('?')[0]
+  return VIEWS.find((v) => v.id === (name === 'grappe' ? 'agents' : name))?.id ?? 'machines'
+}
 
 function Logo({ className }: { className?: string }) {
   return (
@@ -162,10 +172,10 @@ function Shell({ cluster, logout, theme }: { cluster: Cluster; logout: () => voi
   const current = VIEWS.find((v) => v.id === view)!
 
   const nav = (
-    <nav className="flex flex-1 flex-col gap-5" aria-label="Navigation">
-      {GROUPS.map((group) => (
-        <div key={group.id} className="flex flex-col gap-0.5">
-          <p className="eyebrow px-3 pb-1.5">{t(group.label)}</p>
+    <nav className="flex flex-1 flex-col overflow-y-auto" aria-label="Navigation">
+      {GROUPS.map((group, index) => (
+        <div key={group.id} className={cn('flex flex-col gap-0.5 pb-4', index > 0 && 'border-t pt-4')}>
+          <p className="px-3 pb-1.5 text-[13px] font-semibold tracking-wide text-sidebar-foreground uppercase">{t(group.label)}</p>
           {VIEWS.filter((v) => v.group === group.id).map((item) => (
             <button
               key={item.id}
@@ -173,19 +183,19 @@ function Shell({ cluster, logout, theme }: { cluster: Cluster; logout: () => voi
               onClick={() => go(item.id)}
               aria-current={view === item.id ? 'page' : undefined}
               className={cn(
-                'flex h-9 items-center gap-2.5 rounded-md px-3 text-left text-sidebar-foreground/75 outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
+                'flex h-9 shrink-0 items-center gap-2.5 rounded-md px-3 text-left text-sidebar-foreground/75 outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
                 view === item.id && 'bg-sidebar-accent font-medium text-sidebar-foreground shadow-[inset_3px_0_0_var(--signal)]',
               )}
             >
               <item.icon className="size-4" />
               {t(item.label)}
-              {item.id === 'grappe' && working > 0 && <span className="num ml-auto inline-flex items-center gap-1.5 text-xs"><span className="live-dot size-1.5 rounded-full bg-st-working" />{working}</span>}
+              {item.id === 'agents' && working > 0 && <span className="num ml-auto inline-flex items-center gap-1.5 text-xs"><span className="live-dot size-1.5 rounded-full bg-st-working" />{working}</span>}
               {item.id === 'nouveautes' && cluster.releases && <span className="num ml-auto text-xs text-muted-foreground">v{cluster.releases.version}</span>}
             </button>
           ))}
         </div>
       ))}
-      <div className="mt-auto flex items-center gap-1 border-t pt-3">
+      <div className="mt-auto flex flex-wrap items-center gap-1 border-t pt-3">
         <Button variant="ghost" size="sm" onClick={logout} className="text-muted-foreground"><LogOut /> {t('Sign out')}</Button>
         <LangPicker className="ml-auto" />
         <Button variant="ghost" size="icon-sm" onClick={theme.toggle} className="text-muted-foreground" aria-label={theme.dark ? t('Switch to light') : t('Switch to dark')}>
@@ -226,13 +236,16 @@ function Shell({ cluster, logout, theme }: { cluster: Cluster; logout: () => voi
           <p role="status" className="mb-5 rounded-md border border-st-wait/50 bg-st-wait/10 px-3 py-2">{t('Master unreachable. Trying again…')}</p>
         )}
         <Guard key={view}>
-        {view === 'grappe' && <TreeView cluster={cluster} />}
+        {view === 'machines' && <MachinesView cluster={cluster} />}
+        {view === 'agents' && <AgentsView cluster={cluster} />}
         {view === 'dialogue' && <ChatView cluster={cluster} />}
         {view === 'journal' && <JournalView cluster={cluster} />}
         {view === 'commandes' && <CommandsView cluster={cluster} />}
         {view === 'fournisseurs' && <ProvidersView cluster={cluster} />}
         {view === 'modeles' && <ModelsView cluster={cluster} />}
         {view === 'roles' && <RolesView cluster={cluster} />}
+        {view === 'paquets' && <PacksView cluster={cluster} />}
+        {view === 'etagere' && <ShelfView cluster={cluster} />}
         {view === 'taches' && <TasksView cluster={cluster} />}
         {view === 'secrets' && <SecretsView cluster={cluster} />}
         {view === 'nouveautes' && <ReleasesView cluster={cluster} />}

@@ -16,6 +16,11 @@ state_dir = "/data/.talixio"
 # Les paquets que vous installez (./tools.sh pack install <nom>) : commandes et rôles. Le maître
 # les lit et les vérifie à son démarrage ; il ne peut pas les modifier.
 packs_dir = "/packs"
+# The shelf of the "workshop" pack: where the catalogue agent keeps the packs agents propose.
+# The master only reads it, to show it in the interface ("Proposals"), and believes nothing in
+# it: every agent that may write there can file a proposal or a verdict. Tell the catalogue
+# agent to use this directory, and read a pack yourself before installing it.
+shelf_dir = "/data/work/shelf"
 
 # Les agents ne lisent et n'écrivent que dans /data/work. Aucune commande n'est autorisée :
 # l'image ne contient d'ailleurs aucun programme à lancer.

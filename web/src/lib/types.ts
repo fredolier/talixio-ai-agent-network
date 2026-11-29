@@ -21,6 +21,62 @@ export interface InstalledRole {
   model: string | null
   target: string | null
   exec: ExecRule[]
+  /** The files that come with the role, by name. */
+  files?: string[]
+}
+
+/** A command of an installed pack. */
+export interface PackCommand {
+  /** `pack/program`. */
+  name: string
+  program: string
+  description: string
+  args: string[]
+  secrets: string[]
+  env: string[]
+  timeout: number | null
+  /** The installed roles that use it, of this pack or of another. */
+  roles: string[]
+}
+
+/** A pack installed by the operator: commands, roles and their files, as one unit. */
+export interface PackInfo {
+  name: string
+  version: string
+  id: string
+  description: string
+  commands: PackCommand[]
+  roles: string[]
+  files: string[]
+}
+
+/** A place, named in the master's configuration, where it may create agents. */
+export interface TargetInfo {
+  name: string
+  kind: string
+  host: string | null
+  image: string | null
+  packs: string[]
+  /** The programs its ceiling allows. */
+  commands: string[]
+}
+
+/** A pack proposed by an agent, waiting on the shelf. Everything here was written by agents. */
+export interface ShelfEntry {
+  name: string
+  short: string
+  status: 'submitted' | 'accepted' | 'refused' | 'unreadable'
+  when: number
+  id: string
+  version: string
+  review: string
+  laid_out: boolean
+}
+
+export interface CatalogueData {
+  packs: PackInfo[]
+  targets: TargetInfo[]
+  shelf: { configured: boolean; dir?: string; entries: ShelfEntry[]; truncated?: boolean; error?: string }
 }
 
 export interface Capabilities {

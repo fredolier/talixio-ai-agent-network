@@ -28,7 +28,7 @@ export function JournalView({ cluster }: { cluster: Cluster }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader eyebrow={t('Journal')} title={t('Everything that comes back up')} lead={t('Every action of every agent, from the most recent to the oldest.')}>
+      <PageHeader eyebrow={t('Follow · Journal')} title={t('Everything that comes back up')} lead={t('Every action of every agent, from the most recent to the oldest.')}>
         <Input
           type="search"
           value={filter}

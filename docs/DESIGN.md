@@ -124,8 +124,23 @@ rotated at `log_max_bytes`, a limit set by the master and carried in the sealed 
 
 A React application built with shadcn/ui, compiled ahead of time and embedded in the executable;
 `cargo build` does not need Node (Decision 22). It is served without a token because it contains
-no data, and uses only the JSON API with a token entered by the user. It shows the live tree, the
-dialogue with the master, the journal, commands, providers and models, roles and scheduled tasks.
+no data, and uses only the JSON API with a token entered by the user. Its menu has three groups. *Follow*: the
+machines and the agents on each, every agent with its rights (list or tree), the dialogue with
+the master, the journal, scheduled tasks. *Catalogue*: roles, commands, installed packs, and the
+packs agents propose. *Settings*: providers, models, secrets, release notes.
+
+Roles and commands are independent lists that link to each other (the commands a role uses, the
+roles that use a command, the agents and machines that hold each), with search and filters; the
+address keeps what is chosen (`#roles?role=…`). All of it is worked out in the browser from the
+tree and from `GET /api/catalogue`; the catalogue pages only read (Decision 51).
+
+The page of proposals shows the *shelf*: a directory, named by `shelf_dir`, where the catalogue
+agent keeps the packs agents wrote, each with a status and a review. Agents write it, so the
+master believes nothing in it: it never reads through a link or a file with a second name,
+bounds what one reading costs (names looked at, entries, review text) and keeps a reading ten
+seconds, accepts only the exact shapes the pack commands write, and returns the review as
+printable ASCII. The page says that a review is an agent's opinion and that nothing on the shelf
+is in service.
 
 ### 2.7 The model gateway
 
@@ -560,6 +575,7 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | POST | `/api/models/{alias}/deactivate` | Deactivates a model activated from the UI; refused while an agent holds it. |
 | POST | `/api/models/{alias}/default` | Makes this model the master's own; refused if the configuration fixes `model`. |
 | GET | `/api/roles` | The role directory (agents created, at most 500 entries) and installed pack roles. |
+| GET | `/api/catalogue` | The installed packs (commands, roles, files, names of expected secrets), the deployment targets (name, kind, host, image, packs, allowed programs; no key, no account) and the shelf of proposed packs as untrusted text. Read-only. |
 | GET, POST | `/api/tasks` | Lists scheduled tasks; creates one. |
 | POST | `/api/tasks/{id}`, `/api/tasks/{id}/delete`, `/api/tasks/{id}/run` | Updates or deletes a task, or delivers its instruction to the master now. |
 | GET, POST | `/api/secrets` | Lists the secrets (never their values) and the commands that accept one; adds a secret. |
@@ -592,6 +608,7 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | 47, 48 | An agent builds and runs containers from a Dockerfile it wrote, through two pack commands, on a separate machine by ssh or on the master's Docker; a role brings files and may use commands of another pack. | No pack to install per job, while an agent still launches nothing but pack commands; the operator decides where builds run and whether a run has network. |
 | 49 | Agents write packs, a reviewer agent tries to refuse them, a catalogue agent keeps them with a ruling; installation stays a manual act outside the master. | New commands and roles can be prepared by the cluster without the master ever gaining a command by itself. |
 | 50 | Files go up the link on the parent's request (`fetch_from_agent`), answered by the child's process from the agent's own read rights. | Work done on another machine must be able to reach the master's machine without a shared disk. A parent could already have its child read a file and report the text: the pull adds bytes and volume, not a new right, and both are bounded and checked on each side. Pull rather than push: the parent chooses when and where, so a child cannot fill its parent's disk. |
+| 51 | The interface lists machines, agents, roles, commands, packs and proposals separately, each linking to the others; one read-only route feeds the catalogue pages; the shelf is read as untrusted text. | One page per thing stays readable as the cluster grows; seeing a proposal must never be a way to put it in service. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews
@@ -627,6 +644,7 @@ reviewer's.
 | 21 | `docker` pack (`build-image`), targets with `packs`, per-command time limit | 8: 1 medium, 5 low, 2 info | 7 fixed, 1 noted (a pack's Dockerfile is not re-fingerprinted at use); egress of agent containers is not restricted |
 | 22 | `task` pack (`build-task`, `run-task`), files of a role (`role_file`), commands of another pack | 12: 2 high, 5 medium, 4 low, 1 info | 9 fixed (containers and keys left by a killed run; a directory argument holding a forbidden directory, fixed for every command; copy back through links; builder directive bypass; silent fall-back to the master's Docker; shared image names across network kinds); 3 stated as inherent to a free Dockerfile (a build reads every image and loopback service of its Docker machine, unbounded build and volume size) |
 | 23 | `workshop` pack (`check-pack`, `submit-pack`, `rule-pack`, `list-shelf`, three roles) | 9: 1 high, 2 medium, 5 low, 1 info | fixed: a pack could choose its own identifier through its description (`pack show` now indents it); name of an existing pack; acceptance guarded by the review's content; strict reading of the shelf. Stated as inherent: what the shelf says is written by agents, so only the operator's own reading on a copy out of their reach counts |
+| 25 | `GET /api/catalogue`, the shelf reader and the new pages | 5: 2 medium, 3 low | 5 fixed (one reading of the shelf could cost tens of megabytes and walk an unbounded directory: names looked at, entries and review text are bounded, a reading is kept ten seconds, and the page says when something is left out; the page stated as fact what an agent's status file claims: it now says that nothing was checked and that nothing on the shelf is in service; a folder swapped for a link during the reading, and a review with a second name elsewhere, are no longer shown) |
 | 24 | Files taken by a parent from its child over the link (`fetch_from_agent`, `file_list`, `file_read`) | 9: 2 medium, 4 low, 3 info | 8 fixed (a link planted below the destination during a transfer made the parent write beside it: every level and file must now be exactly at its own name, created by the transfer; a child answering a byte at a time could hold its parent: whole pieces only and a deadline on the whole transfer; child-chosen names no longer appear in errors and a child's refusal is quoted as another agent's words; new files only, by exclusive creation; a reserved directory is no longer walked; links and files with several names are not sent; a read must follow a listing, which the child journals); 1 noted: this opens a path for bytes that only carried model-reported text before |
 
 Findings knowingly left open:

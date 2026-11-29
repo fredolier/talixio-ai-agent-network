@@ -1,10 +1,13 @@
+import { useMemo, useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
-import { Empty, PageHeader, Rich, RuleLine, StatusMark } from '@/components/bits'
+import { Empty, Field, PageHeader, Rich, RuleLine, StatusMark } from '@/components/bits'
+import { Chip, Chips, Filters, ListDetail, Pick, Row, RowName, Rows } from '@/components/lists'
 import { Badge } from '@/components/ui/badge'
-import { flat, sameRule } from '@/lib/format'
+import { commands, type CommandRow } from '@/lib/derive'
+import { sameRule } from '@/lib/format'
 import { t, tn, tx } from '@/lib/i18n'
+import { href, setParam, useParam } from '@/lib/nav'
 import type { Cluster } from '@/lib/store'
-import type { Agent, ExecRule } from '@/lib/types'
 
 /** What makes a delegated command safe, in the order it is checked. */
 const GUARDS = [
@@ -17,20 +20,33 @@ const GUARDS = [
 ] as const
 
 export function CommandsView({ cluster }: { cluster: Cluster }) {
-  const master = cluster.tree
-  const others = flat(master).filter((a) => a.id !== master.id)
-  const rules = master.capabilities.exec ?? []
-  const free = rules.filter((r) => r.args == null).length
+  const all = useMemo(() => commands(cluster.tree, cluster.catalogue), [cluster.tree, cluster.catalogue])
+  const [search, setSearch] = useState('')
+  const [pack, setPack] = useState('')
+  const host = useParam('host')
+  const chosen = useParam('command')
+  const packs = [...new Set(all.map((c) => c.pack).filter(Boolean))].sort()
+  const hosts = [...new Set(all.flatMap((c) => c.agents.map((a) => a.host)))].sort()
+  const wanted = search.trim().toLowerCase()
+  const shown = all.filter(
+    (c) =>
+      (!pack || (pack === '-' ? !c.pack : c.pack === pack)) &&
+      (!host || c.agents.some((a) => a.host === host)) &&
+      (!wanted || `${c.name} ${c.program} ${c.description} ${c.roles.join(' ')}`.toLowerCase().includes(wanted)),
+  )
+  const selected = all.find((c) => c.name === chosen) ?? shown[0] ?? all[0]
+  const free = all.filter((c) => c.rules.some((r) => r.args == null)).length
+  const select = (name: string) => setParam('command', name)
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow={t('Control · Commands')}
+        eyebrow={t('Catalogue · Commands')}
         title={t('What the cluster is allowed to run')}
         lead={
-          rules.length
-            ? t('The master holds {commands}, written in its configuration file. It alone decides which ones it hands over, and to whom.', {
-                commands: tn(rules.length, '{n} command', '{n} commands'),
+          all.length
+            ? t('The master holds {commands}: those of the installed packs and those written in its configuration file. It alone decides which ones it hands over, and to whom.', {
+                commands: tn(all.length, '{n} command', '{n} commands'),
               })
             : t('The master holds no command: no agent in the cluster can run any.')
         }
@@ -38,77 +54,123 @@ export function CommandsView({ cluster }: { cluster: Cluster }) {
         {free > 0 && <Badge variant="destructive">{tn(free, '{n} rule with free arguments', '{n} rules with free arguments')}</Badge>}
       </PageHeader>
 
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="flex flex-col gap-3">
-          {rules.length === 0 && (
-            <Empty title={t('No command allowed')}>
-              <Rich text={t('Add rules in the `[capabilities]` section of the configuration file of the master, then restart it.')} />
-            </Empty>
-          )}
-          {rules.map((rule, index) => (
-            <RuleCard key={index} rule={rule} holders={others.map((agent) => ({ agent, rules: (agent.capabilities.exec ?? []).filter((r) => r.program === rule.program && (r.cwd ?? null) === (rule.cwd ?? null)) })).filter((h) => h.rules.length > 0)} />
-          ))}
-        </div>
+      {all.length === 0 || !selected ? (
+        <Empty title={t('No command allowed')}>
+          <Rich text={t('Install a pack on the machine of the master, or add rules in the `[capabilities]` section of its configuration file, then restart it.')} />
+        </Empty>
+      ) : (
+        <>
+          <Filters label={t('Search')} placeholder={t('Name, program, role…')} value={search} onChange={setSearch}>
+            <Pick label={t('Pack')} value={pack} onChange={setPack} options={[{ value: '', label: t('All') }, ...packs.map((p) => ({ value: p, label: p })), { value: '-', label: t('Not from a pack') }]} />
+            <Pick label={t('Held on the machine')} value={host} onChange={(v) => setParam('host', v)} options={[{ value: '', label: t('Any') }, ...hosts.map((h) => ({ value: h, label: h }))]} />
+          </Filters>
+          <ListDetail
+            list={
+              shown.length === 0 ? (
+                <Empty title={t('No command matches')} />
+              ) : (
+                <Rows heads={[t('Command'), t('Pack'), t('Arguments'), t('Roles that use it'), t('Agents')]}>
+                  {shown.map((command) => (
+                    <Row key={command.name} selected={command.name === selected.name} onSelect={() => select(command.name)}>
+                      <td>
+                        <RowName mono onSelect={() => select(command.name)}>{command.label}</RowName>
+                        {command.description && <p className="mt-0.5 line-clamp-2 max-w-xs text-xs text-muted-foreground">{command.description}</p>}
+                      </td>
+                      <td>{command.pack ? <a href={href('paquets', { pack: command.pack })} onClick={(e) => e.stopPropagation()} className="underline-offset-4 hover:underline">{command.pack}</a> : <span className="text-muted-foreground">—</span>}</td>
+                      <td><div className="flex flex-col gap-1">{command.rules.map((rule, index) => <RuleLine key={index} rule={{ ...rule, program: '' }} className="flex-nowrap" />)}</div></td>
+                      <td><Chips>{command.roles.map((r) => <Chip key={r} to={href('roles', { role: r })}>{r}</Chip>)}</Chips></td>
+                      <td className="num">{command.agents.length}</td>
+                    </Row>
+                  ))}
+                </Rows>
+              )
+            }
+            detail={<CommandDetail command={selected} />}
+          />
+        </>
+      )}
 
-        <aside className="rounded-lg border bg-card p-5">
-          <p className="eyebrow flex items-center gap-1.5"><ShieldCheck className="size-3.5" /> {t('How a child is kept in check')}</p>
-          <ol className="mt-4 flex flex-col gap-4">
-            {GUARDS.map(([title, body], index) => (
-              <li key={title} className="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2">
-                <span className="num text-xs text-muted-foreground">{String(index + 1).padStart(2, '0')}</span>
-                <div>
-                  <p className="font-medium">{t(title)}</p>
-                  <p className="mt-0.5 text-[13px] text-muted-foreground">{t(body)}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-          <p className="mt-5 border-t pt-4 text-[13px] text-muted-foreground">
-            {t('Known limit: an allowed command runs with the permissions of the account of the agent. Only allow commands whose every effect you accept, and run the master under a dedicated account.')}
-          </p>
-        </aside>
-      </div>
+      <section className="rounded-lg border bg-card p-5">
+        <p className="eyebrow flex items-center gap-1.5"><ShieldCheck className="size-3.5" /> {t('How a child is kept in check')}</p>
+        <ol className="mt-4 grid gap-x-8 gap-y-4 md:grid-cols-2 xl:grid-cols-3">
+          {GUARDS.map(([title, body], index) => (
+            <li key={title} className="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2">
+              <span className="num text-xs text-muted-foreground">{String(index + 1).padStart(2, '0')}</span>
+              <div>
+                <p className="font-medium">{t(title)}</p>
+                <p className="mt-0.5 text-[13px] text-muted-foreground">{t(body)}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-5 border-t pt-4 text-[13px] text-muted-foreground">
+          {t('Known limit: an allowed command runs with the permissions of the account of the agent. Only allow commands whose every effect you accept, and run the master under a dedicated account.')}
+        </p>
+      </section>
     </div>
   )
 }
 
-function RuleCard({ rule, holders }: { rule: ExecRule; holders: { agent: Agent; rules: ExecRule[] }[] }) {
-  // the folder is data: it is placed in the sentence, never read as text to format
-  const [before, after = ''] = t('in {cwd}').split('{cwd}')
+function CommandDetail({ command }: { command: CommandRow }) {
   return (
-    <section className="rounded-lg border bg-card">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-        <RuleLine rule={rule} className="text-[13px]" />
-        <span className="text-xs text-muted-foreground">
-          {rule.cwd ? <>{before}<code>{rule.cwd}</code>{after}</> : t('in the temporary folder')}
-        </span>
+    <div className="flex flex-col gap-5">
+      <div>
+        <p className="eyebrow">{command.pack ? t('Command of a pack') : t('Command of the configuration')}</p>
+        <h2 className="mt-1 font-mono text-base font-semibold [overflow-wrap:anywhere]">{command.name}</h2>
+        {command.description && <p className="mt-1.5">{command.description}</p>}
       </div>
-      <div className="border-t bg-muted/40 px-4 py-2.5">
-        {holders.length === 0 ? (
-          <p className="text-[13px] text-muted-foreground">{t('Kept by the master: handed to no agent.')}</p>
+      <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2.5">
+        <Field label={tn(command.rules.length, 'Rule', 'Rules')}><div className="flex flex-col gap-1.5">{command.rules.map((rule, index) => <RuleLine key={index} rule={rule} />)}</div></Field>
+        <Field label={t('Program')} mono>{command.program}</Field>
+        {command.pack && <Field label={t('Pack')}><a href={href('paquets', { pack: command.pack })} className="underline underline-offset-4">{command.pack}</a></Field>}
+        <Field label={t('Roles that use it')}>
+          <Chips empty={t('no installed role')}>{command.roles.map((r) => <Chip key={r} to={href('roles', { role: r })} tone="link">{r}</Chip>)}</Chips>
+        </Field>
+        <Field label={t('Secrets expected')}>
+          {command.secrets.length === 0 ? (
+            <span className="text-muted-foreground">{t('none')}</span>
+          ) : (
+            <>
+              <span className="font-mono text-[12.5px]">{command.secrets.join(', ')}</span>
+              <a href={href('secrets')} className="ml-2 text-[13px] underline underline-offset-4">{t('Set them in Secrets')}</a>
+            </>
+          )}
+        </Field>
+        {command.env.length > 0 && <Field label={t('Variables kept')} mono>{command.env.join(', ')}</Field>}
+        {command.timeout != null && <Field label={t('Time limit')}>{t('{n} s', { n: command.timeout })}</Field>}
+        <Field label={t('Destinations')}>
+          <Chips empty={t('the machine of the master only')}>{command.targets.map((name) => <Chip key={name}>{name}</Chip>)}</Chips>
+        </Field>
+      </dl>
+      <div className="border-t pt-4">
+        <p className="eyebrow">{t('Who holds it now')}</p>
+        {command.agents.length === 0 ? (
+          <p className="mt-2 text-muted-foreground">{t('No agent holds it at the moment.')}</p>
         ) : (
-          <ul className="flex flex-col gap-2">
-            {holders.map(({ agent, rules }) => (
-              <li key={agent.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="eyebrow">{t('handed to')}</span>
-                <span className="font-medium">{agent.name}</span>
-                <StatusMark status={agent.status} />
-                <span className="flex flex-wrap gap-x-3 gap-y-1">
-                  {rules.map((own, index) =>
-                    sameRule(own, rule) ? (
+          <ul className="mt-2 flex flex-col gap-2">
+            {command.agents.map((agent) => {
+              const own = (agent.capabilities.exec ?? []).filter((r) => r.program === command.program)
+              const master = agent.depth === 0
+              return (
+                <li key={agent.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <a href={href('agents', { agent: agent.id })} className="font-medium underline-offset-4 hover:underline">{agent.name}</a>
+                  <a href={href('machines', { host: agent.host })} className="text-xs text-muted-foreground underline-offset-4 hover:underline">{agent.host}</a>
+                  <StatusMark status={agent.status} />
+                  {!master && own.map((rule, index) =>
+                    command.rules.some((held) => sameRule(rule, { ...rule, args: held.args })) ? (
                       <span key={index} className="text-xs text-muted-foreground">{t('as is')}</span>
                     ) : (
                       <span key={index} className="inline-flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                        {t('restricted to')} <RuleLine rule={own} className="text-foreground" />
+                        {t('restricted to')} <RuleLine rule={{ ...rule, program: command.label }} className="text-foreground" />
                       </span>
                     ),
                   )}
-                </span>
-              </li>
-            ))}
+                </li>
+              )
+            })}
           </ul>
         )}
       </div>
-    </section>
+    </div>
   )
 }

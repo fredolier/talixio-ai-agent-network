@@ -31,7 +31,7 @@ export function ProvidersView({ cluster }: { cluster: Cluster }) {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow={t('Control · Providers')}
+        eyebrow={t('Settings · Providers')}
         title={t('Providers')}
         lead={t('Every provider the master knows, wherever they are. Choose one to connect to it from here, with your key. The key stays on the master: no agent receives it, and this page never reads it back.')}
       />

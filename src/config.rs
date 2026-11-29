@@ -68,9 +68,16 @@ pub struct RootConfig {
     /// Pour un essai seulement : accepter un dossier de paquets que le maître peut écrire.
     #[serde(default)]
     pub packs_unprotected: bool,
+    /// The shelf of the `workshop` pack, if the interface is to show it: the directory where
+    /// the catalogue agent keeps the packs agents propose. The master only reads it.
+    #[serde(default)]
+    pub shelf_dir: Option<PathBuf>,
     /// Les rôles des paquets installés (jamais lus dans le fichier).
     #[serde(skip)]
     pub pack_roles: BTreeMap<String, crate::pack::InstalledRole>,
+    /// The installed packs, for the interface (never read from the file).
+    #[serde(skip)]
+    pub pack_infos: Vec<crate::pack::PackInfo>,
     /// Les paquets installés, nom et version (jamais lus dans le fichier).
     #[serde(skip)]
     pub pack_names: Vec<String>,
@@ -431,6 +438,9 @@ impl RootConfig {
         if let Some((name, _)) = cfg.targets.iter().find(|(_, t)| !t.packs.is_empty() && (t.kind != "docker" || t.packs.iter().any(|p| !crate::policy::valid_target_name(p)))) {
             bail!("[targets.{name}] packs: names of installed packs, for a docker target only");
         }
+        if cfg.shelf_dir.as_ref().is_some_and(|dir| !dir.is_absolute()) {
+            bail!("shelf_dir must be an absolute path");
+        }
         if let Some(dir) = &cfg.packs_dir {
             if !dir.is_absolute() {
                 bail!("packs_dir doit être un chemin absolu");
@@ -483,6 +493,7 @@ impl RootConfig {
             cfg.secret_commands = installed.secret_commands;
             cfg.capabilities.exec.extend(installed.exec);
             cfg.pack_roles = installed.roles;
+            cfg.pack_infos = installed.packs;
             cfg.pack_names = installed.names;
         }
         // sans `model`, le maître reçoit le sien depuis l'interface

@@ -84,7 +84,7 @@ export function SecretsView({ cluster }: { cluster: Cluster }) {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow={t('Control · secrets')}
+        eyebrow={t('Settings · Secrets')}
         title={t('Tokens and passwords for commands')}
         lead={t('A secret goes to one command of an installed pack, for the time of one run: never into the instructions, the tools or the journal of an agent, and it is removed from what the command prints. You decide here which command receives it and for which roles. The master keeps the value in its state directory, closed to other accounts, and never shows it again; disabling it takes effect at the next run.')}
       >
@@ -167,7 +167,7 @@ export function SecretsView({ cluster }: { cluster: Cluster }) {
           <div className="flex flex-col gap-2">
             <Label className="font-normal">
               <Checkbox checked={draft.remote} onCheckedChange={(checked) => setDraft({ ...draft, remote: checked === true })} />
-              {t('Also to agents on other machines (ssh targets)')}
+              {t('Also to agents on other machines (ssh destinations)')}
             </Label>
             <p className="text-[13px] text-muted-foreground">{t('Off by default: over there the secret exists in the memory of an account the master does not control.')}</p>
           </div>
