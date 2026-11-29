@@ -42,6 +42,24 @@ pub enum Msg {
     /// The secrets of a command about to run, asked of the master, which alone keeps them. Each
     /// parent checks the right again and writes who asks; the answer is sealed for the asker.
     SecretRequest { request_id: String, ask: Box<crate::secrets::SecretAsk> },
+    /// Answer to `FileList`: what the path holds, or why it is not given.
+    FileListing {
+        request_id: String,
+        #[serde(default)]
+        dir: bool,
+        #[serde(default)]
+        entries: Vec<FileEntry>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    /// Answer to `FileRead`: some bytes of a file, in base64. Empty: the end of the file.
+    FileData {
+        request_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        data: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
 
     // --- parent → enfant
     /// Le parent prouve qui il est, et met l'enfant au défi avec son propre aléa.
@@ -76,6 +94,11 @@ pub enum Msg {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
+    /// The parent takes a file or a directory from its child: first what it holds. The child's
+    /// process answers from the agent's own rights; its model is not asked.
+    FileList { request_id: String, path: String },
+    /// Then each file, piece by piece. `rel` is empty when `path` is the file itself.
+    FileRead { request_id: String, path: String, rel: String, offset: u64 },
     /// Ordre d'arrêt à faire suivre jusqu'à un descendant.
     StopDescendant { target: String },
     /// Arrêt de l'enfant et de toute sa descendance.
@@ -85,6 +108,13 @@ pub enum Msg {
     Ping,
     Pong,
     Ack { seq: u64 },
+}
+
+/// One file of a transfer: its name below the directory asked for, and its size.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FileEntry {
+    pub rel: String,
+    pub size: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

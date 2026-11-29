@@ -78,6 +78,16 @@ listener, over TLS 1.3. Frames are JSON, `{ "seq": n?, "msg": { "type": … } }`
 - **Bounds.** Eight unauthenticated handshakes at a time; a request with an `Origin` header (a
   browser) is refused; frames are limited to 16 MiB for model and service calls, 1 MiB otherwise;
   reports are bounded in number and size. Nothing is journaled before authentication.
+- **Files go up on request.** A parent takes a file or a directory from a direct child with the
+  tool `fetch_from_agent` (`file_list`, then `file_read` piece by piece; Decision 50). The
+  child's process answers, not its model, and only from what its agent may read: never its
+  reserved directories, never a link, never a file with a second name, never a device, and
+  only below a path it was first asked to list. The parent believes nothing: names,
+  count and sizes are checked again (512 files, 16 MiB a file, 64 MiB in all), each file is
+  written where the parent's own `write_file` could have put it, as a new plain file (nothing
+  existing is replaced, nothing is executable, no link on the way is followed), within a
+  deadline for the whole transfer, and a transfer that fails leaves no file behind. To go further up, each parent fetches in turn. The child's journal records what its
+  parent took. This is how a pack written on another machine reaches the catalogue agent.
 
 ### 2.4 Deployment targets
 
@@ -581,6 +591,7 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | 46 | The master builds the image its agents work in, by a pack command, from the Dockerfile of an operator-installed pack. | Tools live in a disposable agent container, not beside the master; no model writes what gets installed. |
 | 47, 48 | An agent builds and runs containers from a Dockerfile it wrote, through two pack commands, on a separate machine by ssh or on the master's Docker; a role brings files and may use commands of another pack. | No pack to install per job, while an agent still launches nothing but pack commands; the operator decides where builds run and whether a run has network. |
 | 49 | Agents write packs, a reviewer agent tries to refuse them, a catalogue agent keeps them with a ruling; installation stays a manual act outside the master. | New commands and roles can be prepared by the cluster without the master ever gaining a command by itself. |
+| 50 | Files go up the link on the parent's request (`fetch_from_agent`), answered by the child's process from the agent's own read rights. | Work done on another machine must be able to reach the master's machine without a shared disk. A parent could already have its child read a file and report the text: the pull adds bytes and volume, not a new right, and both are bounded and checked on each side. Pull rather than push: the parent chooses when and where, so a child cannot fill its parent's disk. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews
@@ -616,9 +627,14 @@ reviewer's.
 | 21 | `docker` pack (`build-image`), targets with `packs`, per-command time limit | 8: 1 medium, 5 low, 2 info | 7 fixed, 1 noted (a pack's Dockerfile is not re-fingerprinted at use); egress of agent containers is not restricted |
 | 22 | `task` pack (`build-task`, `run-task`), files of a role (`role_file`), commands of another pack | 12: 2 high, 5 medium, 4 low, 1 info | 9 fixed (containers and keys left by a killed run; a directory argument holding a forbidden directory, fixed for every command; copy back through links; builder directive bypass; silent fall-back to the master's Docker; shared image names across network kinds); 3 stated as inherent to a free Dockerfile (a build reads every image and loopback service of its Docker machine, unbounded build and volume size) |
 | 23 | `workshop` pack (`check-pack`, `submit-pack`, `rule-pack`, `list-shelf`, three roles) | 9: 1 high, 2 medium, 5 low, 1 info | fixed: a pack could choose its own identifier through its description (`pack show` now indents it); name of an existing pack; acceptance guarded by the review's content; strict reading of the shelf. Stated as inherent: what the shelf says is written by agents, so only the operator's own reading on a copy out of their reach counts |
+| 24 | Files taken by a parent from its child over the link (`fetch_from_agent`, `file_list`, `file_read`) | 9: 2 medium, 4 low, 3 info | 8 fixed (a link planted below the destination during a transfer made the parent write beside it: every level and file must now be exactly at its own name, created by the transfer; a child answering a byte at a time could hold its parent: whole pieces only and a deadline on the whole transfer; child-chosen names no longer appear in errors and a child's refusal is quoted as another agent's words; new files only, by exclusive creation; a reserved directory is no longer walked; links and files with several names are not sent; a read must follow a listing, which the child journals); 1 noted: this opens a path for bytes that only carried model-reported text before |
 
 Findings knowingly left open:
 
+- **Files leave a remote machine as they are.** A parent whose model is misled can pull, byte
+  for byte and up to 64 MiB a call, anything its child's agent may read, including from an ssh
+  target; before, only text reported by the child's model came up. No right is exceeded, but
+  grant a remote agent read access only to what may leave its machine (pass 24).
 - **Accepted risks.** A containerised master given the Docker socket passes that access to
   everything it starts (pass 11). OAuth relies on PKCE alone, without a `state` parameter (pass
   5). Four routes read the request body (2 MB at most) before checking the token (pass 5). The

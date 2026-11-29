@@ -19,6 +19,15 @@ use crate::now_ms;
 
 /// Ce qui réveille un agent.
 #[derive(Debug)]
+/// What a child answered about its files.
+pub enum FileAnswer {
+    Listing { dir: bool, entries: Vec<crate::protocol::FileEntry> },
+    Data(Vec<u8>),
+}
+
+/// How long a child may take to answer about its files.
+const FILE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
 pub enum Input {
     /// La personne, par l'API du maître.
     User(String),
@@ -95,6 +104,8 @@ pub struct Node {
     pub role_files: Vec<crate::pack::RoleFile>,
     /// The master's vault of secrets for commands. No other agent has one.
     pub vault: Option<crate::secrets::Vault>,
+    /// Answers awaited from a child about its files: the request, and the child it was put to.
+    pub pending_files: Mutex<BTreeMap<String, (String, tokio::sync::oneshot::Sender<Result<FileAnswer, String>>)>>,
     /// Requests for secrets per child, in the current minute.
     pub secret_rate: Mutex<BTreeMap<String, (Instant, u32)>>,
     /// Signale que l'arbre a changé et doit être renvoyé au parent.
@@ -373,6 +384,7 @@ impl Node {
             role_files: Vec::new(),
             vault: Some(crate::secrets::Vault::open(&cfg.state_dir, cfg.secret_commands.clone())?),
             secret_rate: Mutex::default(),
+            pending_files: Mutex::default(),
             tree_dirty: Notify::new(),
             mission: Mutex::new(Mission::default()),
         };
@@ -423,6 +435,7 @@ impl Node {
             role_files: boot.role_files.clone(),
             vault: None,
             secret_rate: Mutex::default(),
+            pending_files: Mutex::default(),
             tree_dirty: Notify::new(),
             mission: Mutex::new(Mission::default()),
         };
@@ -806,6 +819,47 @@ impl Node {
         }
         self.tree_dirty.notify_one();
         result
+    }
+
+    /// Puts a question about its files to a child and waits for the answer. Not asked twice: a
+    /// link that drops fails the transfer, which the agent may start again.
+    pub async fn file_request(&self, child_id: &str, build: impl FnOnce(String) -> Msg) -> Result<FileAnswer, String> {
+        let request_id = crate::random_hex(1);
+        {
+            let children = self.children.lock().unwrap();
+            let child = children.get(child_id).ok_or("unknown child")?;
+            if child.stopped || child.conn.is_none() {
+                return Err(format!("the agent {} is stopped or out of reach", child.name));
+            }
+        }
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.pending_files.lock().unwrap().insert(request_id.clone(), (child_id.to_string(), tx));
+        let sent = self.send_child(child_id, build(request_id.clone()), false);
+        let answer = match sent {
+            Err(e) => Err(e),
+            Ok(()) => match tokio::time::timeout(FILE_TIMEOUT, rx).await {
+                Ok(Ok(answer)) => answer,
+                Ok(Err(_)) => Err("the request was dropped".into()),
+                Err(_) => Err("the child did not answer in time".into()),
+            },
+        };
+        self.pending_files.lock().unwrap().remove(&request_id);
+        answer
+    }
+
+    /// Is an answer about files awaited from this child, under this request?
+    pub fn file_awaited(&self, child_id: &str, request_id: &str) -> bool {
+        self.pending_files.lock().unwrap().get(request_id).is_some_and(|(asked, _)| asked == child_id)
+    }
+
+    /// The answer of a child about its files. Only the child that was asked may give it.
+    pub fn file_answer(&self, child_id: &str, request_id: &str, answer: Result<FileAnswer, String>) {
+        let mut pending = self.pending_files.lock().unwrap();
+        if pending.get(request_id).is_some_and(|(asked, _)| asked == child_id) {
+            if let Some((_, tx)) = pending.remove(request_id) {
+                let _ = tx.send(answer);
+            }
+        }
     }
 
     /// Envoie un message à un enfant. `reliable` : il sera renvoyé après une coupure.

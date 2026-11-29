@@ -97,6 +97,11 @@ est conçu.
   nouveau paquet (commandes et rôles), un relecteur de sécurité cherche à le refuser, et un
   agent catalogue le range sur une étagère avec sa revue. Rien ne s'installe tout seul : vous
   le lisez et l'installez, hors du maître.
+- **Les fichiers remontent dans l'arbre.** Un parent prend un fichier ou un dossier chez l'un
+  de ses enfants, par le lien qui les relie déjà, même depuis une autre machine : c'est ainsi
+  qu'un travail fait ailleurs, ou un paquet écrit ailleurs, rejoint la machine du maître.
+  L'enfant ne donne que ce que son agent peut lire ; le parent n'écrit que là où il peut
+  écrire, et ne remplace rien.
 - **Des secrets pour les commandes.** Un jeton ou un mot de passe va à une commande d'un paquet
   installé, le temps d'un lancement, jamais à un modèle : ajouté chez le maître (page
   « Secrets »), lié à une commande et à des rôles, scellé jusqu'à l'agent qui lance la commande,

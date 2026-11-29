@@ -23,6 +23,7 @@ pub mod secrets;
 pub mod spawn;
 pub mod store;
 pub mod tls;
+pub mod transfer;
 pub mod tools;
 pub mod tui;
 
