@@ -887,6 +887,29 @@ Demandé le 2026-11-20. Rien n'est codé.
       consignes corrigées depuis (pas d'attente, pas de scrutation).
     - *Interface* : à revoir (« on va vite s'y perdre […] cataloguer, hiérarchiser »), formulaire
       `2026-11-28-interface` envoyé, voir Q15.
+50. **Les fichiers remontent par le lien, à la demande du parent** (2026-11-29, « on doit pouvoir
+    faire remonter des choses de l'agent vers le maître, en tout cas vers ses parents […] le
+    faire de manière plus consistante et sécurisée »). Avant : un enfant ne remontait que du
+    texte (compte rendu) ; un paquet écrit sur une autre machine ne pouvait pas atteindre
+    l'agent catalogue, gardé sur la machine du maître (choix du propriétaire, même jour).
+    - *Le parent prend, l'enfant ne pousse pas.* Outil `fetch_from_agent {agent, path, to}`,
+      donné à qui peut créer des enfants et écrire quelque part. Le parent choisit le moment et
+      l'endroit : un enfant ne peut pas remplir le disque de son parent, ni y déposer quoi que
+      ce soit sans qu'on le lui demande.
+    - *Pas de droit nouveau.* Le process de l'enfant répond (son modèle n'est pas consulté),
+      avec les droits de lecture de l'agent et rien d'autre : jamais ses dossiers réservés,
+      jamais un lien symbolique, jamais autre chose qu'un fichier ordinaire. Un parent pouvait
+      déjà faire lire un fichier à son enfant et s'en faire dire le texte : la prise ajoute les
+      octets et le volume, tous deux bornés (512 fichiers, 16 Mio par fichier, 64 Mio en tout).
+    - *Le parent ne croit rien.* Noms, nombre et tailles annoncés sont revérifiés ; chaque
+      fichier est écrit par le même chemin que `write_file` (droits d'écriture du parent,
+      jamais à travers un lien), comme fichier neuf (rien d'existant n'est remplacé), jamais
+      exécutable ; un transfert qui échoue ne laisse rien.
+    - *De proche en proche.* Seul un enfant direct est joignable ; pour monter de deux niveaux,
+      chaque parent prend à son tour. Le journal de l'enfant dit ce que son parent a pris.
+    - *Messages du lien* : `file_list`, `file_read` (parent → enfant), `file_listing`,
+      `file_data` (enfant → parent), sans `seq` : une coupure fait échouer le transfert, que
+      l'agent peut refaire.
 
 ## 5. Architecture
 
@@ -902,6 +925,7 @@ src/
   tools.rs      outils : fichiers, commandes, enfants, mission
   spawn.rs      lancement d'un enfant (process local)
   store.rs      base SQLite de l'agent : mémoire, journal du maître
+  transfer.rs   fichiers pris par un parent chez son enfant (décision 50)
   tls.rs        certificats, TLS 1.3, épinglage par empreinte
   api.rs        écoute réseau : lien des enfants, API JSON du maître
   model/        format neutre ; connecteurs Anthropic et compatible OpenAI
@@ -915,8 +939,8 @@ Trames JSON `{ "seq": n?, "msg": { "type": … } }` sur WebSocket chiffré (TLS 
 
 | Sens | Messages |
 |---|---|
-| Enfant → parent | `hello` (identité, aléa), `proof` (preuve, état), `tree` (état de sa branche), `report` (fin de mission, question, erreur), `activity` (journal), `model_request`, `service_request` (appel d'un modèle de service) |
-| Parent → enfant | `challenge` (aléa, preuve), `welcome` / `rejected`, `instruction`, `model_response`, `service_response`, `stop_descendant`, `shutdown` |
+| Enfant → parent | `hello` (identité, aléa), `proof` (preuve, état), `tree` (état de sa branche), `report` (fin de mission, question, erreur), `activity` (journal), `model_request`, `service_request` (appel d'un modèle de service), `secret_request`, `file_listing`, `file_data` (réponses à `file_list` et `file_read`) |
+| Parent → enfant | `challenge` (aléa, preuve), `welcome` / `rejected`, `instruction`, `model_response`, `service_response`, `secret_response`, `file_list`, `file_read` (le parent prend un fichier ou un dossier chez l'enfant, décision 50), `stop_descendant`, `shutdown` |
 | Les deux | `ping` / `pong`, `ack` |
 
 Les messages portant un `seq` sont acquittés et renvoyés après une reconnexion ; le destinataire
@@ -937,6 +961,7 @@ n'est accepté que d'un enfant en mission, 20 au plus entre deux consignes, 20 0
 | `list_provider_models` | le maître seul : la liste des modèles qu'un fournisseur connecté annonce, demandée avec la clé du maître |
 | `run_command` | au moins une commande autorisée |
 | `spawn_agent`, `send_to_agent`, `stop_agent`, `list_agents` | droit de créer des enfants |
+| `fetch_from_agent` | droit de créer des enfants et au moins un dossier inscriptible : fait venir un fichier ou un dossier d'un enfant, par le lien (décision 50) |
 | `ask_parent`, `finish_mission` | l'agent a un parent |
 | `memory_write`, `memory_read` | toujours |
 | `memory_search` | un modèle `embedding` et des appels accordés |

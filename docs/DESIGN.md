@@ -78,6 +78,15 @@ listener, over TLS 1.3. Frames are JSON, `{ "seq": n?, "msg": { "type": … } }`
 - **Bounds.** Eight unauthenticated handshakes at a time; a request with an `Origin` header (a
   browser) is refused; frames are limited to 16 MiB for model and service calls, 1 MiB otherwise;
   reports are bounded in number and size. Nothing is journaled before authentication.
+- **Files go up on request.** A parent takes a file or a directory from a direct child with the
+  tool `fetch_from_agent` (`file_list`, then `file_read` piece by piece; Decision 50). The
+  child's process answers, not its model, and only from what its agent may read: never its
+  reserved directories, never a link, never a device. The parent believes nothing: names,
+  count and sizes are checked again (512 files, 16 MiB a file, 64 MiB in all), each file is
+  written where the parent's own `write_file` could have put it, as a new plain file (nothing
+  existing is replaced, nothing is executable), and a transfer that fails leaves nothing
+  behind. To go further up, each parent fetches in turn. The child's journal records what its
+  parent took. This is how a pack written on another machine reaches the catalogue agent.
 
 ### 2.4 Deployment targets
 
@@ -581,6 +590,7 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | 46 | The master builds the image its agents work in, by a pack command, from the Dockerfile of an operator-installed pack. | Tools live in a disposable agent container, not beside the master; no model writes what gets installed. |
 | 47, 48 | An agent builds and runs containers from a Dockerfile it wrote, through two pack commands, on a separate machine by ssh or on the master's Docker; a role brings files and may use commands of another pack. | No pack to install per job, while an agent still launches nothing but pack commands; the operator decides where builds run and whether a run has network. |
 | 49 | Agents write packs, a reviewer agent tries to refuse them, a catalogue agent keeps them with a ruling; installation stays a manual act outside the master. | New commands and roles can be prepared by the cluster without the master ever gaining a command by itself. |
+| 50 | Files go up the link on the parent's request (`fetch_from_agent`), answered by the child's process from the agent's own read rights. | Work done on another machine must be able to reach the master's machine without a shared disk. A parent could already have its child read a file and report the text: the pull adds bytes and volume, not a new right, and both are bounded and checked on each side. Pull rather than push: the parent chooses when and where, so a child cannot fill its parent's disk. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews
