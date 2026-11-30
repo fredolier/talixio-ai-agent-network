@@ -700,6 +700,18 @@ Demandé le 2026-11-20. Rien n'est codé.
       renvoie toute sa conversation). Arrêtée avant le vérificateur. Formulaire du 2026-11-28 :
       envoi par e-mail et vers un salon, destinataires fixés par l'exploitant, tout fichier
       lisible par l'agent ; branche de travail : plus tard.
+    - *Le budget qui part en lecture* (2026-11-30, v0.31.1, paquet version 5 ; essai réel sur
+      la VM, maître en image « claude » construisant l'image d'audit, deux audits en parallèle
+      dans leurs conteneurs). Sur `dtolnay/itoa`, l'agent `goal` a épuisé deux fois ses 400 000
+      tokens sans rien écrire : le budget compte chaque tour, lectures déjà faites comprises
+      (elles sont renvoyées au modèle à chaque tour), et le rôle lisait tout avant d'écrire à
+      la fin. Demandé (« fais les améliorations ») : `repo-git` coupe à 20 000 octets (60 000) et
+      `history` rend les 200 commits les plus anciens en disant combien il en reste ; chaque rôle
+      rédacteur écrit chaque partie dès qu'il l'a et lit par questions étroites ; `goal` lit le
+      README, le manifeste, l'index de la documentation, l'historique une fois et cinq anciennes
+      versions au plus ; le `lead` relance un agent arrêté faute de budget pour ce qui manque
+      seulement, jamais une troisième fois de la même façon. Aucune nouvelle surface : mêmes
+      commandes, mêmes droits, réponses plus courtes.
     - *Limites.* Les dépôts privés passent par un secret (décision 44), non essayé avec un vrai
       jeton. Il faut `git`, `bash` et `python3` là où tournent les agents (image `audit`).
       Le maître ne passe pas par un mandataire d'entreprise qui déchiffre (autorités de
