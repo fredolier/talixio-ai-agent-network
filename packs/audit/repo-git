@@ -5,7 +5,7 @@
 # nothing from the repository is run.
 #   repo-git <clone> files [path]            tracked files (with sizes)
 #   repo-git <clone> search <pattern> [path] lines matching an extended regular expression
-#   repo-git <clone> history [path]          commits, oldest first: hash, date, subject
+#   repo-git <clone> history [path]          the 200 oldest commits: hash, date, subject
 #   repo-git <clone> recent [path]           the 100 latest commits
 #   repo-git <clone> commit <rev>            one commit: message and the files it touched
 #   repo-git <clone> show <rev> <path>       a file as it was at that commit
@@ -28,13 +28,16 @@ g() { timeout --foreground -k 5 60 git --git-dir="$store" -c core.hooksPath=/dev
         -c core.quotePath=false -c color.ui=false -c log.showSignature=false -c grep.threads=1 \
         -c core.packedGitLimit=512m -c core.packedGitWindowSize=64m --no-pager "$@"; }
 # a bounded answer, and a word when it was cut
-cap() { head -c 60000; [[ -z "$(head -c 1 | tr -d '\0')" ]] || printf '\n[answer cut at 60000 bytes: ask for a narrower path]\n'; cat >/dev/null; }
+# (small: an answer is sent to the model again with every later turn of the agent that asked)
+cap() { head -c 20000; [[ -z "$(head -c 1 | tr -d '\0')" ]] || printf '\n[answer cut at 20000 bytes: ask for a narrower path or pattern]\n'; cat >/dev/null; }
+# the oldest commits, and a word when there are more
+oldest() { awk 'NR <= 200 { print; next } { more++ } END { if (more) printf "[%d later commits not shown: repo-git <clone> recent, or history <path>]\n", more }'; }
 
 case "$what" in
   files)   [[ -z "$b" ]] || refuse "files takes one path at most"; if [[ -n "$a" ]]; then path "$a"; g ls-tree -r -l --full-tree HEAD -- "$a"; else g ls-tree -r -l --full-tree HEAD --; fi | cap ;;
   search)  [[ -n "$a" ]] || refuse "search needs a pattern"; [[ ${#a} -le 200 ]] || refuse "pattern too long"
            if [[ -n "$b" ]]; then path "$b"; g grep -n -I -E --no-textconv -e "$a" HEAD -- "$b"; else g grep -n -I -E --no-textconv -e "$a" HEAD --; fi | cut -c1-400 | cap ;;
-  history) [[ -z "$b" ]] || refuse "history takes one path at most"; if [[ -n "$a" ]]; then path "$a"; g log --reverse --format='%h %as %s' HEAD -- "$a"; else g log --reverse --format='%h %as %s' HEAD --; fi | cap ;;
+  history) [[ -z "$b" ]] || refuse "history takes one path at most"; if [[ -n "$a" ]]; then path "$a"; g log --reverse --format='%h %as %s' HEAD -- "$a"; else g log --reverse --format='%h %as %s' HEAD --; fi | oldest | cap ;;
   recent)  [[ -z "$b" ]] || refuse "recent takes one path at most"; if [[ -n "$a" ]]; then path "$a"; g log -100 --format='%h %as %an: %s' HEAD -- "$a"; else g log -100 --format='%h %as %an: %s' HEAD --; fi | cap ;;
   commit)  [[ -n "$a" && -z "$b" ]] || refuse "commit needs one revision"; rev "$a"; g show --no-ext-diff --no-textconv --stat --format='%H%n%an, %ad%n%n%B' "$a" -- | cap ;;
   show)    [[ -n "$a" && -n "$b" ]] || refuse "show needs a revision and a path"; rev "$a"; path "$b"; g show --no-ext-diff --no-textconv "$a:$b" -- | cap ;;

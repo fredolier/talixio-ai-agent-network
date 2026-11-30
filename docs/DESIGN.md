@@ -437,7 +437,12 @@ derives from Talixio AI Claude Auditor. A private repository is read with a toke
 adds as a secret for `fetch-repo` (section 3.10), with the address prefix it is valid for; the
 command offers it to no other address. First runs with a real model (an open-weight model of
 middle size) showed reports whose citations existed but pointed at the wrong line: hence
-`check-report`, and a clone kept apart from the one directory agents write in. The pack needs `git`, `bash` and `python3` where the agents run (`examples/audit` has an image).
+`check-report`, and a clone kept apart from the one directory agents write in. A later run, on a
+small repository, showed an agent spending its whole budget reading before writing anything: an
+agent's budget counts every turn, and what it has read is sent again with each turn. Hence
+bounded answers (`repo-git` cuts at 20,000 bytes, `history` gives the 200 oldest commits),
+roles that write each part as soon as they have it, and a lead that resumes a stopped agent
+from what is on disk rather than starting it again. The pack needs `git`, `bash` and `python3` where the agents run (`examples/audit` has an image).
 
 **The `docker` pack.** Lets the master build the place its agents work in. Some packs need
 tools the master's container does not have; such a pack brings a `Dockerfile` that installs

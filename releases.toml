@@ -7,6 +7,24 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.31.1"
+date = "2026-11-30"
+title = "Paquet audit : un budget qui ne part plus en lecture"
+summary = "Sur un petit dépôt, l'agent qui cherche le but avait épuisé deux fois son budget sans rien écrire. Les réponses de `repo-git` sont plus courtes et les rôles écrivent au fur et à mesure."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Paquet `audit`, version 5 : chaque rôle qui écrit une partie l'écrit dès qu'il l'a, pas à la fin, et lit par questions étroites ; un agent arrêté faute de budget laisse donc son travail sur le disque, et le lead en crée un nouveau pour ce qui manque seulement. Le rôle `goal` lit le README, le manifeste et l'index de la documentation, l'historique une fois, cinq anciennes versions au plus."
+
+[[release.changes]]
+kind = "amélioration"
+text = "`repo-git` coupe ses réponses à 20 000 octets (60 000 avant) et `history` rend les 200 commits les plus anciens, en disant combien il en reste : une réponse est renvoyée au modèle à chaque tour suivant de l'agent qui l'a demandée."
+
+[[release.changes]]
+kind = "attention"
+text = "Le paquet `audit` est embarqué dans l'exécutable : après la mise à jour, reconstruire l'image du maître, réinstaller le paquet (`./tools.sh pack install audit --replace`), relancer le maître, puis faire reconstruire l'image d'audit (`docker/builder`), qui contient les paquets."
+
+[[release]]
 version = "0.31.0"
 date = "2026-11-29"
 title = "Nouvelle interface : machines, agents, rôles, commandes, paquets, propositions"
