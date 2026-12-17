@@ -436,7 +436,7 @@ Manifest fields are single-line, bounded and free of control characters, or the 
 | `pack tui` | Full-screen browser over the same operations and checks: `i` install, `r` remove, `v` verify, `q` quit, each change confirmed explicitly. It shows whether the source is signed and how much of a pack's text has been read. |
 | `pack keygen --out <file>`, `pack publish --from <packs> --out <dir> --key-file <file>` | For publishers: create a signing key (private part in a 0600 file) and write a signed repository. |
 
-Sources: the packs embedded in the executable (`catalogue`, `audit`, `notify`, `docker`, `task`, `workshop`), a local directory
+Sources: the packs embedded in the executable (`catalogue`, `audit`, `notify`, `inventory`, `docker`, `task`, `workshop`), a local directory
 (`--from`, unsigned), or a signed repository (`--depot` with `--key`). Destination: `--dir`,
 `TALIXIO_PACKS`, or `/opt/talixio/packs` as root with the dedicated account. An installed role is
 named `pack/role`: `spawn_agent` with that name gives the child the role's instructions and
@@ -542,6 +542,17 @@ a report changes where things go; the commands follow no redirection and use no 
 accepted risk is stated in the pack's guide: an agent holding these commands can send any file
 it reads to those recipients, so the role goes only to agents that read nothing the recipients
 may not see. Tried against local fake servers only, so far.
+
+**The `inventory` pack.** Reads a Talixio Inventory (European cloud and dedicated-server offers,
+refreshed by the inventory itself) to propose where to host a workload. `cloud-offers` takes
+up to six filters written `key=value`, each key from a fixed list and each value checked
+against its own pattern, and prints the matching offers one per line; `cloud-providers` prints
+the followed providers and the freshness of their data. One role, `scout`, which answers with
+two or three options and what each trades. The inventory's address and API key are an
+operator's secret with a setting beside it (`INVENTORY_API_KEY`, `INVENTORY_URL`: https, or
+plain http on the same machine only); no redirect is followed; provider text is printed as
+bounded, printable data. Read only: nothing in the pack orders or rents anything. Tried
+against a real inventory running locally on its published snapshot.
 
 ## 5. Operating modes
 

@@ -7,6 +7,16 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.33.0"
+date = "2026-12-17"
+title = "Paquet inventory : choisir où héberger"
+summary = "Un paquet livré lit Talixio Inventory (offres cloud et serveurs dédiés européens) et propose où héberger un travail, sans rien commander."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `inventory` : `cloud-offers` (filtres `clé=valeur` vérifiés), `cloud-providers`, rôle `inventory/scout`. Clé et adresse de l'inventaire en secret de l'exploitant (`INVENTORY_API_KEY`, `INVENTORY_URL`). Lecture seule."
+
+[[release]]
 version = "0.32.0"
 date = "2026-12-17"
 title = "Piloter par l'assistant : jetons à portée, missions, dépense, accords"

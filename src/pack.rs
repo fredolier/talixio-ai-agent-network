@@ -57,6 +57,16 @@ const EMBEDDED: &[(&str, Files)] = &[(
         ("Dockerfile", include_bytes!("../packs/notify/Dockerfile")),
     ],
 ), (
+    "inventory",
+    &[
+        (MANIFEST, include_bytes!("../packs/inventory/pack.toml")),
+        ("guide.md", include_bytes!("../packs/inventory/guide.md")),
+        ("lib.py", include_bytes!("../packs/inventory/lib.py")),
+        ("cloud-offers", include_bytes!("../packs/inventory/cloud-offers")),
+        ("cloud-providers", include_bytes!("../packs/inventory/cloud-providers")),
+        ("Dockerfile", include_bytes!("../packs/inventory/Dockerfile")),
+    ],
+), (
     "docker",
     &[
         (MANIFEST, include_bytes!("../packs/docker/pack.toml")),

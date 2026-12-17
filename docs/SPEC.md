@@ -988,6 +988,23 @@ Demandé le 2026-11-20. Rien n'est codé.
       revue de sécurité indépendante de ces surfaces (une relecture par l'auteur est au §7) ;
       lancement de sessions Claude Code (jalon Sc, S-8 à S-10).
 
+53. **Le paquet `inventory`** (2026-12-17, demandé : Fleet doit s'appuyer sur talixio-cloud-inventory,
+    « les deux ! »). Talixio Inventory (dépôt privé de Fred, PHP) recense les offres cloud et
+    serveurs dédiés européens avec prix, taille, région et stock, et sert une API REST à clés.
+    - Paquet livré, en lecture seule : `cloud-offers` (jusqu'à six filtres `clé=valeur`, clés
+      d'une liste fermée, valeurs vérifiées une à une), `cloud-providers` (fournisseurs suivis et
+      fraîcheur), rôle `inventory/scout` qui propose deux ou trois hébergements et ce que chacun
+      sacrifie. Clé et adresse : secret de l'exploitant (`INVENTORY_API_KEY`, réglage
+      `INVENTORY_URL`, https ou http local seulement) ; aucune redirection suivie.
+    - Usage prévu : le placement des machines de travail (PRD S-14, R290–R294) et tout choix
+      d'hébergement d'un projet ou d'un client.
+    - Limite : l'inventaire ne recense pas les fournisseurs de modèles. La règle « modèles
+      européens ou non » (par client ou projet) s'appuie sur le catalogue de Fleet (colonne
+      Europe, décision 8) ; l'étendre à l'inventaire voudrait une table des fournisseurs d'IA
+      dans l'inventaire, non faite.
+    - Essayé contre un vrai inventaire lancé en local sur son instantané (1009 offres) : filtres,
+      refus d'un filtre inconnu ou d'une valeur suspecte, clé refusée, adresse non https.
+
 ## 5. Architecture
 
 ```
