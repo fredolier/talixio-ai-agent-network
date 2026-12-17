@@ -1031,6 +1031,13 @@ Demandé le 2026-11-20. Rien n'est codé.
       projet hors liste, d'un sujet mal formé, plafond atteint ; aucun jeton sur une ligne de
       commande). Pas encore avec un vrai Docker ni l'abonnement (S-10, S-14 sur les machines de
       Fred).
+    - Sessions au tableau des agents de l'assistant (2026-12-17, v0.35.0, souhait de Fred : burndown
+      pour toutes les sessions, remplacer à terme ses conteneurs compagnons) : avec
+      `CODE_BOARD_URL` et `CODE_BOARD_TOKEN`, le script de session (root) envoie au tableau, comme
+      un crochet de Claude Code, le début (consigne), la fin du travail (résultat, commits,
+      branche) et la fin ; jeton dans un fichier de root, jamais vu de Claude Code (test). Une
+      commande reçoit au plus 12 secrets et réglages (8 avant). Mise en route pas à pas :
+      `docs/GETTING-STARTED.md`.
 
 ## 5. Architecture
 

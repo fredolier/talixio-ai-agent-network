@@ -786,7 +786,7 @@ impl Node {
     pub async fn secret_for_child(&self, child_id: &str, mut ask: crate::secrets::SecretAsk) -> Result<String, String> {
         ask.origin = crate::clean(&ask.origin, 64, false);
         let plain = |text: &str, max: usize| text.len() <= max && crate::clean(text, max, false) == text;
-        if ask.variables.len() > 8 || ask.key.len() != 64 || ask.variables.iter().any(|v| !plain(v, 64)) || ask.role.as_deref().is_some_and(|role| !plain(role, 80)) || ask.program.as_os_str().len() > 1024 {
+        if ask.variables.len() > crate::pack::MAX_VARIABLES || ask.key.len() != 64 || ask.variables.iter().any(|v| !plain(v, 64)) || ask.role.as_deref().is_some_and(|role| !plain(role, 80)) || ask.program.as_os_str().len() > 1024 {
             return Err("request refused".into());
         }
         // a command that needs a secret runs a few times a minute at most

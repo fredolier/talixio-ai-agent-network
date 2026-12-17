@@ -7,6 +7,24 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.35.0"
+date = "2026-12-17"
+title = "Les sessions de code au tableau de l'assistant, et un guide de mise en route"
+summary = "Chaque session Claude Code lancée par la grappe peut apparaître au tableau des agents de Talixio AI Assistant ; un guide dit, dans l'ordre, comment tout installer."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `code` version 2 : avec `CODE_BOARD_URL` et `CODE_BOARD_TOKEN`, chaque session apparaît au tableau des agents de l'assistant (consigne au début, résultat et branche à la fin). Le jeton du tableau reste au script de session : Claude Code ne le voit pas. Relancez `code-image`."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`docs/GETTING-STARTED.md` : où mettre le maître, le jeton et l'empreinte pour l'assistant, le Docker des sessions, les secrets du paquet `code`, un premier essai."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Une commande de paquet peut recevoir jusqu'à 12 secrets et réglages (8 avant)."
+
+[[release]]
 version = "0.34.1"
 date = "2026-12-17"
 title = "Corrections de la revue de sécurité indépendante"

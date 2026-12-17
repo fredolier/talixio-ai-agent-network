@@ -27,6 +27,14 @@ done
 minutes="${CODE_MAX_MINUTES:-120}"; [[ "$minutes" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$minutes" -le 480 ] || minutes=120
 parallel="${CODE_MAX_PARALLEL:-2}"; [[ "$parallel" =~ ^[1-9]$|^1[0-6]$ ]] || parallel=2
 memory="4g"
+# the assistant's agent board (optional): https, or http to this machine only; never with a newline
+board_url=""
+if [ -n "${CODE_BOARD_URL:-}" ] && [ -n "${CODE_BOARD_TOKEN:-}" ]; then
+    [[ "$CODE_BOARD_URL" =~ ^(https://[A-Za-z0-9.-]+(:[0-9]{1,5})?|http://(127\.0\.0\.1|localhost)(:[0-9]{1,5})?)(/[A-Za-z0-9._~/-]*)?$ ]] \
+        || die "CODE_BOARD_URL must be the assistant's https address: this is for the operator"
+    [[ "$CODE_BOARD_TOKEN" =~ ^[A-Za-z0-9._-]{16,200}$ ]] || die "CODE_BOARD_TOKEN is not a board token: this is for the operator"
+    board_url="${CODE_BOARD_URL%/}"
+fi
 
 [ "$(docker image inspect --format '{{index .Config.Labels "talixio.code-image"}}' "$image" 2>/dev/null)" = "$version" ] || die "no image $image on $where: run code-image first"
 # a hard cap on sessions at once, on that Docker: each one spends the subscription
@@ -41,10 +49,12 @@ branch="fleet/$topic-$(date -u +%Y%m%d-%H%M)"
 # what the session needs, in a file copied into the container before it starts: never on a
 # command line, never in the container's environment that docker inspect shows
 ( umask 077
-  printf 'CODE_REPO_URL=%s\nCODE_BRANCH=%s\nCODE_MAX_MINUTES=%s\nCODE_GIT_TOKEN=%s\nCLAUDE_CODE_OAUTH_TOKEN=%s\n' \
-      "$url" "$branch" "$minutes" "$CODE_GIT_TOKEN" "$CODE_CLAUDE_TOKEN" > "$work/session.env"
+  printf 'CODE_REPO_URL=%s\nCODE_BRANCH=%s\nCODE_MAX_MINUTES=%s\nCODE_GIT_TOKEN=%s\nCLAUDE_CODE_OAUTH_TOKEN=%s\nCODE_SESSION=%s\nCODE_PROJECT=%s\n' \
+      "$url" "$branch" "$minutes" "$CODE_GIT_TOKEN" "$CODE_CLAUDE_TOKEN" "$id" "$project" > "$work/session.env"
+  # the assistant's agent board, when given: the session shows there and on its burndown
+  if [ -n "$board_url" ]; then printf 'CODE_BOARD_URL=%s\nCODE_BOARD_TOKEN=%s\n' "$board_url" "$CODE_BOARD_TOKEN" >> "$work/session.env"; fi
   mkdir "$work/in"; cp "$work/session.env" "$work/in/session.env"; cp "$brief" "$work/in/brief.md" )
-unset CODE_GIT_TOKEN CODE_CLAUDE_TOKEN
+unset CODE_GIT_TOKEN CODE_CLAUDE_TOKEN CODE_BOARD_TOKEN
 
 container="$(docker create --init --cap-drop=ALL --cap-add=CHOWN --cap-add=SETUID --cap-add=SETGID --cap-add=FOWNER --cap-add=DAC_OVERRIDE \
     --security-opt=no-new-privileges --pids-limit=1024 --memory="$memory" --memory-swap="$memory" --cpus=2 \

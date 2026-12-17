@@ -1,0 +1,122 @@
+# Getting started: a master, the assistant, and Claude Code sessions
+
+This walks through a first real setup, in order: where to put the master, how Talixio AI
+Assistant reaches it, and how the `code` pack starts Claude Code sessions on a separate Docker.
+Each step says how to check it before going on.
+
+## 0. Choose the machines
+
+| Role | What it needs | A good fit |
+|---|---|---|
+| **Master** | Always on, 1 to 2 GB of memory, reachable by the assistant | A small VM next to the assistant (same network), or the assistant's own host |
+| **Docker for code sessions** | Docker, 4 GB of memory and 2 CPUs per session, **nothing else of value** | A separate VM or small machine: 8 GB runs 1 session, 16 GB runs 2 to 3 |
+| **Assistant** | Already running | Unchanged |
+
+The master never runs code sessions itself: it reaches the sessions' Docker over ssh. Keep the
+sessions' Docker away from the master and the assistant: a session holds a Claude Code token and
+has an open network.
+
+## 1. Install the master
+
+On the master's machine (Linux, as a service under a dedicated account):
+
+```bash
+curl -fsSL https://github.com/fredolier/talixio-ai-agent-network/releases/latest/download/install.sh | sh
+curl -fsSLo talixio.toml https://raw.githubusercontent.com/fredolier/talixio-ai-agent-network/main/talixio.example.toml
+# then edit talixio.toml: model, providers, capabilities
+```
+
+In `talixio.toml`, let the assistant reach the API: `listen = "0.0.0.0:7700"` (or the machine's
+address on your network). Then:
+
+```bash
+sudo ~/.local/bin/talixio-agent service install --config talixio.toml
+sudo talixio-agent pack install code
+sudo talixio-agent pack install inventory   # optional: choose hosting from Talixio Inventory
+sudo systemctl restart talixio-agent
+```
+
+Check: `sudo systemctl status talixio-agent` is active, and the log prints the certificate's
+fingerprint.
+
+## 2. Two values to copy from the master
+
+```bash
+sudo cat /var/lib/talixio/.talixio/tls-fingerprint
+sudo -u talixio-agent /opt/talixio/talixio-agent token add assistant --scope approve --state-dir /var/lib/talixio/.talixio
+```
+
+- The **fingerprint** (64 hexadecimal digits) identifies the master's certificate.
+- The **token** (`txa_…`) is shown once. Make it as the master's account (as above), so that the
+  master can read the token file; it is read again without a restart. Its scope lets the assistant give missions, read them,
+  read the spend and answer approvals; it can never change keys, models, secrets or tasks. Never
+  give the assistant the master's own token (`api-token`).
+
+## 3. Connect the assistant
+
+In Talixio AI Assistant: **Settings → Connected accounts → My agent team**:
+
+- **Agent team address**: `https://<master>:7700`
+- **Agent team token**: the `txa_…` token
+- **Master certificate fingerprint**: the 64 digits
+
+Check: **To handle** shows a **My agent team** tab; ask the assistant *"what missions does my
+agent team have?"*. If the master's certificate ever changes, the assistant sends nothing and
+says so: copy the new fingerprint only if you know why it changed.
+
+If the master is not on the assistant's network (a rented VM), reach it through a tunnel you run
+(WireGuard, an ssh tunnel): the API must never be open to the internet.
+
+## 4. The Docker for code sessions
+
+On that machine: install Docker, create an account allowed to use it, and give the master its ssh
+key:
+
+```bash
+ssh-keygen -t ed25519 -f fleet-code -N ''         # on the master; fleet-code.pub goes to the account's authorized_keys
+ssh-keyscan -t ed25519 <docker host>               # the host key, for CODE_SSH_HOSTKEY
+```
+
+On the git forge: protect the main branch of each project (no direct push, review required) and
+make a token that can push branches only. On your own machine: `claude setup-token` for the
+sessions' Claude Code token.
+
+## 5. Secrets and settings of the `code` pack
+
+On the master's interface, **Secrets**, for `code/code-start` (and the ssh ones for
+`code-image`, `code-status`, `code-result`):
+
+| Name | Value |
+|---|---|
+| `CODE_SSH_KEY` | the private key `fleet-code`, base64 on one line |
+| `CODE_SSH_HOST` | `account@docker-host` |
+| `CODE_SSH_HOSTKEY` | the `ssh-ed25519 AAAA…` line from `ssh-keyscan` |
+| `CODE_GIT_TOKEN` | the branch-only git token |
+| `CODE_CLAUDE_TOKEN` | the `claude setup-token` token |
+| `CODE_PROJECTS` | `demo=https://github.com/owner/demo;site=https://github.com/owner/site` |
+| `CODE_MAX_PARALLEL` | `2` (sessions at once on that Docker) |
+| `CODE_MAX_MINUTES` | `120` |
+| `CODE_BOARD_URL`, `CODE_BOARD_TOKEN` | optional: the assistant's address and a board token, so each session shows on the assistant's agent board and burndown (step 6) |
+
+Give them to the role `code/lead`. Then ask the master once: *"run code-image"* (builds the
+sessions' image on that Docker, a few minutes).
+
+## 6. Sessions on the assistant's agent board (optional)
+
+In the assistant, **Pilotage → Agents → Connect a machine**, name it `fleet`, and run the command
+it gives on the master's machine. Then copy the board token it saved:
+
+```bash
+sed -n 's/^Authorization: Bearer //p' ~/.talixio/agent.auth
+```
+
+Set it as `CODE_BOARD_TOKEN`, with `CODE_BOARD_URL` = the assistant's https address. Each session
+then shows on the board when it starts, with its brief, and when it ends, with its result and
+the branch it pushed. The token stays in the session script's hands: Claude Code never sees it.
+
+## 7. A first trial
+
+In the assistant: *"give my agent team the mission to add a CHANGELOG entry check to project
+demo, in one Claude Code session; achieved when a branch fleet/… is pushed with a passing test."*
+Approve. Follow it with *"where is the team's mission?"*, on the board, or on the master's
+interface. Review the branch and merge it yourself.

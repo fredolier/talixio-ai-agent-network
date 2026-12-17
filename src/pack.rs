@@ -16,6 +16,9 @@ use sha2::{Digest, Sha256};
 
 use crate::policy::ExecRule;
 
+/// Secrets and settings one command may receive, at most (also bounds a request for secrets).
+pub const MAX_VARIABLES: usize = 12;
+
 const MANIFEST: &str = "pack.toml";
 const LOCK: &str = "pack.lock";
 /// Un paquet reste petit : des scripts et des textes.
@@ -400,8 +403,8 @@ impl Pack {
                     manifest.name.to_uppercase().replace('-', "_")
                 );
             }
-            if variables.len() > 8 || variables.iter().any(|v| variables.iter().filter(|w| w == &v).count() > 1) || (command.secrets.is_empty() && !command.env.is_empty()) {
-                bail!("command \"{}\": at most 8 variables, each named once, and `env` only next to `secrets`", command.program);
+            if variables.len() > MAX_VARIABLES || variables.iter().any(|v| variables.iter().filter(|w| w == &v).count() > 1) || (command.secrets.is_empty() && !command.env.is_empty()) {
+                bail!("command \"{}\": at most {MAX_VARIABLES} variables, each named once, and `env` only next to `secrets`", command.program);
             }
             // one program, one declaration: a rule with fewer arguments does not receive less or more
             if manifest.commands.iter().any(|other| other.program == command.program && (other.secrets != command.secrets || other.env != command.env)) {

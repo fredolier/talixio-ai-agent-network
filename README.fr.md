@@ -90,6 +90,7 @@ est conçu.
   Code sur les projets que vous listez, chacune dans un conteneur jetable avec un clone neuf et
   sa propre branche ; la session ne pousse que cette branche, vous relisez et fusionnez. Un
   plafond de sessions simultanées partage l'abonnement.
+- **Mise en route** avec Talixio AI Assistant et les sessions Claude Code : [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md) (en anglais).
 - **Choisir où héberger.** Le paquet `inventory` livré lit un
   [Talixio Inventory](https://github.com/fredolier/talixio-cloud-inventory) (offres cloud et
   serveurs dédiés européens : prix, taille, région, disponibilité) et son rôle `scout` propose
