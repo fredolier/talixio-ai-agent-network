@@ -69,6 +69,11 @@ pub struct ExecRule {
     /// minutes (building an image). Set by the master when it loads its packs, never by an agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout: Option<u64>,
+    /// Each run waits for a human's yes (D9): the request climbs to the master, which shows it
+    /// in its API (`/api/approvals`); the command starts only once a person approved this very
+    /// run. Written by the operator or declared by a pack; it never falls on the way down.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub approval: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -256,6 +261,8 @@ impl Capabilities {
                     && rule.env.iter().all(|name| own.env.contains(name))
                     // nor does a run get longer on the way down
                     && rule.timeout.is_none_or(|t| own.timeout.is_some_and(|limit| t <= limit))
+                    // nor does a human's approval: a parent cannot hand down a command without it
+                    && (!own.approval || rule.approval)
             });
             if !covered {
                 return Err(format!("commande « {} » : hors de vos propres droits", rule.shown()));
@@ -454,7 +461,7 @@ mod tests {
     use super::*;
 
     fn rule(program: &str, args: Option<&[&str]>) -> ExecRule {
-        ExecRule { program: abs(program), args: args.map(|a| a.iter().map(|s| s.to_string()).collect()), cwd: None, sha256: None, secrets: Vec::new(), env: Vec::new(), timeout: None }
+        ExecRule { program: abs(program), args: args.map(|a| a.iter().map(|s| s.to_string()).collect()), cwd: None, sha256: None, secrets: Vec::new(), env: Vec::new(), timeout: None, approval: false }
     }
 
     /// Les chemins des tests sont écrits à la façon POSIX ; sous Windows, un chemin n'est absolu
@@ -515,6 +522,18 @@ mod tests {
         for case in cases {
             assert!(p.check_grant(&case).is_err(), "aurait dû être refusé : {case:?}");
         }
+    }
+
+    #[test]
+    fn an_approval_never_falls_on_the_way_down() {
+        let gated = ExecRule { approval: true, ..rule("/usr/bin/send", Some(&["x"])) };
+        let p = Capabilities { exec: vec![gated.clone()], spawn: parent().spawn, max_tokens: Some(1000), ..Default::default() };
+        let without = Capabilities { exec: vec![rule("/usr/bin/send", Some(&["x"]))], max_tokens: Some(10), ..Default::default() };
+        assert!(p.check_grant(&without).is_err(), "the child would run without asking");
+        let with = Capabilities { exec: vec![gated], max_tokens: Some(10), ..Default::default() };
+        assert_eq!(p.check_grant(&with), Ok(()));
+        // and a parent without approval may hand it down with one
+        assert_eq!(parent().check_grant(&Capabilities { exec: vec![ExecRule { approval: true, ..rule("/usr/bin/git", Some(&["status"])) }], max_tokens: Some(10), ..Default::default() }), Ok(()));
     }
 
     #[test]

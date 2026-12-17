@@ -42,6 +42,8 @@ pub enum Input {
     System(String),
     /// Une tâche planifiée : une consigne de la personne, écrite d'avance, arrivée à son heure.
     Task { name: String, text: String },
+    /// A mission given through the API (`POST /api/missions`), to close with `finish_api_mission`.
+    Mission { id: String, text: String },
 }
 
 pub struct Node {
@@ -118,6 +120,8 @@ pub struct Node {
     pub tree_dirty: Notify,
     /// Où en est la mission confiée par le parent.
     pub mission: Mutex<Mission>,
+    /// The master's runs waiting for a person's approval (D9), by request id.
+    pub approvals: Mutex<BTreeMap<String, tokio::sync::oneshot::Sender<Result<(), String>>>>,
 }
 
 /// L'état de la mission en cours d'un agent.
@@ -331,6 +335,11 @@ impl ActivityLog {
         let _ = self.live.send(event);
     }
 
+    /// The number of the last event written, 0 if none.
+    pub fn last_id(&self) -> u64 {
+        self.next_id.load(Ordering::Relaxed).saturating_sub(1)
+    }
+
     pub fn after(&self, id: u64, limit: usize) -> Vec<ActivityEvent> {
         let events = self.events.lock().unwrap();
         events.iter().filter(|e| e.id > id).take(limit).cloned().collect()
@@ -395,6 +404,7 @@ impl Node {
             pending_files: Mutex::default(),
             tree_dirty: Notify::new(),
             mission: Mutex::new(Mission::default()),
+            approvals: Mutex::default(),
         };
         Ok((Arc::new(node), rx))
     }
@@ -448,6 +458,7 @@ impl Node {
             pending_files: Mutex::default(),
             tree_dirty: Notify::new(),
             mission: Mutex::new(Mission::default()),
+            approvals: Mutex::default(),
         };
         Ok((Arc::new(node), rx))
     }
@@ -536,6 +547,27 @@ impl Node {
         }
     }
 
+    /// The master counts each call it sends to a provider, per day and alias, for the assistant
+    /// to read (`GET /api/spend`). `None`: the call failed; it counts as a call, with no tokens.
+    fn count_spend(&self, providers: &Providers, alias: &str, usage: Option<&crate::model::Usage>) {
+        let info = providers.catalog().into_iter().find(|m| m.alias == alias);
+        let (provider, model, nature) = info.map(|m| (m.provider, m.model, m.nature)).unwrap_or_default();
+        let usage = usage.cloned();
+        let line = crate::store::SpendLine {
+            alias: crate::clean(alias, 80, false),
+            provider,
+            model,
+            nature,
+            calls: 1,
+            failed: u64::from(usage.is_none()),
+            input: usage.as_ref().map_or(0, |u| u.input),
+            output: usage.as_ref().map_or(0, |u| u.output),
+            cache_read: usage.as_ref().map_or(0, |u| u.cache_read),
+            cache_write: usage.as_ref().map_or(0, |u| u.cache_write),
+        };
+        self.store.spend_add(crate::now_ms() / 86_400_000, &line);
+    }
+
     /// Appelle un modèle : directement chez le maître, en remontant par le parent sinon.
     pub async fn complete(&self, origin: &str, request: ModelRequest) -> Result<ModelResponse, String> {
         self.check_images(&request)?;
@@ -545,6 +577,7 @@ impl Node {
                 self.meter.lock().unwrap().reserve(self.caps.max_tokens, estimate, u32::MAX)?;
                 let result = providers.complete(origin, &request).await;
                 self.meter.lock().unwrap().settle(estimate, result.as_ref().ok().map(|r| r.usage.total()));
+                self.count_spend(providers, &request.model, result.as_ref().ok().map(|r| &r.usage));
                 // le détail d'une erreur de fournisseur reste chez le maître
                 result.map_err(|e| {
                     self.emit("error", format!("appel du modèle pour {} : {e:#}", crate::clean(origin, 64, false)));
@@ -633,10 +666,11 @@ impl Node {
         let nature = request.input.nature().as_str();
         self.meter.lock().unwrap().reserve_call(&rights.max_calls, nature, u64::MAX)?;
         let result = match (&self.providers, &self.uplink) {
-            (Some(providers), _) => providers.service(&request).await.map_err(|e| match e {
+            (Some(providers), _) => providers.service(&request).await.inspect(|_| self.count_spend(providers, &request.model, Some(&Default::default()))).map_err(|e| match e {
                 ServiceError::Refused(reason) => ServiceFail::refused(reason),
                 // le détail d'une erreur de fournisseur reste chez le maître
                 ServiceError::Provider(e) => {
+                    self.count_spend(providers, &request.model, None);
                     self.emit("error", format!("appel du modèle « {} » pour {} : {e:#}", crate::clean(&request.model, 80, false), crate::clean(origin, 64, false)));
                     ServiceFail { reason: "le modèle n'a pas pu répondre (détail dans le journal du maître) ; l'appel est compté".to_string(), spent: true }
                 }
@@ -675,6 +709,38 @@ impl Node {
                 self.emit("error", format!("secrets of {}: {}", rule.program.display(), crate::clean(&reason, 300, false)));
                 Vec::new()
             }
+        }
+    }
+
+    /// Asks a person to approve a run of this agent's (D9): the master records it and waits;
+    /// any other agent asks its parent. `Ok` only on a person's yes.
+    pub async fn approval(self: &Arc<Self>, ask: crate::approvals::Ask) -> Result<(), String> {
+        match &self.uplink {
+            None => crate::approvals::wait(self, ask, "master".into()).await,
+            Some(uplink) => uplink.approval_request(ask.bounded(), String::new()).await,
+        }
+    }
+
+    /// A child's request for an approval: checked against the child's own rights, then passed
+    /// up with the name of the child it came through. No agent answers for a person.
+    pub async fn approval_for_child(self: &Arc<Self>, child_id: &str, ask: crate::approvals::Ask, via: &str) -> Result<(), String> {
+        let ask = ask.bounded();
+        let name = {
+            let children = self.children.lock().unwrap();
+            let child = children.get(child_id).ok_or("unknown child")?;
+            if child.stopped {
+                return Err("agent stopped".into());
+            }
+            // only a command this branch holds, and holds under approval, can be asked for
+            if !child.caps.exec.iter().any(|rule| rule.approval && rule.program.to_str() == Some(ask.program.as_str())) {
+                return Err("this agent holds no command under approval by that name".into());
+            }
+            child.name.clone()
+        };
+        let via = if via.is_empty() { crate::clean(&name, 80, false) } else { format!("{} > {}", crate::clean(&name, 80, false), crate::clean(via, 300, false)) };
+        match &self.uplink {
+            None => crate::approvals::wait(self, ask, via).await,
+            Some(uplink) => uplink.approval_request(ask, via).await,
         }
     }
 

@@ -48,6 +48,11 @@ pub struct RootConfig {
     /// Variables d'environnement du maître transmises à `claude` en plus du strict nécessaire.
     #[serde(default)]
     pub claude_env: Vec<String>,
+    /// Hard cap on `claude` turns running at once (1 to 16). Default 4: the plan's capacity is
+    /// not measured, and each turn is a process that spends it.
+    pub claude_max_parallel: Option<usize>,
+    /// Hard cap on `claude` turns started per day (UTC). Default: none.
+    pub claude_max_per_day: Option<u32>,
     /// Peut être vide : les modèles s'activent alors depuis l'interface.
     #[serde(default)]
     pub models: BTreeMap<String, ModelConfig>,
@@ -438,6 +443,7 @@ impl RootConfig {
         if let Some((name, _)) = cfg.targets.iter().find(|(_, t)| !t.packs.is_empty() && (t.kind != "docker" || t.packs.iter().any(|p| !crate::policy::valid_target_name(p)))) {
             bail!("[targets.{name}] packs: names of installed packs, for a docker target only");
         }
+        crate::model::cli::check_limits(cfg.claude_max_parallel, cfg.claude_max_per_day).map_err(anyhow::Error::msg)?;
         if cfg.shelf_dir.as_ref().is_some_and(|dir| !dir.is_absolute()) {
             bail!("shelf_dir must be an absolute path");
         }

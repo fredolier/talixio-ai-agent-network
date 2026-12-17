@@ -109,7 +109,7 @@ pub fn specs(node: &Node) -> Vec<ToolSpec> {
         ));
     }
     if !caps.exec.is_empty() {
-        let allowed = caps.exec.iter().map(|r| r.shown()).collect::<Vec<_>>().join(" ; ");
+        let allowed = caps.exec.iter().map(|r| if r.approval { format!("{} (waits for a person's approval)", r.shown()) } else { r.shown() }).collect::<Vec<_>>().join(" ; ");
         tools.push(spec(
             "run_command",
             format!(
@@ -117,11 +117,13 @@ pub fn specs(node: &Node) -> Vec<ToolSpec> {
                  Seules ces formes sont autorisées. Dans `args`, mets une valeur à la place de chaque emplacement \
                  entre chevrons — <read-path> / <write-path> : un chemin que tu as le droit de lire / d'écrire ; \
                  <arg> : un argument libre, jamais une option ; <args...> : une suite d'arguments libres, sans \
-                 option. Formes : {allowed}."
+                 option. Formes : {allowed}. A command that waits for a person's approval only starts once a \
+                 person said yes to this very run: say why in `reason`, and expect a refusal."
             ),
             json!({
                 "program": { "type": "string" },
                 "args": { "type": "array", "items": { "type": "string" } },
+                "reason": { "type": "string", "description": "For a command under approval: why this run, shown to the person." },
             }),
             &["program"],
         ));
@@ -338,6 +340,19 @@ pub fn specs(node: &Node) -> Vec<ToolSpec> {
                 "model": model_arg(node, "decision")
             }),
             &["state", "questions"],
+        ));
+    }
+    if node.uplink.is_none() && !crate::missions::running(node).is_empty() {
+        tools.push(spec(
+            "finish_api_mission",
+            "Closes a mission given to you through the API (its message carries mission=\"m-…\"). Call it when its criterion is met and checked, or when you have established it is impossible as things stand. The client that gave it reads your summary and evidence.".into(),
+            json!({
+                "id": { "type": "string", "description": "The mission's id, m-…" },
+                "outcome": { "type": "string", "enum": ["achieved", "impossible"] },
+                "summary": { "type": "string", "description": "What was done, or what blocks and what would unblock it." },
+                "evidence": { "type": "string", "description": "The measure of the criterion: values, command outputs, file paths." }
+            }),
+            &["id", "outcome", "summary", "evidence"],
         ));
     }
     if node.uplink.is_some() {
@@ -623,6 +638,9 @@ pub async fn execute(node: &Arc<Node>, name: &str, input: &Value) -> Result<Stri
                 ServiceOutput::Decision { answers } => Ok(service::render_decision(&answers)),
                 _ => Err("réponse inattendue du modèle".into()),
             }
+        }
+        "finish_api_mission" if node.uplink.is_none() => {
+            crate::missions::finish(node, text(input, "id")?, text(input, "outcome")?, text(input, "summary")?, text(input, "evidence")?)
         }
         "ask_parent" => {
             let uplink = node.uplink.as_ref().ok_or("cet agent n'a pas de parent")?;
@@ -911,6 +929,19 @@ async fn run_command(node: &Arc<Node>, input: &Value) -> Result<String, String> 
     let (rule, args) = node.caps.check_exec(program, &args, &node.deny)?;
     // la commande d'un paquet : son programme doit être encore celui qui a été installé
     crate::pack::check_program(rule)?;
+    // a gated command waits for a person's yes to this very run (D9), asked up to the master
+    if rule.approval {
+        let ask = crate::approvals::Ask {
+            agent: node.name.clone(),
+            program: program.display().to_string(),
+            args: args.clone(),
+            reason: input["reason"].as_str().unwrap_or("").to_string(),
+        };
+        node.emit("tool", format!("waiting for a person to approve {} {}", ask.program, ask.args.join(" ")));
+        node.approval(ask).await.map_err(|e| format!("not run: {e}"))?;
+        // the program is checked again: it may have been replaced while the person read
+        crate::pack::check_program(rule)?;
+    }
     let cwd = rule.cwd.clone().unwrap_or_else(std::env::temp_dir);
 
     let mut command = Command::new(program);

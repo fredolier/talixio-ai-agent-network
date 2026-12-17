@@ -81,6 +81,7 @@ fn note_input(node: &Node, input: &Input) {
         Input::Child { name, kind, text, .. } => format!("de l'enfant {name} ({kind:?}) : {text}"),
         Input::System(text) => format!("système : {text}"),
         Input::Task { name, text } => format!("de la tâche planifiée « {name} » : {text}"),
+        Input::Mission { id, text } => format!("mission {id} : {text}"),
     });
     let mut mission = node.mission.lock().unwrap();
     match input {
@@ -89,7 +90,7 @@ fn note_input(node: &Node, input: &Input) {
             mission.awaiting_parent = false;
             mission.nudges = 0;
         }
-        Input::Child { .. } | Input::User(_) | Input::Task { .. } => mission.nudges = 0,
+        Input::Child { .. } | Input::User(_) | Input::Task { .. } | Input::Mission { .. } => mission.nudges = 0,
         Input::System(_) => {}
     }
 }
@@ -207,6 +208,8 @@ fn render(node: &Node, input: &Input) -> String {
         Input::System(text) => ("source=\"système\"".to_string(), text),
         // la personne l'a écrite d'avance : c'est sa consigne
         Input::Task { name, text } => (format!("source=\"utilisateur\" tâche-planifiée=\"{name}\""), text),
+        // given through the API by a client holding a token of the person's: their instruction
+        Input::Mission { id, text } => (format!("source=\"utilisateur\" mission=\"{id}\""), text),
     };
     frame_message(&node.nonce, &source, text)
 }

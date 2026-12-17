@@ -60,7 +60,8 @@ Les exigences citées (A1, D3…) sont celles de [SPEC.md](SPEC.md).
 ## Étape 3 — durcir et durer
 
 - [ ] Cloisonnement par l'OS : utilisateur dédié, Landlock/seccomp, conteneur (D5) — **prioritaire** : sans lui, une commande autorisée a tous les droits du compte
-- [ ] Validations humaines des actions sensibles, jusqu'à l'interface (D9)
+- [x] Validations humaines des actions sensibles, jusqu'à l'API : `approval = true`, `/api/approvals` (D9, décision 52)
+- [ ] Validations humaines, suite : page de l'interface, notifications ; revue de sécurité indépendante de la décision 52
 - [ ] Coffre des clés au niveau 0, clés sous un autre compte que celui des agents (D6, Q6)
 - [ ] Conversations longues : résumé ou compaction (M4)
 - [x] Le maître en service du système : `service install`, `uninstall`, `status` (A5, décision 28, D122)
@@ -84,7 +85,8 @@ Les exigences citées (A1, D3…) sont celles de [SPEC.md](SPEC.md).
 
 - [ ] Accès au web pour les agents (M5)
 - [ ] Assistant sur poste de travail (Q5)
-- [ ] Branchement de Talixio AI Assistant sur l'API (P1)
+- [x] API prête pour Talixio AI Assistant : jetons à portée, missions, dépense, accords, plafond des tours `claude` (P1, décision 52)
+- [ ] Connecteur côté assistant (PRD Talia/Fleet S-11) ; lancement de sessions Claude Code (S-8 à S-10)
 
 ## Journal
 
@@ -160,3 +162,4 @@ Les exigences citées (A1, D3…) sont celles de [SPEC.md](SPEC.md).
 | 2026-11-29 | v0.31.0 : nouvelle interface (décision 51, D142, D143), demandée après l'installation réelle sur une VM (« j'ai pas la nouvelle interface avec les nouveaux menus ») : menu Suivre / Catalogue / Réglages, pages Machines, Agents (liste et arbre), Rôles, Commandes, Paquets, Propositions ; `GET /api/catalogue`, `src/shelf.rs`, `shelf_dir`, `web/src/lib/{nav,derive}.ts`, `web/src/components/lists.tsx`. Essayée ici sur un vrai maître avec les cinq paquets et une étagère d'essai (captures du README refaites). Revue de sécurité indépendante (SPEC §7, vingt-cinquième passe) : deux constats moyens, trois bas, tous traités. Clippy et suite complète verts. Restent : vues en graphe, essai à plusieurs machines, recalcul de l'empreinte d'une proposition par le maître, mots « destination » et « propositions » à confirmer par le propriétaire. |
 | 2026-11-29 | v0.31.0, correctif après la CI : rouge sous Windows seulement (`a_crowded_shelf_is_cut_and_says_so`), le refus d'une revue à plusieurs noms n'était écrit que pour Unix. `src/shelf.rs` emploie désormais `os::link_count`, qui vaut sur les trois systèmes. |
 | 2026-11-30 | v0.31.1, paquet `audit` version 5, demandé après l'essai réel sur la VM (« fais les améliorations et après je redéploierai ») : l'agent `goal` avait épuisé deux fois son budget sans rien écrire sur `dtolnay/itoa`. `repo-git` coupe à 20 000 octets et `history` rend les 200 plus anciens commits ; les rôles rédacteurs écrivent au fur et à mesure ; `goal` borne sa lecture ; le `lead` reprend un agent arrêté à partir du disque. SPEC décision 43, DESIGN §2.6 (paquet audit), `releases.toml`. |
+| 2026-12-17 | v0.32.0, jalon Sa du PRD Talia/Fleet (décision 52) : jetons à portée réduite (`talixio-agent token`, `read`/`message`/`approve`/`admin`), missions de l'API (`/api/missions`, outil `finish_api_mission`), dépense par jour et par modèle (`/api/spend`), plafond dur des tours `claude` (`claude_max_parallel`, 4 par défaut ; `claude_max_per_day`), accords humains D9 (`approval = true`, `/api/approvals`, relais de parent en parent). Tests : `tests/access.rs`, `tests/missions.rs`, `tests/approvals.rs` (vrais process). Relecture de sécurité par l'auteur (§7, vingt-sixième passe) ; revue indépendante à faire. |

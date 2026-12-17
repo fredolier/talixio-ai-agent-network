@@ -122,6 +122,9 @@ pub struct Command {
     /// Seconds one run may last, for a command slower than the usual two minutes (at most 1800).
     #[serde(default)]
     pub timeout: Option<u64>,
+    /// Each run waits for a human's approval (sending mail, publishing, paying): see D9.
+    #[serde(default)]
+    pub approval: bool,
 }
 
 /// A command of an installed pack that accepts secrets: what the master shows to the operator.
@@ -687,6 +690,7 @@ pub fn load_installed(dir: &Path, strict: bool) -> Result<Installed> {
                 secrets: command.secrets.clone(),
                 env: command.env.clone(),
                 timeout: command.timeout,
+                approval: command.approval,
             });
         }
         let id = pack.id();

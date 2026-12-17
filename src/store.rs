@@ -30,6 +30,21 @@ const ROLES_LISTED: i64 = 500;
 /// Délai minimal entre deux écritures du répertoire pour une même branche.
 const ROLES_EVERY: Duration = Duration::from_secs(2);
 
+/// One line of spend: an alias's calls and tokens, for a day.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct SpendLine {
+    pub alias: String,
+    pub provider: String,
+    pub model: String,
+    pub nature: String,
+    pub calls: u64,
+    pub failed: u64,
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+}
+
 pub struct Store {
     db: Mutex<Connection>,
     /// Par branche : dernière écriture du répertoire des rôles, et empreinte de ce qui fut écrit.
@@ -70,6 +85,20 @@ impl Store {
                  capabilities TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT '',
                  instructions TEXT, objective TEXT, criteria TEXT,
                  first_seen_ms INTEGER NOT NULL, last_seen_ms INTEGER NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS spend (
+                 day INTEGER NOT NULL, alias TEXT NOT NULL, provider TEXT NOT NULL DEFAULT '',
+                 model TEXT NOT NULL DEFAULT '', nature TEXT NOT NULL DEFAULT '',
+                 calls INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0,
+                 input INTEGER NOT NULL DEFAULT 0, output INTEGER NOT NULL DEFAULT 0,
+                 cache_read INTEGER NOT NULL DEFAULT 0, cache_write INTEGER NOT NULL DEFAULT 0,
+                 PRIMARY KEY (day, alias)
+             );
+             CREATE TABLE IF NOT EXISTS approvals (
+                 id TEXT PRIMARY KEY, request TEXT NOT NULL, created_ms INTEGER NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS missions (
+                 id TEXT PRIMARY KEY, mission TEXT NOT NULL, created_ms INTEGER NOT NULL
              );",
         )
         .map_err(err)?;
@@ -246,6 +275,109 @@ impl Store {
         let Ok(mut query) = db.prepare("SELECT agent_id, name, request FROM permanent ORDER BY created_ms, agent_id LIMIT 64") else { return Vec::new() };
         let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)));
         rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    /// Counts one model call in the day's spend of this alias. A failed call counts as a call
+    /// (it may have been billed) with no tokens.
+    pub fn spend_add(&self, day: u64, line: &SpendLine) {
+        let db = self.db.lock().unwrap();
+        let _ = db.execute(
+            "INSERT INTO spend (day, alias, provider, model, nature, calls, failed, input, output, cache_read, cache_write)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+             ON CONFLICT(day, alias) DO UPDATE SET provider = ?3, model = ?4, nature = ?5, calls = calls + ?6, failed = failed + ?7,
+                 input = input + ?8, output = output + ?9, cache_read = cache_read + ?10, cache_write = cache_write + ?11",
+            params![
+                day as i64, line.alias, line.provider, line.model, line.nature, line.calls as i64, line.failed as i64,
+                line.input as i64, line.output as i64, line.cache_read as i64, line.cache_write as i64
+            ],
+        );
+        // a year of days is plenty for the assistant to read
+        let _ = db.execute("DELETE FROM spend WHERE day < ?1", params![day as i64 - 400]);
+    }
+
+    /// The spend per day and alias since `since_day` (days since 1970, UTC), oldest first.
+    pub fn spend(&self, since_day: u64) -> Vec<(u64, SpendLine)> {
+        let db = self.db.lock().unwrap();
+        let Ok(mut query) = db.prepare(
+            "SELECT day, alias, provider, model, nature, calls, failed, input, output, cache_read, cache_write
+             FROM spend WHERE day >= ?1 ORDER BY day, alias LIMIT 20000",
+        ) else {
+            return Vec::new();
+        };
+        let rows = query.query_map(params![since_day as i64], |row| {
+            Ok((
+                row.get::<_, i64>(0)? as u64,
+                SpendLine {
+                    alias: row.get(1)?,
+                    provider: row.get(2)?,
+                    model: row.get(3)?,
+                    nature: row.get(4)?,
+                    calls: row.get::<_, i64>(5)? as u64,
+                    failed: row.get::<_, i64>(6)? as u64,
+                    input: row.get::<_, i64>(7)? as u64,
+                    output: row.get::<_, i64>(8)? as u64,
+                    cache_read: row.get::<_, i64>(9)? as u64,
+                    cache_write: row.get::<_, i64>(10)? as u64,
+                },
+            ))
+        });
+        rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    /// Writes an approval request (asked or answered); keeps the newest `kept`.
+    pub fn approval_save(&self, id: &str, request: &str, created_ms: u64, kept: usize) -> Result<(), String> {
+        let db = self.db.lock().unwrap();
+        db.execute(
+            "INSERT INTO approvals (id, request, created_ms) VALUES (?1, ?2, ?3) ON CONFLICT(id) DO UPDATE SET request = ?2",
+            params![id, request, created_ms as i64],
+        )
+        .map_err(err)?;
+        let _ = db.execute("DELETE FROM approvals WHERE id IN (SELECT id FROM approvals ORDER BY created_ms DESC LIMIT -1 OFFSET ?1)", params![kept as i64]);
+        Ok(())
+    }
+
+    pub fn approval(&self, id: &str) -> Option<String> {
+        let db = self.db.lock().unwrap();
+        db.query_row("SELECT request FROM approvals WHERE id = ?1", params![id], |row| row.get::<_, String>(0)).ok()
+    }
+
+    /// The approval requests, newest first.
+    pub fn approvals(&self, limit: usize) -> Vec<String> {
+        let db = self.db.lock().unwrap();
+        let Ok(mut query) = db.prepare("SELECT request FROM approvals ORDER BY created_ms DESC, id LIMIT ?1") else { return Vec::new() };
+        let rows = query.query_map(params![limit as i64], |row| row.get::<_, String>(0));
+        rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    /// Writes a mission (created or changed).
+    pub fn mission_save(&self, id: &str, mission: &str, created_ms: u64) -> Result<(), String> {
+        let db = self.db.lock().unwrap();
+        db.execute(
+            "INSERT INTO missions (id, mission, created_ms) VALUES (?1, ?2, ?3) ON CONFLICT(id) DO UPDATE SET mission = ?2",
+            params![id, mission, created_ms as i64],
+        )
+        .map_err(err)?;
+        // the oldest finished ones go first; open ones are never dropped here
+        let _ = db.execute(
+            "DELETE FROM missions WHERE id IN (SELECT id FROM missions
+               WHERE json_extract(mission, '$.state') NOT IN ('running')
+               ORDER BY created_ms DESC LIMIT -1 OFFSET 500)",
+            [],
+        );
+        Ok(())
+    }
+
+    /// The missions, newest first.
+    pub fn missions(&self, limit: usize) -> Vec<String> {
+        let db = self.db.lock().unwrap();
+        let Ok(mut query) = db.prepare("SELECT mission FROM missions ORDER BY created_ms DESC, id LIMIT ?1") else { return Vec::new() };
+        let rows = query.query_map(params![limit as i64], |row| row.get::<_, String>(0));
+        rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    pub fn mission(&self, id: &str) -> Option<String> {
+        let db = self.db.lock().unwrap();
+        db.query_row("SELECT mission FROM missions WHERE id = ?1", params![id], |row| row.get::<_, String>(0)).ok()
     }
 
     /// Les tâches planifiées, de la plus ancienne à la plus récente.

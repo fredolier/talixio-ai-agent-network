@@ -3,13 +3,16 @@
 //! Chaque agent a un modèle, des instructions et des droits limités. Il peut créer des
 //! enfants, qui ne parlent qu'à lui ; les droits d'un enfant ne dépassent jamais ceux du parent.
 
+pub mod access;
 pub mod agent;
+pub mod approvals;
 pub mod api;
 pub mod catalog;
 pub mod config;
 pub mod service;
 pub mod connect;
 pub mod link;
+pub mod missions;
 pub mod model;
 pub mod node;
 pub mod os;
