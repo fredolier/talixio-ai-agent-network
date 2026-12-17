@@ -1,0 +1,80 @@
+//! The session script of the `code` pack, run as it runs in its container (as root, which the
+//! test needs: skipped otherwise), with a fake `claude` and a local repository: Claude Code runs
+//! as an account without rights, never sees the git token, cannot push; the script pushes the
+//! session's branch and nothing else.
+#![cfg(target_os = "linux")]
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::process::Command;
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+#[test]
+fn a_session_pushes_its_branch_and_the_model_never_holds_the_git_token() {
+    if unsafe { libc::geteuid() } != 0 || Command::new("setpriv").arg("--help").output().is_err() || Command::new("node").arg("--version").output().is_err() {
+        eprintln!("skipped: needs root, setpriv and node, as in the session's container");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let t = tmp.path().canonicalize().unwrap();
+    for (dir, mode) in [("run", 0o700), ("work", 0o755), ("bin", 0o755), ("probe", 0o777), ("seed", 0o755)] {
+        std::fs::create_dir(t.join(dir)).unwrap();
+        std::fs::set_permissions(t.join(dir), std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+    std::fs::set_permissions(&t, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let origin = t.join("origin.git");
+    assert!(Command::new("git").args(["init", "-q", "--bare", "-b", "main"]).arg(&origin).status().unwrap().success());
+    git(&t.join("seed"), &["init", "-q", "-b", "main"]);
+    std::fs::write(t.join("seed/README"), "hello\n").unwrap();
+    git(&t.join("seed"), &["add", "."]);
+    git(&t.join("seed"), &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"]);
+    git(&t.join("seed"), &["push", "-q", origin.to_str().unwrap(), "main"]);
+    assert!(Command::new("chmod").args(["-R", "a+rX"]).arg(&origin).status().unwrap().success());
+
+    // the fake Claude Code: tries what a misled model would, and leaves a probe
+    let probe = t.join("probe/probe.txt");
+    let fake = format!(
+        "#!/bin/sh\nbrief=\"$(cat)\"\n{{ echo \"uid=$(id -u)\"; env | grep -c secret-git; cat {run}/git-token 2>&1 | head -n 1; }} > {probe}\n\
+         echo \"$brief\" > NOTES.md\ngit add NOTES.md && git -c user.name=a -c user.email=a@a commit -qm 'add notes'\necho left > left.txt\n\
+         git push origin HEAD:main 2>/dev/null && echo PUSHED-BY-MODEL >> {probe}\n\
+         printf '{{\"is_error\":false,\"num_turns\":3,\"duration_ms\":60000,\"total_cost_usd\":0.42,\"result\":\"Notes written.\"}}'\n",
+        run = t.join("run").display(),
+        probe = probe.display()
+    );
+    std::fs::write(t.join("bin/claude"), fake).unwrap();
+    std::fs::set_permissions(t.join("bin/claude"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        t.join("run/session.env"),
+        format!("CODE_REPO_URL=file://{}\nCODE_BRANCH=fleet/notes-1\nCODE_MAX_MINUTES=2\nCODE_GIT_TOKEN=secret-git-token\nCLAUDE_CODE_OAUTH_TOKEN=secret-claude\n", origin.display()),
+    )
+    .unwrap();
+    std::fs::write(t.join("run/brief.md"), "Write the notes.\n").unwrap();
+
+    let node_dir = Path::new(&String::from_utf8(Command::new("sh").args(["-c", "command -v node"]).output().unwrap().stdout).unwrap().trim().to_string()).parent().unwrap().to_path_buf();
+    let out = Command::new("bash")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/session.sh"))
+        .env("TALIXIO_CODE_RUN", t.join("run"))
+        .env("TALIXIO_CODE_WORK", t.join("work"))
+        .env("TALIXIO_CODE_PATH", format!("{}:{}:/usr/local/bin:/usr/bin:/bin", t.join("bin").display(), node_dir.display()))
+        .output()
+        .unwrap();
+    let printed = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{printed}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert!(printed.contains("=== talixio-code result ===") && printed.contains("pushed to fleet/notes-1") && printed.contains("Notes written."), "{printed}");
+
+    // the model ran without rights, without the token, and could not push
+    let seen = std::fs::read_to_string(&probe).unwrap();
+    assert!(seen.starts_with("uid=65532\n0\n"), "{seen}");
+    assert!(seen.contains("Permission denied") && !seen.contains("secret-git-token") && !seen.contains("PUSHED-BY-MODEL"), "{seen}");
+    // the script pushed the session's branch, with the model's commit and what it left
+    let log = git(&origin, &["log", "--oneline", "fleet/notes-1"]);
+    assert!(log.contains("add notes") && log.contains("work left uncommitted"), "{log}");
+    assert_eq!(git(&origin, &["rev-list", "--count", "main"]).trim(), "1", "main is untouched");
+    // nothing of the token stays behind
+    assert!(!t.join("run/git-token").exists() && !t.join("run/session.env").exists());
+}

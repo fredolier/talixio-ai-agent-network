@@ -42,6 +42,14 @@ pub enum Msg {
     /// The secrets of a command about to run, asked of the master, which alone keeps them. Each
     /// parent checks the right again and writes who asks; the answer is sealed for the asker.
     SecretRequest { request_id: String, ask: Box<crate::secrets::SecretAsk> },
+    /// A run that waits for a person's yes (D9), passed up to the master. `via`: the agents it
+    /// came through below the sender, for the person to read.
+    ApprovalRequest {
+        request_id: String,
+        ask: Box<crate::approvals::Ask>,
+        #[serde(default)]
+        via: String,
+    },
     /// Answer to `FileList`: what the path holds, or why it is not given.
     FileListing {
         request_id: String,
@@ -83,6 +91,12 @@ pub enum Msg {
         /// Sans réponse : la demande est-elle quand même partie chez le fournisseur ?
         #[serde(default)]
         spent: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    ApprovalResponse {
+        request_id: String,
+        approved: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },

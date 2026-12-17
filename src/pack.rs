@@ -57,6 +57,30 @@ const EMBEDDED: &[(&str, Files)] = &[(
         ("Dockerfile", include_bytes!("../packs/notify/Dockerfile")),
     ],
 ), (
+    "inventory",
+    &[
+        (MANIFEST, include_bytes!("../packs/inventory/pack.toml")),
+        ("guide.md", include_bytes!("../packs/inventory/guide.md")),
+        ("lib.py", include_bytes!("../packs/inventory/lib.py")),
+        ("cloud-offers", include_bytes!("../packs/inventory/cloud-offers")),
+        ("cloud-providers", include_bytes!("../packs/inventory/cloud-providers")),
+        ("Dockerfile", include_bytes!("../packs/inventory/Dockerfile")),
+    ],
+), (
+    "code",
+    &[
+        (MANIFEST, include_bytes!("../packs/code/pack.toml")),
+        ("guide.md", include_bytes!("../packs/code/guide.md")),
+        ("lib.sh", include_bytes!("../packs/code/lib.sh")),
+        ("code-image", include_bytes!("../packs/code/code-image")),
+        ("code-start", include_bytes!("../packs/code/code-start")),
+        ("code-status", include_bytes!("../packs/code/code-status")),
+        ("code-result", include_bytes!("../packs/code/code-result")),
+        ("session.sh", include_bytes!("../packs/code/session.sh")),
+        ("managed-settings.json", include_bytes!("../packs/code/managed-settings.json")),
+        ("Dockerfile", include_bytes!("../packs/code/Dockerfile")),
+    ],
+), (
     "docker",
     &[
         (MANIFEST, include_bytes!("../packs/docker/pack.toml")),
@@ -122,6 +146,9 @@ pub struct Command {
     /// Seconds one run may last, for a command slower than the usual two minutes (at most 1800).
     #[serde(default)]
     pub timeout: Option<u64>,
+    /// Each run waits for a human's approval (sending mail, publishing, paying): see D9.
+    #[serde(default)]
+    pub approval: bool,
 }
 
 /// A command of an installed pack that accepts secrets: what the master shows to the operator.
@@ -687,6 +714,7 @@ pub fn load_installed(dir: &Path, strict: bool) -> Result<Installed> {
                 secrets: command.secrets.clone(),
                 env: command.env.clone(),
                 timeout: command.timeout,
+                approval: command.approval,
             });
         }
         let id = pack.id();

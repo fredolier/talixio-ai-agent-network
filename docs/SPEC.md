@@ -64,7 +64,7 @@ Exemples visés :
 | D6 | Les clés des modèles ne vivent qu'au niveau 0 (coffre). Les appels de modèle des enfants remontent de parent en parent jusqu'au maître. | 🟡 relais fait ; clés lues dans un fichier en 0600 ou dans l'environnement du maître, mémoire et environnement du process fermés aux autres process ; pas encore de coffre chiffré |
 | D7 | Budget de tokens par agent, descendance comprise, contrôlé par le parent. Chaque appel réserve sa part avant de partir ; le budget du maître vaut pour toute la grappe. | ✅ |
 | D8 | Chaque action d'un agent est journalisée et remonte jusqu'au maître. | ✅ |
-| D9 | Les actions sensibles peuvent exiger une validation humaine, qui remonte jusqu'à l'interface. | ⬜ |
+| D9 | Les actions sensibles peuvent exiger une validation humaine, qui remonte jusqu'à l'interface. | 🟡 v0.32.0 (décision 52) : une règle de commande `approval = true` (configuration ou paquet) fait attendre chaque lancement le « oui » d'une personne ; la demande monte de parent en parent jusqu'au maître (`/api/approvals`), aucun agent ne répond à la place d'une personne, l'accord ne se perd pas en descendant ; refus ou une heure sans réponse : la commande ne part pas. Testé avec de vrais process (`tests/approvals.rs`). Reste : la page de l'interface, les notifications |
 | D10 | Ce que dit un enfant est une donnée pour son parent, jamais un ordre. | 🟡 chaque message entre dans une balise à marqueur secret, infalsifiable par son contenu ; comptes rendus bornés et refusés hors mission. Une injection reste possible par le sens du texte : D9 est le vrai garde-fou |
 | D11 | Passe de sécurité dédiée sur le code, les connexions et le cloisonnement, à chaque étape. | 🟡 première passe faite et traitée (§7) ; à refaire à chaque étape |
 | D12 | Le dossier d'état d'un agent (jeton de l'API, journaux) et les fichiers de clés sont interdits à ses outils, quels que soient ses droits. | ✅ |
@@ -105,7 +105,7 @@ Exemples visés :
 | B2 | Un agent connaît son budget et ce qu'il en reste, et en tient compte quand il délègue : pas de dépense libre. | ⬜ aujourd'hui il ne voit ni l'un ni l'autre ; à mettre dans ses consignes et dans ses outils |
 | B3 | Arrivé à un seuil de son budget, l'agent prévient son parent ; budget épuisé, il s'arrête et attend. L'alerte remonte de parent en parent. | 🟡 budget épuisé : l'agent rend compte à son parent et se met en pause. Manque : l'alerte avant la fin, et sa remontée |
 | B4 | Budget en argent, pas seulement en tokens : une clé d'API prépayée a un solde. | ⬜ il faut le prix de chaque modèle dans la configuration |
-| B5 | Quotas d'un abonnement (fenêtres d'usage) : les voir, et les répartir comme un budget. | ❓ voir Q8 |
+| B5 | Quotas d'un abonnement (fenêtres d'usage) : les voir, et les répartir comme un budget. | 🟡 v0.32.0 : plafond dur des tours `claude` simultanés (`claude_max_parallel`, 4 par défaut, 16 au plus) et par jour (`claude_max_per_day`) ; dépense par jour et par modèle lisible par l'assistant (`GET /api/spend`), qui tient le registre des quotas. Le reste de la fenêtre d'abonnement n'est pas lu (Q8) |
 | B6 | Budgets et consommation visibles dans l'interface, agent par agent. | 🟡 tokens et appels de service (utilisés / permis, par nature) dans `/api/tree` et la fiche de chaque agent ; reste : l'alerte et le reste en argent |
 
 ### Fournisseurs, modèles et capacités
@@ -141,7 +141,7 @@ Demandé le 2026-11-20. Rien n'est codé.
 
 | N° | Exigence | État |
 |---|---|---|
-| P1 | API JSON au niveau du maître, utilisable par Talixio AI Assistant. | ✅ |
+| P1 | API JSON au niveau du maître, utilisable par Talixio AI Assistant. | ✅ v0.32.0 : jetons à portée réduite (`read`, `message`, `approve`, `admin`), objet mission, dépense, accords (décision 52). Reste : le connecteur côté assistant |
 | P2 | Interface web soignée, faite avec la bibliothèque shadcn/ui personnalisée, à l'identité propre : la grappe en direct, chaque agent avec nom, rôle, machine, IP, état ; le fil des messages ; le dialogue avec le maître ; les commandes et à qui elles sont confiées ; les fournisseurs et modèles ; les rôles. | ✅ servie par le maître à `/` (React, shadcn/ui, Tailwind ; décision 22) : Grappe, Dialogue, Journal, Commandes, Modèles, Rôles, Nouveautés ; clair et sombre ; téléphone. Reste : revue de sécurité indépendante de l'interface |
 | P3 | Vue de la grappe et du journal en ligne de commande. | ✅ |
 | P5 | Notes de version, tenues à chaque version, lisibles en ligne de commande et dans l'interface web. | 🟡 `releases.toml` embarqué, `talixio-agent releases`, `GET /api/releases` ; écran « Nouveautés » de l'interface |
@@ -950,6 +950,88 @@ Demandé le 2026-11-20. Rien n'est codé.
       sous « Propositions » (mots proposés, sans réponse contraire ; « paquet » gardé).
     - Reste : essai avec des agents sur plusieurs machines réelles ; vues en graphe (D143).
 
+52. **L'assistant pilote Fleet par l'API** (2026-12-17, PRD Talia/Fleet, jalon Sa : tâches S-1,
+    S-2, S-3, S-4, S-6). Fred a décidé que Talixio AI Assistant est le poste de commande, que les
+    quotas sont tenus par l'assistant, et que l'argent, la publication et les machines passent
+    par un accord. La revue technique du PRD relevait : un seul jeton qui donne tout
+    (`src/api.rs:258`), aucune validation humaine (D9), `claude` peut ouvrir 16 tours.
+    - *Jetons à portée réduite* (`src/access.rs`, `talixio-agent token add|list|remove`) :
+      `read` (voir), `message` (+ écrire au maître, donner ou arrêter une mission, arrêter un
+      agent), `approve` (+ répondre aux accords), `admin` (tout, comme le jeton du maître).
+      Seule l'empreinte SHA-256 est gardée (`<state_dir>/api-tokens.json`, fermé aux autres
+      comptes, relu quand il change) ; le jeton n'est montré qu'à sa création. 401 sans jeton
+      connu, 403 avec un jeton trop étroit. L'assistant ne reçoit jamais `admin` : ni clés, ni
+      modèles, ni tâches, ni secrets. Un message venu d'un jeton à portée est nommé au journal.
+    - *Missions de l'API* (`src/missions.rs`) : `POST /api/missions` `{objective, criterion}`
+      rend un identifiant `m-…` ; le maître la reçoit comme un message à part
+      (`source="utilisateur" mission="m-…"`) et la conclut avec l'outil `finish_api_mission`
+      (résultat et preuve). État `running`, `achieved`, `impossible`, `stopped`. Dépense : tokens
+      de toute la grappe entre le début et la fin (borne haute quand plusieurs missions se
+      chevauchent). Fil : les vingt dernières lignes du maître pendant la mission. 20 en cours au
+      plus, 500 gardées. Un client arrête une mission (`/stop`) : le maître est prévenu.
+    - *Dépense* : le maître compte chaque appel qu'il envoie à un fournisseur, par jour (UTC) et
+      par alias : appels, échecs, tokens d'entrée, de sortie, de cache, avec le fournisseur et le
+      modèle (`GET /api/spend?days=N`, 400 jours gardés). Pas de prix : l'assistant tient les
+      prix et le registre (R147, R244). Les tours `claude` sont comptés à part (`claude`).
+    - *Plafond des tours `claude`* : `claude_max_parallel` (1 à 16, 4 par défaut : la capacité
+      du forfait n'est pas mesurée) et `claude_max_per_day` (aucun par défaut). Le maître garde
+      la moitié de ses places au plus (deux au plus), une branche en prend quatre au plus.
+    - *Accords humains (D9)* (`src/approvals.rs`) : `approval = true` sur une règle `exec`
+      (écrite par l'exploitant) ou sur une commande de paquet. Chaque lancement attend :
+      l'agent demande à son parent (`approval_request` sur le lien), chaque parent vérifie que
+      l'enfant détient bien cette commande sous accord, ajoute son nom au chemin et transmet ;
+      le maître garde la demande (`GET /api/approvals`, journal `approval`) ; un jeton `approve`
+      ou celui du maître répond (`POST /api/approvals/{id}` `{decision, note}`), une seule fois.
+      Refus, une heure sans réponse, lien coupé ou maître relancé : la commande ne part pas.
+      Le programme est revérifié après l'accord. 50 demandes en attente au plus.
+    - Reste : connecteur côté assistant (S-11) ; page « Accords » et notifications ;
+      revue de sécurité indépendante de ces surfaces (une relecture par l'auteur est au §7) ;
+      lancement de sessions Claude Code (jalon Sc, S-8 à S-10).
+
+53. **Le paquet `inventory`** (2026-12-17, demandé : Fleet doit s'appuyer sur talixio-cloud-inventory,
+    « les deux ! »). Talixio Inventory (dépôt privé de Fred, PHP) recense les offres cloud et
+    serveurs dédiés européens avec prix, taille, région et stock, et sert une API REST à clés.
+    - Paquet livré, en lecture seule : `cloud-offers` (jusqu'à six filtres `clé=valeur`, clés
+      d'une liste fermée, valeurs vérifiées une à une), `cloud-providers` (fournisseurs suivis et
+      fraîcheur), rôle `inventory/scout` qui propose deux ou trois hébergements et ce que chacun
+      sacrifie. Clé et adresse : secret de l'exploitant (`INVENTORY_API_KEY`, réglage
+      `INVENTORY_URL`, https ou http local seulement) ; aucune redirection suivie.
+    - Usage prévu : le placement des machines de travail (PRD S-14, R290–R294) et tout choix
+      d'hébergement d'un projet ou d'un client.
+    - Limite : l'inventaire ne recense pas les fournisseurs de modèles. La règle « modèles
+      européens ou non » (par client ou projet) s'appuie sur le catalogue de Fleet (colonne
+      Europe, décision 8) ; l'étendre à l'inventaire voudrait une table des fournisseurs d'IA
+      dans l'inventaire, non faite.
+    - Essayé contre un vrai inventaire lancé en local sur son instantané (1009 offres) : filtres,
+      refus d'un filtre inconnu ou d'une valeur suspecte, clé refusée, adresse non https.
+
+54. **Le paquet `code` : Fleet lance des sessions Claude Code** (2026-12-17, PRD jalon Sc, S-8 et
+    S-9 ; décision de Fred du 16/12 : « Fleet lancera des sessions Claude Code (conteneurs,
+    branches, en parallèle) ; fusion et déploiement restent à Fred »). Remplace, pour le code,
+    le connecteur `claude` sans outils (`src/model/cli.rs`), qui reste celui des agents.
+    - `code-image` (image `talixio-code:<version du paquet>`, Claude Code à version fixée :
+      R243), `code-start <projet> <sujet> <consigne>` (rend un identifiant `cs-…` tout de suite),
+      `code-status`, `code-result` ; rôle `code/lead`. Projets : liste de l'exploitant
+      (`CODE_PROJECTS`), jamais une adresse donnée par un agent.
+    - Dans le conteneur : le script (root, peu de capacités) lit le fichier de session copié
+      avant le démarrage (ni ligne de commande ni environnement visible par `docker inspect`),
+      clone, crée `fleet/<sujet>-<date>`, lance Claude Code sous un compte sans droit, sans
+      capacité, avec des réglages imposés (`/etc/claude-code/managed-settings.json`). Le jeton
+      git reste dans un fichier que seul root lit : Claude Code ne le voit pas et ne peut pas
+      pousser. À la fin, le script valide le reste et pousse `HEAD:refs/heads/fleet/…`, jamais en
+      force, jamais une autre référence (R234).
+    - Plafonds : `CODE_MAX_PARALLEL` sessions à la fois sur ce Docker (2 par défaut, 16 au plus),
+      `CODE_MAX_MINUTES` par session (120, 480 au plus), 4 Gio et 2 processeurs chacune.
+    - Limites dites : le jeton de Claude Code est dans le conteneur (il en a besoin) ; le réseau
+      de la session est ouvert ; la vraie barrière est la branche principale protégée côté
+      serveur git et un jeton qui ne pousse que des branches (revue 2, n° 9). Docker à part (i3
+      ou VM), jamais celui du maître.
+    - Essayé : script de session lancé en root avec un faux `claude` et un dépôt local
+      (`tests/code_pack.rs`, ignoré hors root) ; `code-start` avec un faux `docker` (refus d'un
+      projet hors liste, d'un sujet mal formé, plafond atteint ; aucun jeton sur une ligne de
+      commande). Pas encore avec un vrai Docker ni l'abonnement (S-10, S-14 sur les machines de
+      Fred).
+
 ## 5. Architecture
 
 ```
@@ -1037,6 +1119,16 @@ est créé au premier démarrage dans `<state_dir>/api-token`.
 | POST | `/api/models/{alias}/default` | Donne au maître ce modèle pour réfléchir (décision 31). Refusé si la configuration fixe `model`, si l'alias n'est pas dans ses droits ou ne tient pas une conversation. |
 | GET | `/api/roles` | Le répertoire des rôles (500 fiches au plus). |
 | GET | `/api/catalogue` | Paquets installés, destinations (sans clé ni compte), étagère lue comme du texte non cru (décision 51). |
+| GET, POST | `/api/missions` | Les missions données par l'API ; POST en donne une : `objective`, `criterion` (portée `message`). Décision 52. |
+| GET | `/api/missions/{id}` | Une mission : état, résultat, preuve, tokens dépensés, fil du maître. |
+| POST | `/api/missions/{id}/stop` | Arrête une mission (portée `message`) ; le maître est prévenu. |
+| GET | `/api/spend?days=N` | Appels et tokens envoyés aux fournisseurs, par jour et par alias ; plafonds et usage des tours `claude`. |
+| GET | `/api/approvals` | Les lancements qui attendent l'accord d'une personne, et les réponses récentes (D9). |
+| POST | `/api/approvals/{id}` `{ "decision": "approve" \| "refuse", "note"? }` | La réponse d'une personne (portée `approve`). |
+
+Portées des jetons (décision 52) : `read` pour toutes les lectures ci-dessus sauf `/api/secrets` ;
+`message` pour `/api/messages`, `/api/agents/{id}/stop`, les missions ; `approve` pour les
+accords ; tout le reste (fournisseurs, modèles, tâches modifiées, secrets) demande `admin`.
 
 ## 6. Questions ouvertes
 
@@ -1152,6 +1244,21 @@ les seules options passées à `claude`, sans contrôle de ce qu'il fait réelle
 | K10 | Basse | Filtre des secrets de l'environnement sensible à la casse (Windows ne l'est pas). | ✅ Comparaison sans casse. Ce que `claude_env` laisse passer reste à la charge de l'exploitant (noté). |
 | K11 | Basse | `<état>/claude` pouvait être un lien symbolique posé avant le démarrage. | ✅ Refusé au démarrage. |
 | K12 | Basse | Une invite commençant par « / » pouvait être prise pour une commande de `claude`. | ✅ Jamais en tête d'invite (et `--disable-slash-commands`). |
+
+### Vingt-sixième passe (2026-12-17) : jetons à portée, missions, dépense, accords (décision 52)
+
+Relecture par l'auteur des changements, **pas encore une revue indépendante** (à faire).
+
+| N° | Gravité | Constat | Traitement |
+|---|---|---|---|
+| J1 | Haute | Un seul jeton donnait tout : un assistant compromis pouvait poser une clé, activer un modèle, lire les secrets. | ✅ Portées `read` < `message` < `approve` < `admin`, vérifiées route par route ; test qui rejoue chaque route interdite (`tests/access.rs`). |
+| J2 | Moyenne | Un fichier de jetons inscriptible par un autre compte permettrait d'en ajouter un. | ✅ Fichier refusé s'il n'est pas un fichier ordinaire privé ; empreintes seulement ; test. |
+| J3 | Moyenne | Un parent qui recopie une règle sans `approval` ferait tourner la commande sans accord. | ✅ L'accord ne se perd pas en descendant (`check_grant`) ; test unitaire et test de bout en bout. |
+| J4 | Moyenne | Un enfant pourrait inonder la personne de demandes d'accord pour des commandes qu'il n'a pas. | ✅ Chaque parent vérifie que l'enfant détient cette commande sous accord ; 50 demandes en attente au plus. |
+| J5 | Moyenne | Un « oui » donné pour une demande pourrait valoir pour une autre. | ✅ Un accord vise un identifiant, une seule fois ; il n'est attendu que par le lancement qui l'a demandé ; programme revérifié après. |
+| J6 | Basse | Le texte de la demande (raison, arguments) vient d'un agent : il peut chercher à convaincre. | 📌 Montré tel quel, nettoyé et borné ; l'assistant doit le lire comme une donnée (R172). |
+| J7 | Basse | La dépense d'une mission inclut le travail des autres missions qui tournent en même temps. | 📌 Dit dans l'API et ici : borne haute. |
+| J8 | Information | L'accord est tenu par le process de l'agent qui lance la commande, comme les autres contrôles : un process d'agent remplacé sur une machine compromise n'en tient aucun. | 📌 Même limite que D4/D5. |
 
 ### Vingt-cinquième passe (2026-11-29) : `/api/catalogue`, l'étagère lue par le maître, les nouvelles pages (décision 51)
 

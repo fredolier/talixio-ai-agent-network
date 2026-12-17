@@ -7,6 +7,60 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.34.0"
+date = "2026-12-17"
+title = "Paquet code : des sessions Claude Code lancées par la grappe"
+summary = "Un paquet livré lance des sessions Claude Code dans des conteneurs jetables, une branche par session ; la session ne pousse que sa branche, la fusion reste à vous."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `code` : `code-image`, `code-start <projet> <sujet> <consigne>`, `code-status`, `code-result`, rôle `code/lead`. Projets listés par l'exploitant (`CODE_PROJECTS`), plafond de sessions simultanées (`CODE_MAX_PARALLEL`) et de durée (`CODE_MAX_MINUTES`)."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Dans une session, Claude Code tourne sous un compte sans droit et ne voit jamais le jeton git : seul le script de session pousse, et seulement la branche `fleet/…` de la session. Protégez la branche principale côté serveur git et donnez un jeton qui ne pousse que des branches."
+
+[[release.changes]]
+kind = "attention"
+text = "Le jeton de Claude Code est présent dans le conteneur et le réseau de la session est ouvert : lancez les sessions sur un Docker à part (une machine ou une VM sans rien d'autre), jamais sur celui du maître."
+
+[[release]]
+version = "0.33.0"
+date = "2026-12-17"
+title = "Paquet inventory : choisir où héberger"
+summary = "Un paquet livré lit Talixio Inventory (offres cloud et serveurs dédiés européens) et propose où héberger un travail, sans rien commander."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `inventory` : `cloud-offers` (filtres `clé=valeur` vérifiés), `cloud-providers`, rôle `inventory/scout`. Clé et adresse de l'inventaire en secret de l'exploitant (`INVENTORY_API_KEY`, `INVENTORY_URL`). Lecture seule."
+
+[[release]]
+version = "0.32.0"
+date = "2026-12-17"
+title = "Piloter par l'assistant : jetons à portée, missions, dépense, accords"
+summary = "Talixio AI Assistant peut piloter le maître sans tenir ses clés : jetons limités, missions suivies avec leur résultat et leur dépense, dépense par modèle, et commandes qui attendent le « oui » d'une personne."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Jetons d'API à portée réduite : `talixio-agent token add <nom> --scope read|message|approve|admin`. Seule leur empreinte est gardée ; un jeton trop étroit reçoit 403. L'assistant n'a pas besoin du jeton du maître."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Missions de l'API : `POST /api/missions` donne au maître un objectif et un critère, `GET /api/missions/{id}` rend l'état, le résultat, la preuve, les tokens dépensés et le fil du maître ; le maître conclut avec `finish_api_mission`, un client peut arrêter une mission."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Accords humains : une règle de commande ou une commande de paquet avec `approval = true` attend, à chaque lancement, le « oui » d'une personne. La demande monte jusqu'au maître (`GET /api/approvals`) ; la réponse passe par `POST /api/approvals/{id}` avec un jeton `approve`. Refus ou une heure sans réponse : la commande ne part pas."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`GET /api/spend` : appels, échecs et tokens envoyés aux fournisseurs, par jour et par modèle, pour le registre des quotas de l'assistant."
+
+[[release.changes]]
+kind = "attention"
+text = "Les tours `claude` simultanés sont plafonnés à 4 par défaut (16 avant). Pour plus : `claude_max_parallel` (16 au plus) ; plafond par jour : `claude_max_per_day`."
+
+[[release]]
 version = "0.31.1"
 date = "2026-11-30"
 title = "Paquet audit : un budget qui ne part plus en lecture"

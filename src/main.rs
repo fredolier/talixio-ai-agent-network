@@ -66,6 +66,12 @@ enum Command {
         #[command(subcommand)]
         action: PackAction,
     },
+    /// Scoped API tokens for clients such as Talixio AI Assistant: read, message, approve or admin.
+    /// Run by the operator on the master's machine, under the master's account.
+    Token {
+        #[command(subcommand)]
+        action: TokenAction,
+    },
     /// Affiche les notes de version de cet exécutable.
     Releases {
         /// Seulement la dernière version.
@@ -85,6 +91,31 @@ enum Command {
         agent_id: String,
         #[command(flatten)]
         remote: Remote,
+    },
+}
+
+#[derive(Subcommand)]
+enum TokenAction {
+    /// Makes a token and prints it, once. Only its hash is kept.
+    Add {
+        name: String,
+        /// read, message, approve or admin.
+        #[arg(long, default_value = "read")]
+        scope: String,
+        /// The master's state directory (`state_dir` in its configuration).
+        #[arg(long, default_value = ".talixio")]
+        state_dir: PathBuf,
+    },
+    /// Lists the tokens: name, scope, date. Never a token.
+    List {
+        #[arg(long, default_value = ".talixio")]
+        state_dir: PathBuf,
+    },
+    /// Removes a token; it stops working at the next request.
+    Remove {
+        name: String,
+        #[arg(long, default_value = ".talixio")]
+        state_dir: PathBuf,
     },
 }
 
@@ -460,6 +491,28 @@ async fn run() -> Result<()> {
             }
             Ok(())
         }
+        Command::Token { action } => {
+            use talixio_agent::access;
+            match action {
+                TokenAction::Add { name, scope, state_dir } => {
+                    let scope = access::Scope::parse(&scope).map_err(anyhow::Error::msg)?;
+                    let dir = prepare_state_dir(&state_dir)?;
+                    let token = access::add(&dir, &name, scope).map_err(anyhow::Error::msg)?;
+                    eprintln!("token « {name} » ({}) made; it is shown only now:", scope.name());
+                    println!("{token}");
+                }
+                TokenAction::List { state_dir } => {
+                    for (name, scope, created) in access::list(&state_dir).map_err(anyhow::Error::msg)? {
+                        println!("{name}\t{}\t{created}", scope.name());
+                    }
+                }
+                TokenAction::Remove { name, state_dir } => {
+                    access::remove(&state_dir, &name).map_err(anyhow::Error::msg)?;
+                    println!("token « {name} » removed");
+                }
+            }
+            Ok(())
+        }
         Command::Releases { last } => {
             use std::io::IsTerminal;
             let mut releases = talixio_agent::releases::all();
@@ -693,6 +746,8 @@ async fn run_root(config: &Path) -> Result<()> {
         env: cfg.claude_env.clone(),
         workdir: claude_dir,
         exe: std::env::current_exe().context("chemin de cet exécutable")?,
+        max_parallel: cfg.claude_max_parallel,
+        max_per_day: cfg.claude_max_per_day,
     });
     let providers = Providers::from_config(&cfg.models)?;
     let token = api_token(&cfg.state_dir)?;

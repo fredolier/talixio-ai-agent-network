@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(git push:*)",
+      "Bash(git remote:*)",
+      "Bash(git config --global:*)",
+      "Read(/run/talixio/**)",
+      "Edit(/etc/claude-code/**)"
+    ]
+  },
+  "cleanupPeriodDays": 1
+}

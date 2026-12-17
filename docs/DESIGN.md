@@ -332,6 +332,28 @@ not recognise the self-made certificate: the operator supplies one from a recogn
 under a strict Content-Security-Policy (no inline script or style, no external resource, no
 framing); API responses carry `Cache-Control: no-store` and `nosniff`.
 
+**Scoped tokens.** Besides the master's own token (which opens everything), the operator can
+make narrower tokens for clients such as Talixio AI Assistant: `talixio-agent token add <name>
+--scope read|message|approve|admin`. Each scope includes the previous one: `read` sees the tree,
+journal, models, roles, packs, tasks, missions, spend and approvals; `message` also writes to
+the master, gives or stops a mission and stops an agent; `approve` also answers approvals;
+`admin` is everything. Only a SHA-256 of each token is kept, in `<state_dir>/api-tokens.json`
+(private regular file, re-read when it changes); the token is printed once. A known token that
+is too narrow gets 403. Messages sent with a scoped token are attributed in the journal.
+
+### 3.11 Human approvals
+
+An `exec` rule (written by the operator) or a pack command may carry `approval = true`. Each
+run of such a command waits for a person's yes to that very run: the agent asks its parent over
+the link; each parent checks that the child really holds that command under approval, appends
+the child's name to the request's path and passes it up; the master keeps it
+(`GET /api/approvals`, journal kind `approval`). The owner's token or an `approve` token answers
+it once (`POST /api/approvals/{id}`). A refusal, no answer within an hour, a cut link or a
+master restart means the command does not run. The program is checked again after the answer.
+The flag cannot be dropped on the way down: a parent cannot hand a gated command to a child
+without it. The request's text (arguments, reason) comes from an agent and is shown as
+untrusted data. At most 50 requests wait at once.
+
 ### 3.8 Text sanitisation
 
 Text from agents, providers, packs or remote hosts is data. One `clean` function (`src/lib.rs`)
@@ -414,7 +436,7 @@ Manifest fields are single-line, bounded and free of control characters, or the 
 | `pack tui` | Full-screen browser over the same operations and checks: `i` install, `r` remove, `v` verify, `q` quit, each change confirmed explicitly. It shows whether the source is signed and how much of a pack's text has been read. |
 | `pack keygen --out <file>`, `pack publish --from <packs> --out <dir> --key-file <file>` | For publishers: create a signing key (private part in a 0600 file) and write a signed repository. |
 
-Sources: the packs embedded in the executable (`catalogue`, `audit`, `notify`, `docker`, `task`, `workshop`), a local directory
+Sources: the packs embedded in the executable (`catalogue`, `audit`, `notify`, `inventory`, `code`, `docker`, `task`, `workshop`), a local directory
 (`--from`, unsigned), or a signed repository (`--depot` with `--key`). Destination: `--dir`,
 `TALIXIO_PACKS`, or `/opt/talixio/packs` as root with the dedicated account. An installed role is
 named `pack/role`: `spawn_agent` with that name gives the child the role's instructions and
@@ -521,6 +543,33 @@ accepted risk is stated in the pack's guide: an agent holding these commands can
 it reads to those recipients, so the role goes only to agents that read nothing the recipients
 may not see. Tried against local fake servers only, so far.
 
+**The `inventory` pack.** Reads a Talixio Inventory (European cloud and dedicated-server offers,
+refreshed by the inventory itself) to propose where to host a workload. `cloud-offers` takes
+up to six filters written `key=value`, each key from a fixed list and each value checked
+against its own pattern, and prints the matching offers one per line; `cloud-providers` prints
+the followed providers and the freshness of their data. One role, `scout`, which answers with
+two or three options and what each trades. The inventory's address and API key are an
+operator's secret with a setting beside it (`INVENTORY_API_KEY`, `INVENTORY_URL`: https, or
+plain http on the same machine only); no redirect is followed; provider text is printed as
+bounded, printable data. Read only: nothing in the pack orders or rents anything. Tried
+against a real inventory running locally on its published snapshot.
+
+**The `code` pack.** Starts Claude Code sessions on projects the operator lists
+(`CODE_PROJECTS`), each in a disposable container built from the pack's own Dockerfile
+(`code-image`, image `talixio-code:<pack version>`, Claude Code at a pinned version). `code-start
+<project> <topic> <brief>` returns at once with a session id; `code-status` and `code-result`
+follow it. Inside, a script running as root with few capabilities reads the session's file
+(copied in before start, never on a command line or in the container's environment), clones,
+creates `fleet/<topic>-<date>`, and runs Claude Code as an account without rights, with no
+capability and managed settings it cannot change. The git token stays in a root-only file and
+is handed to git by a root-only helper: Claude Code never sees it and cannot push. When Claude
+Code ends (or `CODE_MAX_MINUTES` passes), the script commits what is left and pushes
+`HEAD:refs/heads/fleet/…` to the listed address, never forced. `CODE_MAX_PARALLEL` caps running
+sessions on that Docker. Stated limits: Claude Code's own token is in the container (it needs
+it); the session's network is open; the protected main branch on the git server is the real
+barrier. Tested with a fake `claude` and a local repository; not yet with a real Docker and
+subscription.
+
 ## 5. Operating modes
 
 **Service** (Decision 28). `talixio-agent service install` writes the service definition and
@@ -585,6 +634,16 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | POST | `/api/tasks/{id}`, `/api/tasks/{id}/delete`, `/api/tasks/{id}/run` | Updates or deletes a task, or delivers its instruction to the master now. |
 | GET, POST | `/api/secrets` | Lists the secrets (never their values) and the commands that accept one; adds a secret. |
 | POST | `/api/secrets/{name}`, `/api/secrets/{name}/delete` | Changes a secret (value, roles, settings, enabled) or deletes it. |
+| GET, POST | `/api/missions` | Lists missions given through the API; gives one (`objective`, `criterion`; scope `message`). The master closes it with its `finish_api_mission` tool. |
+| GET | `/api/missions/{id}` | One mission: state (`running`, `achieved`, `impossible`, `stopped`), result, evidence, tokens spent by the whole tree while it ran (an upper bound when missions overlap), last lines of the master's thread. |
+| POST | `/api/missions/{id}/stop` | Stops a mission (scope `message`); the master is told. |
+| GET | `/api/spend` | Calls, failures and tokens sent to providers, per UTC day and model alias, with provider and model (`days`, default 7, at most 400); caps and use of `claude` turns. Counts only, no price. |
+| GET | `/api/approvals` | Runs waiting for a person's approval, and recent answers. |
+| POST | `/api/approvals/{id}` | A person's answer (`decision`: `approve` or `refuse`, optional `note`; scope `approve`). |
+
+Scopes (section 3.7): every read route except `/api/secrets` needs `read`; `/api/messages`,
+`/api/agents/{id}/stop` and the mission routes need `message`; answering approvals needs
+`approve`; everything else needs `admin`.
 
 ## 7. Design decisions
 
@@ -614,6 +673,7 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | 49 | Agents write packs, a reviewer agent tries to refuse them, a catalogue agent keeps them with a ruling; installation stays a manual act outside the master. | New commands and roles can be prepared by the cluster without the master ever gaining a command by itself. |
 | 50 | Files go up the link on the parent's request (`fetch_from_agent`), answered by the child's process from the agent's own read rights. | Work done on another machine must be able to reach the master's machine without a shared disk. A parent could already have its child read a file and report the text: the pull adds bytes and volume, not a new right, and both are bounded and checked on each side. Pull rather than push: the parent chooses when and where, so a child cannot fill its parent's disk. |
 | 51 | The interface lists machines, agents, roles, commands, packs and proposals separately, each linking to the others; one read-only route feeds the catalogue pages; the shelf is read as untrusted text. | One page per thing stays readable as the cluster grows; seeing a proposal must never be a way to put it in service. |
+| 52 | The assistant drives the master through the API with scoped tokens; missions are API objects closed by the master; the master counts spend but holds no price; `claude` turns have a hard cap (4 at once by default); gated commands wait for a person's approval relayed up the tree. | The client that a person talks to must never hold the keys, and no autonomous chain should reach a mail, a publication or a payment without a person's yes. Quotas and prices are kept by the assistant. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews
