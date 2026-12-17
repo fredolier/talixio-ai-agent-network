@@ -1,0 +1,57 @@
+#!/bin/bash
+# Starts a Claude Code session on a project the operator listed, in a disposable container: a
+# fresh clone, a new branch fleet/<topic>-<date>, the brief given as the task. Returns at once
+# with a session id; the session runs on (CODE_MAX_MINUTES, 120 by default) and pushes its work
+# to its own branch only. Merging, tagging and deploying stay with a person.
+# Usage: code-start <project> <topic> <brief file>
+ME=code-start
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+[ $# -eq 3 ] || die "usage: code-start <project> <topic> <brief file>"
+project="$1"; topic="$2"; brief="$3"
+[[ "$project" =~ ^[a-z0-9][a-z0-9_-]{0,39}$ ]] || die "a project name is made of lowercase letters, digits, _ and -"
+[[ "$topic" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || die "a topic is made of lowercase letters, digits and dashes (it names the branch)"
+[ -f "$brief" ] && [ ! -L "$brief" ] || die "the third argument is the brief, a plain file"
+[ "$(wc -c < "$brief")" -le 65536 ] || die "the brief is larger than 64 KiB"
+[ -s "$brief" ] || die "the brief is empty"
+
+# the project's address: from the operator's list, never from the agent
+url=""
+IFS=';' read -r -a entries <<< "${CODE_PROJECTS:-}"
+for entry in "${entries[@]}"; do
+    [ "${entry%%=*}" = "$project" ] && url="${entry#*=}"
+done
+[ -n "$url" ] || die "no project \"$project\" in the operator's list (CODE_PROJECTS): ask your parent which projects exist"
+[[ "$url" =~ ^https://[a-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._/-]+$ ]] || die "the operator's address for \"$project\" is not an https address of a git repository"
+[ -n "${CODE_GIT_TOKEN:-}" ] || die "no git token was given to this command (CODE_GIT_TOKEN): this is for the operator"
+[ -n "${CODE_CLAUDE_TOKEN:-}" ] || die "no Claude Code token was given to this command (CODE_CLAUDE_TOKEN, from claude setup-token): this is for the operator"
+minutes="${CODE_MAX_MINUTES:-120}"; [[ "$minutes" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$minutes" -le 480 ] || minutes=120
+parallel="${CODE_MAX_PARALLEL:-2}"; [[ "$parallel" =~ ^[1-9]$|^1[0-6]$ ]] || parallel=2
+memory="4g"
+
+[ "$(docker image inspect --format '{{index .Config.Labels "talixio.code-image"}}' "$image" 2>/dev/null)" = "$version" ] || die "no image $image on $where: run code-image first"
+# a hard cap on sessions at once, on that Docker: each one spends the subscription
+running="$(docker ps --quiet --filter label=talixio.code | wc -l)"
+[ "$running" -lt "$parallel" ] || die "$running code sessions already run on $where (cap: $parallel, CODE_MAX_PARALLEL): wait for one to end"
+
+id="cs-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+branch="fleet/$topic-$(date -u +%Y%m%d-%H%M)"
+# what the session needs, in a file copied into the container before it starts: never on a
+# command line, never in the container's environment that docker inspect shows
+( umask 077
+  printf 'CODE_REPO_URL=%s\nCODE_BRANCH=%s\nCODE_MAX_MINUTES=%s\nCODE_GIT_TOKEN=%s\nCLAUDE_CODE_OAUTH_TOKEN=%s\n' \
+      "$url" "$branch" "$minutes" "$CODE_GIT_TOKEN" "$CODE_CLAUDE_TOKEN" > "$work/session.env"
+  mkdir "$work/in"; cp "$work/session.env" "$work/in/session.env"; cp "$brief" "$work/in/brief.md" )
+unset CODE_GIT_TOKEN CODE_CLAUDE_TOKEN
+
+container="$(docker create --init --cap-drop=ALL --cap-add=CHOWN --cap-add=SETUID --cap-add=SETGID --cap-add=FOWNER --cap-add=DAC_OVERRIDE \
+    --security-opt=no-new-privileges --pids-limit=1024 --memory="$memory" --memory-swap="$memory" --cpus=2 \
+    --name "talixio-code-$id" --label talixio.code="$id" --label talixio.code-project="$project" --label talixio.code-branch="$branch" \
+    --label talixio.code-started="$(date +%s)" --tmpfs=/tmp --pull=never "$image" 2>"$work/err")" || {
+    tail -n 5 "$work/err" | cut -c1-300 | plain >&2; die "the container could not be created"; }
+[[ "$container" =~ ^[0-9a-f]{12,64}$ ]] || die "unexpected answer from docker"
+docker cp "$work/in/." "$container:/run/talixio/" >/dev/null 2>"$work/err" || {
+    docker rm --force "$container" >/dev/null 2>&1 || true; die "the session's files could not be copied in"; }
+rm -rf "$work/in" "$work/session.env"
+docker start "$container" >/dev/null 2>"$work/err" || { docker rm --force "$container" >/dev/null 2>&1 || true; die "the session could not start"; }
+echo "session $id started on $where: project $project, branch $branch, $minutes minutes at most."
+echo "Follow it with code-status $id; when it has ended, code-result $id gives what it did."

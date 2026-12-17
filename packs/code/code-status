@@ -1,0 +1,14 @@
+#!/bin/bash
+# Says whether a code session still runs, and the last lines it printed.
+# Usage: code-status <session id>   |   code-status   (every session on that Docker)
+ME=code-status
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+if [ $# -eq 0 ]; then
+    docker ps --all --filter label=talixio.code --format '{{.Label "talixio.code"}} {{.State}} {{.Label "talixio.code-project"}} {{.Label "talixio.code-branch"}} {{.Status}}' | head -n 50 | plain
+    exit 0
+fi
+[ $# -eq 1 ] || die "usage: code-status [session id]"
+session_id "$1"
+state="$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "talixio-code-$1" 2>/dev/null)" || die "no session $1 on $where"
+echo "session $1: $state"
+docker logs --tail 15 "talixio-code-$1" 2>&1 | cut -c1-300 | plain

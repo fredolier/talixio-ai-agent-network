@@ -1,0 +1,14 @@
+#!/bin/bash
+# What an ended code session did: Claude Code's own summary, the commits on its branch, whether
+# the push went through. Then the container is removed. A running session is not touched.
+# Usage: code-result <session id>
+ME=code-result
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+[ $# -eq 1 ] || die "usage: code-result <session id>"
+session_id "$1"
+name="talixio-code-$1"
+state="$(docker inspect --format '{{.State.Status}}' "$name" 2>/dev/null)" || die "no session $1 on $where"
+[ "$state" = exited ] || [ "$state" = dead ] || die "session $1 is still $state: try code-status $1, and come back when it has ended"
+docker logs "$name" 2>&1 | sed -n '/^=== talixio-code result ===$/,$p' | head -c 30000 | plain
+docker logs "$name" 2>&1 | grep -q '^=== talixio-code result ===$' || { echo "(the session printed no result; its last lines:)"; docker logs --tail 30 "$name" 2>&1 | cut -c1-300 | plain; }
+docker rm --force --volumes "$name" >/dev/null 2>&1 || true

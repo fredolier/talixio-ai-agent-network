@@ -1005,6 +1005,33 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Essayé contre un vrai inventaire lancé en local sur son instantané (1009 offres) : filtres,
       refus d'un filtre inconnu ou d'une valeur suspecte, clé refusée, adresse non https.
 
+54. **Le paquet `code` : Fleet lance des sessions Claude Code** (2026-12-17, PRD jalon Sc, S-8 et
+    S-9 ; décision de Fred du 16/12 : « Fleet lancera des sessions Claude Code (conteneurs,
+    branches, en parallèle) ; fusion et déploiement restent à Fred »). Remplace, pour le code,
+    le connecteur `claude` sans outils (`src/model/cli.rs`), qui reste celui des agents.
+    - `code-image` (image `talixio-code:<version du paquet>`, Claude Code à version fixée :
+      R243), `code-start <projet> <sujet> <consigne>` (rend un identifiant `cs-…` tout de suite),
+      `code-status`, `code-result` ; rôle `code/lead`. Projets : liste de l'exploitant
+      (`CODE_PROJECTS`), jamais une adresse donnée par un agent.
+    - Dans le conteneur : le script (root, peu de capacités) lit le fichier de session copié
+      avant le démarrage (ni ligne de commande ni environnement visible par `docker inspect`),
+      clone, crée `fleet/<sujet>-<date>`, lance Claude Code sous un compte sans droit, sans
+      capacité, avec des réglages imposés (`/etc/claude-code/managed-settings.json`). Le jeton
+      git reste dans un fichier que seul root lit : Claude Code ne le voit pas et ne peut pas
+      pousser. À la fin, le script valide le reste et pousse `HEAD:refs/heads/fleet/…`, jamais en
+      force, jamais une autre référence (R234).
+    - Plafonds : `CODE_MAX_PARALLEL` sessions à la fois sur ce Docker (2 par défaut, 16 au plus),
+      `CODE_MAX_MINUTES` par session (120, 480 au plus), 4 Gio et 2 processeurs chacune.
+    - Limites dites : le jeton de Claude Code est dans le conteneur (il en a besoin) ; le réseau
+      de la session est ouvert ; la vraie barrière est la branche principale protégée côté
+      serveur git et un jeton qui ne pousse que des branches (revue 2, n° 9). Docker à part (i3
+      ou VM), jamais celui du maître.
+    - Essayé : script de session lancé en root avec un faux `claude` et un dépôt local
+      (`tests/code_pack.rs`, ignoré hors root) ; `code-start` avec un faux `docker` (refus d'un
+      projet hors liste, d'un sujet mal formé, plafond atteint ; aucun jeton sur une ligne de
+      commande). Pas encore avec un vrai Docker ni l'abonnement (S-10, S-14 sur les machines de
+      Fred).
+
 ## 5. Architecture
 
 ```

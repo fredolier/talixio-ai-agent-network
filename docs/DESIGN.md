@@ -436,7 +436,7 @@ Manifest fields are single-line, bounded and free of control characters, or the 
 | `pack tui` | Full-screen browser over the same operations and checks: `i` install, `r` remove, `v` verify, `q` quit, each change confirmed explicitly. It shows whether the source is signed and how much of a pack's text has been read. |
 | `pack keygen --out <file>`, `pack publish --from <packs> --out <dir> --key-file <file>` | For publishers: create a signing key (private part in a 0600 file) and write a signed repository. |
 
-Sources: the packs embedded in the executable (`catalogue`, `audit`, `notify`, `inventory`, `docker`, `task`, `workshop`), a local directory
+Sources: the packs embedded in the executable (`catalogue`, `audit`, `notify`, `inventory`, `code`, `docker`, `task`, `workshop`), a local directory
 (`--from`, unsigned), or a signed repository (`--depot` with `--key`). Destination: `--dir`,
 `TALIXIO_PACKS`, or `/opt/talixio/packs` as root with the dedicated account. An installed role is
 named `pack/role`: `spawn_agent` with that name gives the child the role's instructions and
@@ -553,6 +553,22 @@ operator's secret with a setting beside it (`INVENTORY_API_KEY`, `INVENTORY_URL`
 plain http on the same machine only); no redirect is followed; provider text is printed as
 bounded, printable data. Read only: nothing in the pack orders or rents anything. Tried
 against a real inventory running locally on its published snapshot.
+
+**The `code` pack.** Starts Claude Code sessions on projects the operator lists
+(`CODE_PROJECTS`), each in a disposable container built from the pack's own Dockerfile
+(`code-image`, image `talixio-code:<pack version>`, Claude Code at a pinned version). `code-start
+<project> <topic> <brief>` returns at once with a session id; `code-status` and `code-result`
+follow it. Inside, a script running as root with few capabilities reads the session's file
+(copied in before start, never on a command line or in the container's environment), clones,
+creates `fleet/<topic>-<date>`, and runs Claude Code as an account without rights, with no
+capability and managed settings it cannot change. The git token stays in a root-only file and
+is handed to git by a root-only helper: Claude Code never sees it and cannot push. When Claude
+Code ends (or `CODE_MAX_MINUTES` passes), the script commits what is left and pushes
+`HEAD:refs/heads/fleet/…` to the listed address, never forced. `CODE_MAX_PARALLEL` caps running
+sessions on that Docker. Stated limits: Claude Code's own token is in the container (it needs
+it); the session's network is open; the protected main branch on the git server is the real
+barrier. Tested with a fake `claude` and a local repository; not yet with a real Docker and
+subscription.
 
 ## 5. Operating modes
 

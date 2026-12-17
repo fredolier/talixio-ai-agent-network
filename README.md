@@ -79,6 +79,10 @@ A few intended uses; the first two have been tried, the others are what the tool
 - **Sending work out.** The bundled `notify` pack sends a file by e-mail or posts a text to a
   Slack, Discord or Teams channel. An agent chooses the file; the recipients and the channel
   are yours, set once with the secret.
+- **Development by Claude Code sessions.** The bundled `code` pack starts Claude Code sessions
+  on projects you list, each in a disposable container with a fresh clone and a branch of its
+  own; the session pushes that branch only, and you review and merge. A cap on sessions at once
+  shares the subscription.
 - **Choosing where to host.** The bundled `inventory` pack reads a
   [Talixio Inventory](https://github.com/fredolier/talixio-cloud-inventory) (European cloud and
   dedicated-server offers: price, size, region, availability) and its `scout` role proposes two
