@@ -74,9 +74,22 @@ fn all(node: &Node, limit: usize) -> Vec<Mission> {
     node.store.missions(limit).into_iter().filter_map(|text| serde_json::from_str(&text).ok()).collect()
 }
 
-/// The missions still running.
+/// How long a mission may run before it is closed as `expired` (one left behind by a restart
+/// would otherwise hold a slot for ever).
+pub const MAX_AGE_MS: u64 = 7 * 24 * 3600 * 1000;
+
+/// The missions still running; those past `MAX_AGE_MS` are closed on the way.
 pub fn running(node: &Node) -> Vec<Mission> {
-    all(node, 1000).into_iter().filter(|m| m.state == "running").collect()
+    let now = crate::now_ms();
+    let (live, old): (Vec<Mission>, Vec<Mission>) =
+        all(node, 1000).into_iter().filter(|m| m.state == "running").partition(|m| now.saturating_sub(m.created_ms) < MAX_AGE_MS);
+    for mission in old {
+        let id = mission.id.clone();
+        if close(node, mission, "expired", "closed after seven days without an end".into(), None).is_ok() {
+            node.emit("input", format!("mission {id} expired after seven days"));
+        }
+    }
+    live
 }
 
 fn last_event(node: &Node) -> u64 {

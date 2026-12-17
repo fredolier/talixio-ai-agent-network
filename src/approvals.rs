@@ -21,6 +21,9 @@ use crate::node::Node;
 pub const TIMEOUT: Duration = Duration::from_secs(3600);
 /// Requests waiting at once, at most, in the whole tree.
 pub const MAX_PENDING: usize = 50;
+/// Requests waiting at once, at most, coming through one child (at every level of the tree): a
+/// looping or hostile branch cannot take every slot nor flood the person.
+pub const MAX_PER_CHILD: usize = 5;
 /// Requests kept and listed, answered or not.
 const KEPT: usize = 500;
 
@@ -45,6 +48,13 @@ impl Ask {
         self.args = self.args.iter().take(64).map(|a| crate::clean(a, 500, false)).collect();
         self.reason = crate::clean(&self.reason, 1000, true);
         self
+    }
+
+    /// Whether the person would see exactly what runs: no argument cut, dropped or cleaned of a
+    /// character. A run that cannot be shown faithfully is refused, never asked for.
+    pub fn faithful(&self) -> bool {
+        let shown = self.clone().bounded();
+        shown.program == self.program && shown.args == self.args
     }
 }
 
@@ -78,6 +88,9 @@ fn load(node: &Node, id: &str) -> Option<Request> {
 
 /// At the master: records the request and waits for a person's answer. `Ok` means approved.
 pub async fn wait(node: &Arc<Node>, ask: Ask, via: String) -> Result<(), String> {
+    if !ask.faithful() {
+        return Err("this run cannot be shown to a person as it is (too many or too long arguments, or control characters): refused".into());
+    }
     let ask = ask.bounded();
     let (id, rx) = {
         let mut waiting = node.approvals.lock().unwrap();
@@ -93,7 +106,7 @@ pub async fn wait(node: &Arc<Node>, ask: Ask, via: String) -> Result<(), String>
     save(node, &request);
     node.emit(
         "approval",
-        format!("approval {id} asked by « {} »: {} {}", ask.agent, ask.program, ask.args.join(" ")),
+        format!("approval {id} asked by « {} » (via {}): {} {}", ask.agent, request.via, ask.program, serde_json::to_string(&ask.args).unwrap_or_default()),
     );
     let answer = tokio::time::timeout(TIMEOUT, rx).await;
     node.approvals.lock().unwrap().remove(&id);
@@ -151,4 +164,23 @@ pub fn list(node: &Node) -> Value {
     let all: Vec<Value> = node.store.approvals(200).iter().filter_map(|t| serde_json::from_str::<Request>(t).ok()).map(|r| view(node, &r)).collect();
     let pending = all.iter().filter(|r| r["state"] == "pending").count();
     json!({ "approvals": all, "pending": pending, "timeout_s": TIMEOUT.as_secs() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Ask;
+
+    fn ask(args: Vec<String>) -> Ask {
+        Ask { agent: "a".into(), program: "/opt/packs/mail/send".into(), args, reason: String::new() }
+    }
+
+    #[test]
+    fn a_run_that_cannot_be_shown_as_it_is_is_never_asked_for() {
+        assert!(ask(vec!["hello".into(), "a b".into()]).faithful());
+        // a hidden header, a zero-width character, an argument cut, an argument dropped
+        assert!(!ask(vec!["subject\nBcc: someone@example.org".into()]).faithful());
+        assert!(!ask(vec!["pay\u{200B}ee".into()]).faithful());
+        assert!(!ask(vec!["x".repeat(501)]).faithful());
+        assert!(!ask((0..65).map(|i| i.to_string()).collect()).faithful());
+    }
 }

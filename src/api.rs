@@ -315,13 +315,15 @@ async fn events(State(app): State<App>, headers: HeaderMap, Query(q): Query<Afte
     let live = BroadcastStream::new(log.live.subscribe());
     let replay = log.after(q.after, usize::MAX);
     let mut last = replay.last().map(|e| e.id).unwrap_or(q.after);
+    // a token removed while the stream is open stops it at the next event
+    let (still, still_headers) = (app.clone(), headers.clone());
     let stream = futures_util::stream::iter(replay).chain(live.filter_map(move |event| {
         let fresh = event.ok().filter(|e| e.id > last);
         if let Some(event) = &fresh {
             last = event.id;
         }
         async move { fresh }
-    }));
+    }).take_while(move |_| std::future::ready(authorize(&still, &still_headers, Scope::Read).is_ok())));
     let stream: std::pin::Pin<Box<dyn Stream<Item = Result<Event, Infallible>> + Send>> = Box::pin(stream.map(|event| {
         Ok(Event::default().id(event.id.to_string()).event(event.kind.clone()).data(serde_json::to_string(&event).unwrap_or_default()))
     }));

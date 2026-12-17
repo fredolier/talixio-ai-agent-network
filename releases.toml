@@ -7,6 +7,24 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.34.1"
+date = "2026-12-17"
+title = "Corrections de la revue de sécurité indépendante"
+summary = "Le jeton git d'une session de code ne peut plus être détourné par le modèle ; ce que vous approuvez est exactement ce qui tourne."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Paquet `code` : le modèle pouvait réécrire la configuration git du dépôt où la session poussait, et envoyer la poussée, avec le jeton, ailleurs. La session pousse maintenant depuis sa propre copie, à partir du travail rendu en paquet git, après avoir arrêté tous les process du modèle."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Accords : une commande dont les arguments ne peuvent pas être montrés tels quels est refusée sans être demandée ; 5 demandes en attente au plus par branche ; le chemin de la demande est au journal."
+
+[[release.changes]]
+kind = "correction"
+text = "Un jeton retiré arrête son flux d'évènements ouvert ; le nom « owner » est réservé ; l'accord d'une commande de paquet est recopié dans les cibles ; une mission se ferme seule après sept jours ; `code-start` compte aussi les sessions qui démarrent."
+
+[[release]]
 version = "0.34.0"
 date = "2026-12-17"
 title = "Paquet code : des sessions Claude Code lancées par la grappe"

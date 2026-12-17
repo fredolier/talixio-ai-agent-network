@@ -77,9 +77,12 @@ pub struct Caller {
 }
 
 /// The scoped tokens of a master, read again when their file changes.
+/// Time, size and inode of the token file.
+type Stamp = (SystemTime, u64, u64);
+
 pub struct Tokens {
     path: PathBuf,
-    cache: Mutex<(Option<SystemTime>, Vec<Entry>)>,
+    cache: Mutex<(Option<Stamp>, Vec<Entry>)>,
 }
 
 fn digest(token: &str) -> String {
@@ -97,7 +100,7 @@ impl Tokens {
         if given.len() < 32 {
             return None;
         }
-        let modified = std::fs::symlink_metadata(&self.path).ok().and_then(|m| m.modified().ok());
+        let modified = stamp(&self.path);
         let mut cache = self.cache.lock().unwrap();
         if cache.0 != modified {
             cache.1 = match modified {
@@ -122,6 +125,17 @@ impl Tokens {
         }
         found
     }
+}
+
+/// What tells a changed file: time, size and, where there is one, the inode (a save renames a new
+/// file into place, so a remove within the same clock tick is still seen).
+fn stamp(path: &Path) -> Option<Stamp> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    #[cfg(unix)]
+    let inode = std::os::unix::fs::MetadataExt::ino(&meta);
+    #[cfg(not(unix))]
+    let inode = 0;
+    Some((meta.modified().ok()?, meta.len(), inode))
 }
 
 /// Reads the token file; it must be a private regular file.
@@ -154,6 +168,9 @@ fn save(path: &Path, entries: &[Entry]) -> Result<(), String> {
 }
 
 fn valid_name(name: &str) -> Result<(), String> {
+    if name.eq_ignore_ascii_case("owner") {
+        return Err("« owner » names the master's own token: choose another name".into());
+    }
     if name.is_empty() || name.len() > MAX_NAME || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.') {
         return Err(format!("a token name is 1 to {MAX_NAME} letters, digits, « - », « _ » or « . »"));
     }
@@ -204,6 +221,14 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         crate::os::make_private(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn no_scoped_token_takes_the_owners_name() {
+        let dir = std::env::temp_dir().join(format!("tx-owner-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(add(&dir, "owner", Scope::Read).is_err() && add(&dir, "Owner", Scope::Read).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

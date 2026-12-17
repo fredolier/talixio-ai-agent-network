@@ -352,7 +352,11 @@ it once (`POST /api/approvals/{id}`). A refusal, no answer within an hour, a cut
 master restart means the command does not run. The program is checked again after the answer.
 The flag cannot be dropped on the way down: a parent cannot hand a gated command to a child
 without it. The request's text (arguments, reason) comes from an agent and is shown as
-untrusted data. At most 50 requests wait at once.
+untrusted data. A run whose arguments cannot be shown as they are (more than 64, longer than
+500 characters, or with control or invisible characters) is refused without asking. At most 50
+requests wait at once, and at most 5 through any one child at each level. Stated limit: a parent
+relays its child's answer, so a compromised intermediate host can answer for its own branch, over
+which it already has authority; a signature by the master is planned.
 
 ### 3.8 Text sanitisation
 
@@ -567,7 +571,10 @@ Code ends (or `CODE_MAX_MINUTES` passes), the script commits what is left and pu
 `HEAD:refs/heads/fleet/…` to the listed address, never forced. `CODE_MAX_PARALLEL` caps running
 sessions on that Docker. Stated limits: Claude Code's own token is in the container (it needs
 it); the session's network is open; the protected main branch on the git server is the real
-barrier. Tested with a fake `claude` and a local repository; not yet with a real Docker and
+barrier. The deny rules in Claude Code's managed settings are a guide for the model, not a
+barrier. Root's git never runs in the tree the model wrote: the model's work comes back as a
+bundle, fetched into root's own bare copy and pushed from there, after every process of the
+agent's account is stopped, so the model's git configuration cannot redirect the push. Tested with a fake `claude` and a local repository; not yet with a real Docker and
 subscription.
 
 ## 5. Operating modes

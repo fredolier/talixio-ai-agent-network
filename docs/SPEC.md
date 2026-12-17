@@ -1245,9 +1245,33 @@ les seules options passées à `claude`, sans contrôle de ce qu'il fait réelle
 | K11 | Basse | `<état>/claude` pouvait être un lien symbolique posé avant le démarrage. | ✅ Refusé au démarrage. |
 | K12 | Basse | Une invite commençant par « / » pouvait être prise pour une commande de `claude`. | ✅ Jamais en tête d'invite (et `--disable-slash-commands`). |
 
+### Vingt-septième passe (2026-12-17) : revue indépendante des versions 0.32.0 à 0.34.0 (décisions 52 à 54)
+
+Revue indépendante (relecteur qui n'a pas écrit le code, lecture du code et non des conclusions
+de l'auteur), avec preuves sur la faille critique. Tenu : chaque route a sa portée ; jetons de
+244 bits aléatoires, empreintes seulement, comparaison en temps constant, fichier privé ; accord
+à usage unique, programme revérifié, accord qui ne se perd pas en descendant ; SQL paramétré,
+tables bornées ; missions et messages encadrés par le nonce ; un jeton `message` n'atteint
+aucune route d'administration ; entrées du paquet `code` vérifiées, secrets hors des lignes de
+commande et de `docker inspect`.
+
+| N° | Gravité | Constat | Traitement |
+|---|---|---|---|
+| K1 | Critique | Paquet `code` : le modèle possédait `.git/config` du dépôt dans lequel root poussait ensuite ; `pushInsteadOf` ou `pushurl` envoyaient la poussée, et le jeton git, ailleurs (reproduit). Un process laissé par le modèle pouvait aussi changer la configuration pendant que root travaillait. | ✅ Root ne fait plus jamais tourner git dans l'arbre du modèle : copie nue à root (700), travail rendu en paquet (`git bundle`) relu comme une donnée, poussée depuis la copie de root ; git de root sans configuration système ni globale ni crochet ; tous les process du compte de l'agent tués avant ; `askpass` ne répond qu'à l'hôte du projet. `tests/code_pack.rs` rejoue l'attaque (échoue avant le correctif). |
+| K2 | Moyenne | Ce que la personne approuve n'est pas forcément ce qui tourne : arguments au-delà de 64 ou de 500 caractères coupés, caractères de contrôle ôtés à l'affichage, mais lancés tels quels. | ✅ Une demande qui ne se montre pas telle quelle est refusée sans être posée ; arguments affichés en JSON au journal ; test unitaire. |
+| K3 | Moyenne | Une seule branche pouvait occuper les 50 places d'attente pendant une heure. | ✅ 5 demandes en attente au plus par enfant, à chaque niveau de l'arbre. |
+| K4 | Moyenne | Un parent intermédiaire compromis peut répondre « oui » à son enfant sans que le maître l'ait dit. | 📌 Limite dite : un parent a déjà autorité sur sa branche (D4). Signature du maître sur `(id, empreinte de la commande, décision)` : à faire. Le chemin `via` est maintenant au journal. |
+| K5 | Moyenne | Paquet `code` : le jeton de Claude Code est dans l'environnement du modèle, réseau ouvert ; les refus de `managed-settings.json` se contournent (`env git push`). | 📌 Dit dans le guide et `DESIGN.md` : ces refus sont une aide, pas une barrière. Sorties réseau sur liste : à faire. |
+| K6 | Basse | Un jeton retiré continuait de recevoir le flux SSE ; un ajout puis un retrait dans le même tic d'horloge passait inaperçu. | ✅ Le flux s'arrête au prochain évènement ; le cache suit aussi la taille et l'inode. |
+| K7 | Basse | Un jeton pouvait s'appeler `owner` et passer pour le jeton du maître. | ✅ Nom réservé ; test unitaire. |
+| K8 | Basse | Deux `code-start` simultanés passaient tous deux le plafond ; les conteneurs créés non démarrés n'étaient pas comptés. | ✅ Verrou, et décompte des conteneurs créés, en marche ou en redémarrage. |
+| K9 | Basse | `approval` d'une commande de paquet n'était pas recopié dans une règle de cible explicite (pas de contournement : `check_grant` le tenait). | ✅ Recopié (une cible peut en ajouter, jamais en ôter). |
+| K10 | Basse | Fichier `__pycache__` commité dans le paquet `inventory`. | ✅ Retiré, ignoré. |
+| K11 | Basse | Une mission laissée par un redémarrage occupait une place pour toujours ; le plafond quotidien `claude` repart à zéro au redémarrage. | ✅ Mission close `expired` après sept jours. 📌 Plafond quotidien en mémoire : dit. |
+
 ### Vingt-sixième passe (2026-12-17) : jetons à portée, missions, dépense, accords (décision 52)
 
-Relecture par l'auteur des changements, **pas encore une revue indépendante** (à faire).
+Relecture par l'auteur des changements ; la revue indépendante est la vingt-septième passe.
 
 | N° | Gravité | Constat | Traitement |
 |---|---|---|---|

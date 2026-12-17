@@ -122,6 +122,8 @@ pub struct Node {
     pub mission: Mutex<Mission>,
     /// The master's runs waiting for a person's approval (D9), by request id.
     pub approvals: Mutex<BTreeMap<String, tokio::sync::oneshot::Sender<Result<(), String>>>>,
+    /// Approval requests waiting, per child they came through.
+    pub approval_waits: Mutex<BTreeMap<String, usize>>,
 }
 
 /// L'état de la mission en cours d'un agent.
@@ -405,6 +407,7 @@ impl Node {
             tree_dirty: Notify::new(),
             mission: Mutex::new(Mission::default()),
             approvals: Mutex::default(),
+            approval_waits: Mutex::default(),
         };
         Ok((Arc::new(node), rx))
     }
@@ -459,6 +462,7 @@ impl Node {
             tree_dirty: Notify::new(),
             mission: Mutex::new(Mission::default()),
             approvals: Mutex::default(),
+            approval_waits: Mutex::default(),
         };
         Ok((Arc::new(node), rx))
     }
@@ -724,7 +728,6 @@ impl Node {
     /// A child's request for an approval: checked against the child's own rights, then passed
     /// up with the name of the child it came through. No agent answers for a person.
     pub async fn approval_for_child(self: &Arc<Self>, child_id: &str, ask: crate::approvals::Ask, via: &str) -> Result<(), String> {
-        let ask = ask.bounded();
         let name = {
             let children = self.children.lock().unwrap();
             let child = children.get(child_id).ok_or("unknown child")?;
@@ -737,11 +740,30 @@ impl Node {
             }
             child.name.clone()
         };
+        if !ask.faithful() {
+            return Err("this run cannot be shown to a person as it is: refused".into());
+        }
         let via = if via.is_empty() { crate::clean(&name, 80, false) } else { format!("{} > {}", crate::clean(&name, 80, false), crate::clean(via, 300, false)) };
-        match &self.uplink {
+        {
+            let mut waits = self.approval_waits.lock().unwrap();
+            let count = waits.entry(child_id.to_string()).or_default();
+            if *count >= crate::approvals::MAX_PER_CHILD {
+                return Err(format!("{} approvals from this branch are already waiting: try again later", crate::approvals::MAX_PER_CHILD));
+            }
+            *count += 1;
+        }
+        let result = match &self.uplink {
             None => crate::approvals::wait(self, ask, via).await,
             Some(uplink) => uplink.approval_request(ask, via).await,
+        };
+        let mut waits = self.approval_waits.lock().unwrap();
+        if let Some(count) = waits.get_mut(child_id) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                waits.remove(child_id);
+            }
         }
+        result
     }
 
     /// Answers a request for secrets: the master from its vault, sealed for the asker; any

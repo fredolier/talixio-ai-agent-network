@@ -937,6 +937,9 @@ async fn run_command(node: &Arc<Node>, input: &Value) -> Result<String, String> 
             args: args.clone(),
             reason: input["reason"].as_str().unwrap_or("").to_string(),
         };
+        if !ask.faithful() {
+            return Err("not run: this command needs a person's approval, and its arguments cannot be shown as they are (more than 64, longer than 500 characters, or with control characters)".into());
+        }
         node.emit("tool", format!("waiting for a person to approve {} {}", ask.program, ask.args.join(" ")));
         node.approval(ask).await.map_err(|e| format!("not run: {e}"))?;
         // the program is checked again: it may have been replaced while the person read
