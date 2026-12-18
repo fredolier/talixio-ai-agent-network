@@ -148,6 +148,9 @@ master deploys to a target; descendants of a deployed agent are created on that 
 The deployment executable is fully static (`x86_64-unknown-linux-musl`), so the target's
 distribution does not matter (Decision 21).
 
+A first setup with Talixio AI Assistant and code sessions is scripted in `scripts/setup/` (master as a service, the sessions'
+machine, the secrets from one file, an end-to-end check): see `docs/GETTING-STARTED.md`.
+
 ### 2.5 State on disk
 
 Everything lives under `state_dir` (mode 0700), which no agent tool can reach.

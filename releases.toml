@@ -16,6 +16,10 @@ summary = "Le paquet `watch` dit, sans modèle, ce qui a changé dans les listes
 kind = "nouveau"
 text = "Paquet embarqué `watch` : commande `new-models` (nouveaux modèles, modèles disparus, prix qui bougent, depuis OpenRouter et models.dev) et rôle `watch/lookout`, qui dépose des propositions de routes au carnet."
 
+[[release.changes]]
+kind = "amélioration"
+text = "Mise en place en quatre scripts (`scripts/setup/`) : le maître en service, la machine des sessions de code, les secrets depuis un fichier, et une vérification de bout en bout."
+
 [[release]]
 version = "0.40.0"
 date = "2026-12-18"

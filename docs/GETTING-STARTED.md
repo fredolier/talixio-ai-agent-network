@@ -4,6 +4,21 @@ This walks through a first real setup, in order: where to put the master, how Ta
 Assistant reaches it, and how the `code` pack starts Claude Code sessions on a separate Docker.
 Each step says how to check it before going on.
 
+## The quick path: four scripts
+
+`scripts/setup/` does steps 1 to 5 below for a Debian or Ubuntu master and sessions' machine, and
+checks the result. Each script is safe to run again.
+
+| Where | Command | What it does |
+|---|---|---|
+| master (root) | `bash fleet-master.sh` | installs talixio-agent 0.41.0 or newer (`--from-source` builds it when no such release is published), writes and checks a configuration, installs the service and the packs `code`, `assistant`, `watch`, `oversight`, `publish`, makes the sessions' ssh key and the assistant's token, and prints what to copy |
+| sessions' machine (root) | `bash fleet-sessions-host.sh '<key>'` | Docker, an account `fleet` that may use it, the master's key (`--from <address>` to accept it from one address only), ssh by key only, a first container; prints `CODE_SSH_HOST`, `CODE_SSH_HOSTKEY` and how many sessions fit |
+| master (root) | `bash fleet-secrets.sh` | reads `/root/fleet-setup/fleet.env` (model: `fleet.env.example`) and saves each secret on the master, tied to its command and role, through the API on the loopback |
+| master (root) | `bash fleet-check.sh` | checks the service, version, packs, the assistant's token, a connected model, the secrets, ssh and Docker on the sessions' machine (host key checked), the sessions' image, and for each GitHub project that the token reads and may push and that the main branch is protected; changes nothing |
+
+What stays by hand: a model provider on the master's interface, the three values in the assistant,
+the git token and branch protection on the forge, `claude setup-token`, and « run code-image ».
+
 ## 0. Choose the machines
 
 | Role | What it needs | A good fit |
