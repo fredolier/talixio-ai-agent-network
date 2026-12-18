@@ -29,14 +29,16 @@ diagnose() {
 '
     journalctl -u talixio-agent -n 80 --no-pager 2>/dev/null | cut -c1-400 || true
     echo "--- stand-ins (last events)"; tail -n 40 "$DIR/events.jsonl" | cut -c1-600 || true
+    command -v docker >/dev/null || return 0
     echo "--- containers"; docker ps -a --filter label=talixio.code || true
     for c in $(docker ps -aq --filter label=talixio.code); do docker logs --tail 40 "$c" 2>&1 | cut -c1-300; done
 }
 trap diagnose EXIT
+trap 'printf "\nREHEARSAL FAILED at line %s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
 
 step "The forge: its CA, its certificate for the address sessions reach it at, a project"
 # where session containers reach the host: docker0, or Docker's default when fleet-sessions-host.sh installs it later
-bridge="$(ip -4 -o addr show docker0 2>/dev/null | awk '{ print $4 }' | cut -d/ -f1)"
+bridge="$(ip -4 -o addr show docker0 2>/dev/null | awk '{ print $4 }' | cut -d/ -f1 || true)"
 bridge="${bridge:-172.17.0.1}"
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=rehearsal CA" -keyout "$DIR/ca.key" -out "$DIR/ca.crt" 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -subj "/CN=forge" -keyout "$DIR/forge.key" -out "$DIR/forge.csr" 2>/dev/null
