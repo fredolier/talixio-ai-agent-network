@@ -11,10 +11,10 @@
 # Nothing secret leaves this machine: the token and the private key stay in /root/fleet-setup.
 set -euo pipefail
 
-NEED="0.41.0"                       # the first version with every pack this setup installs
+NEED="0.49.0"                       # the first version with every pack this setup installs
 REPO="fredolier/talixio-ai-agent-network"
 BRANCH="${FLEET_BRANCH:-claude/festive-einstein-nmuytx}"   # for --from-source
-PACKS=(code assistant watch oversight publish)
+PACKS=(code assistant watch oversight publish infra prospect)
 SETUP=/root/fleet-setup
 EXE=/opt/talixio/talixio-agent
 CONFIG=/etc/talixio/talixio.toml
@@ -33,7 +33,7 @@ done
 
 say() { printf '\n== %s\n' "$*"; }
 die() { printf 'STOP: %s\n' "$*" >&2; exit 1; }
-newer_or_same() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n1)" = "$2" ]; }   # $1 >= $2
+newer_or_same() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | sed -n 1p)" = "$2" ]; }   # $1 >= $2
 
 say "Checks"
 [ "$(id -u)" = 0 ] || die "run as root (sudo bash $0)"
@@ -45,6 +45,11 @@ mem_mb=$(awk '/MemTotal/ { print int($2 / 1024) }' /proc/meminfo)
 if ss -ltn 2>/dev/null | awk '{ print $4 }' | grep -q ":$PORT\$" && ! systemctl is-active -q "$ACCOUNT" 2>/dev/null; then
     die "port $PORT is already taken by another program"
 fi
+for d in / /opt; do   # the service refuses to install under a folder another account can change: say it now, not 15 minutes later
+    [ -d "$d" ] || continue
+    [ "$(stat -c %u "$d")" = 0 ] && [ $(( 0$(stat -c %a "$d") & 022 )) = 0 ] \
+        || die "$d can be changed by an account other than root ($(stat -c '%U %a' "$d")); fix: chown root:root $d && chmod go-w $d"
+done
 echo "ok: Linux $(uname -m), ${mem_mb} MB, systemd, apt"
 
 say "Tools the packs use (curl, ssh, python3)"

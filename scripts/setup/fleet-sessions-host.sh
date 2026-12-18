@@ -6,11 +6,28 @@
 #   sudo bash fleet-sessions-host.sh 'ssh-ed25519 AAAA… fleet-master@nas'
 #   sudo bash fleet-sessions-host.sh 'ssh-ed25519 AAAA…' --from 203.0.113.7   # ssh only from that address
 #
+#   sudo bash fleet-sessions-host.sh --revoke                     # the master's access withdrawn, sessions stopped
+#
 # Running it again is safe. At the end it prints the two settings for the master's fleet.env
 # (CODE_SSH_HOST, CODE_SSH_HOSTKEY) and how many sessions this machine can hold at once.
 set -euo pipefail
 
 ACCOUNT=fleet
+# PRD S-15: the key is revocable at any time from this machine: the master can do nothing here without it
+if [ "${1:-}" = --revoke ]; then
+    [ "$(id -u)" = 0 ] || { echo "STOP: run as root" >&2; exit 1; }
+    home="$(getent passwd "$ACCOUNT" | cut -d: -f6)" || { echo "no account $ACCOUNT here: nothing to revoke"; exit 0; }
+    [ -f "$home/.ssh/authorized_keys" ] && : > "$home/.ssh/authorized_keys"
+    pkill -u "$ACCOUNT" -x sshd 2>/dev/null || true   # its open connections, if any
+    if command -v docker >/dev/null; then
+        ids="$(docker ps -q --filter label=talixio.code)"
+        # shellcheck disable=SC2086
+        [ -z "$ids" ] || docker stop -t 10 $ids >/dev/null
+    fi
+    echo "ok: the master's key no longer logs in as $ACCOUNT, and no code session runs here."
+    echo "To let it back in: sudo bash $0 '<its public key>' (a new key from the master, if this one may have leaked)."
+    exit 0
+fi
 key="${1:-}"
 from=""
 shift || true
@@ -76,7 +93,7 @@ echo "ok: $ACCOUNT runs containers"
 sessions=$(( (mem_gb - 2) / 4 )); [ $(( cpus / 2 )) -lt "$sessions" ] && sessions=$(( cpus / 2 ))
 [ "$sessions" -lt 1 ] && sessions=1
 [ "$sessions" -gt 4 ] && sessions=4
-port="$(sshd -T 2>/dev/null | awk '/^port / { print $2; exit }')"
+port="$(sshd -T 2>/dev/null | awk '/^port / && !p { print $2; p = 1 }')"   # no early exit: sshd would die of SIGPIPE under pipefail
 ip4="$(hostname -I | awk '{ print $1 }')"
 hostkey="$(awk '{ print $1" "$2 }' /etc/ssh/ssh_host_ed25519_key.pub)"
 cat <<DONE

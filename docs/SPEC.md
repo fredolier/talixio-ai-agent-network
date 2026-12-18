@@ -1362,6 +1362,21 @@ Demandé le 2026-11-20. Rien n'est codé.
       présentée comme matière et jamais comme consigne. Limites dites : France seulement ; le registre ne donne ni site
       ni courriel (c'est voulu : aucune adresse n'est devinée) ; plafond de 7 requêtes par seconde du registre, tenu
       par la consigne du rôle et non par la commande. Tests : `tests/prospect_pack.rs` (doublure du registre).
+69. **Mesure de charge et comptes révocables sur la machine des sessions** (2026-12-18, v0.50.0, PRD S-14 et S-15 ;
+    S-4, plafond dur des tours `claude` en parallèle, est fait depuis v0.32.0 (`claude_max_parallel`, refus au-delà),
+    et S-12, demande d'un enfant au parent sur un autre enfant, depuis v0.36.0 (décision 55)).
+    - S-14 : `scripts/setup/fleet-measure.sh [minutes]` (root, sur la machine des sessions, pendant que des sessions
+      travaillent) relève toutes les 10 s la charge et la mémoire de la machine et de chaque session (`docker stats`),
+      écrit un CSV et conclut sur le `CODE_MAX_PARALLEL` que la machine tient (mémoire : la session la plus lourde
+      vue, 2 Go gardés pour le système ; CPU : l'usage moyen d'une session ; 8 au plus). Lecture seule. La mesure
+      réelle sur le NAS, l'i3 et la VM reste à faire par Fred (ses machines). `code-status` sans argument donne aussi
+      le poids de chaque session en cours et la machine (paquet `code` v7), lisible par le maître.
+    - S-15 : la machine des sessions a déjà un compte dédié `fleet` (Docker seul, clé du maître sans transfert de
+      port ni d'agent, `from=` possible) ; `fleet-sessions-host.sh --revoke` retire la clé du maître, coupe ses
+      connexions et arrête les sessions en cours. Vérifié par la répétition de la CI (la clé entre avant, plus
+      après). Aucun compte n'est créé sur les machines gérées par talixio-debian : Fleet n'y touche pas.
+    - Revue de sécurité : `--revoke` et la mesure ne prennent aucune entrée hors de leurs arguments (motif strict
+      pour les minutes) ; `code-status` n'affiche que des noms de session et des chiffres, filtrés par `plain`.
 
 ## 5. Architecture
 
@@ -1576,6 +1591,19 @@ les seules options passées à `claude`, sans contrôle de ce qu'il fait réelle
 | K10 | Basse | Filtre des secrets de l'environnement sensible à la casse (Windows ne l'est pas). | ✅ Comparaison sans casse. Ce que `claude_env` laisse passer reste à la charge de l'exploitant (noté). |
 | K11 | Basse | `<état>/claude` pouvait être un lien symbolique posé avant le démarrage. | ✅ Refusé au démarrage. |
 | K12 | Basse | Une invite commençant par « / » pouvait être prise pour une commande de `claude`. | ✅ Jamais en tête d'invite (et `--disable-slash-commands`). |
+
+### Vingt-huitième passe (2026-12-18) : revue indépendante des versions 0.42.0 à 0.48.1 (décisions 62 à 67)
+
+Relecteur qui n'a pas écrit le code, sur le diff 23d7e62..58c8a49 (paquets `assistant`, `infra`, `publish`, `code`,
+`scripts/setup`, `src/pack.rs`), en tenant pour hostile toute valeur choisie par le modèle. Aucune faille exploitable
+trouvée. Tenu : les adresses et jetons ne viennent que de l'exploitant (`SAFE_ENV`, redirections refusées) ; les
+arguments du modèle sont bornés par motif ou par `{read}` ; les destinataires de `mail-campaign` ne viennent que des
+listes de l'exploitant, en-têtes sur une ligne ; les règles par projet du paquet `code` ne dépendent d'aucun argument du
+modèle, jetons hors de portée du modèle dans la session ; `open-pr.js` n'envoie le jeton qu'à l'hôte du dépôt ; la sortie
+d'`infra-*` ne peut pas forger une ligne « Proposed action: » (retours à la ligne aplatis). Notes de robustesse, sans
+effet de sécurité : `infra-state` sur un `packages_count` non numérique, `assistant-library` sur une réponse en liste.
+Côté assistant, même revue (1.214.0) : la recherche en mode « demande pour chaque fichier » rendait des extraits sans
+demander (corrigé), l'outil `visibility` n'était pas compté comme source écrite par d'autres (corrigé).
 
 ### Vingt-septième passe (2026-12-17) : revue indépendante des versions 0.32.0 à 0.34.0 (décisions 52 à 54)
 
