@@ -115,6 +115,8 @@ fn a_session_pushes_its_branch_and_the_model_never_holds_the_git_token() {
     assert_eq!(kinds.len(), 3, "{heard:#?}");
     assert!(heard.iter().all(|h| h.contains("authorization: Bearer secret-board-token") || h.contains("Authorization: Bearer secret-board-token")), "{heard:#?}");
     assert!(heard.iter().any(|h| h.contains("Write the notes.")) && heard.iter().any(|h| h.contains("pushed to fleet/notes-1")) && heard.iter().all(|h| h.contains("cs-0123456789ab")), "{heard:#?}");
+    // and what the session cost, for the board's share of the week among every session
+    assert!(heard.iter().any(|h| h.contains("POST /api/agents/usage") && h.contains("\"cost\":0.42") && h.contains("\"duration_ms\":60000") && h.contains("\"agent\":\"fleet\"")), "{heard:#?}");
     // the script pushed the session's branch, with the model's commit and what it left
     let log = git(&origin, &["log", "--oneline", "fleet/notes-1"]);
     assert!(log.contains("add notes") && log.contains("work left uncommitted"), "{log}");

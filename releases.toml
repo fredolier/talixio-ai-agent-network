@@ -7,6 +7,16 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.37.1"
+date = "2026-12-18"
+title = "Le coût de chaque session de code au tableau de l'assistant"
+summary = "Une session du paquet `code` envoie ce qu'elle a coûté au tableau des agents de l'assistant, qui partage la semaine du forfait entre toutes les sessions."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Paquet `code` version 4 : à la fin d'une session, son coût estimé par Claude Code et sa durée partent au tableau (`/api/agents/usage`, agent `fleet`), avec le jeton du tableau, depuis root. Il faut l'assistant 1.150.0 ou plus récent pour les voir."
+
+[[release]]
 version = "0.37.0"
 date = "2026-12-18"
 title = "Plusieurs fournisseurs : routes, plafonds par jour, règle européenne"

@@ -616,7 +616,8 @@ namespace; the script (root) sets a firewall that lets Claude Code's account rea
 address. If either cannot be set up, the session does not start; the hosts refused are in the
 result. Optionally (`CODE_BOARD_URL`, `CODE_BOARD_TOKEN`), the script tells the assistant's agent board,
 as a Claude Code hook would, when the session starts (its brief), ends its work (result, commits,
-branch) and ends; the board token stays in a root-only file. A command receives at most 12
+branch) and ends, and what the session cost (Claude Code's estimate, for the board's share of the
+plan among every session); the board token stays in a root-only file. A command receives at most 12
 secrets and settings (was 8). First setup, in order: `docs/GETTING-STARTED.md`. Tested with a fake `claude` and a local repository; not yet with a real Docker and
 subscription.
 

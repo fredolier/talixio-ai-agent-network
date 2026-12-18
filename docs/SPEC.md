@@ -1036,7 +1036,11 @@ Demandé le 2026-11-20. Rien n'est codé.
       `CODE_BOARD_URL` et `CODE_BOARD_TOKEN`, le script de session (root) envoie au tableau, comme
       un crochet de Claude Code, le début (consigne), la fin du travail (résultat, commits,
       branche) et la fin ; jeton dans un fichier de root, jamais vu de Claude Code (test). Une
-      commande reçoit au plus 12 secrets et réglages (8 avant).
+      commande reçoit au plus 12 secrets et réglages (8 avant). Depuis v0.37.1 (paquet v4), aussi
+      le coût de la session (estimation de Claude Code, durée) vers `/api/agents/usage` : le
+      tableau partage la semaine du forfait entre toutes les sessions (assistant 1.150.0). Revue
+      de sécurité : même destination, même jeton, envoyé par root ; le modèle n'écrit que
+      `claude.json`, dont seuls deux nombres sont repris.
     - Poursuivre une session (2026-12-18, pour remplacer les conteneurs compagnons de Fred, où l'on
       reprend une session) : `code-start <projet> fleet/<sujet>-<date> <consigne>` clone cette
       branche, la session continue et la repousse en avance rapide, jamais en force ; une seule

@@ -71,17 +71,25 @@ else
     boardurl=""
 fi
 unset boardtoken
-# board <event> [text file]: posts {session_id, hook_event_name, cwd, prompt | last_assistant_message}
+# board <event> [text file]: posts {session_id, hook_event_name, cwd, prompt | last_assistant_message};
+# board Cost <claude.json>: posts what the session cost (Claude Code's estimate) to the board's usage,
+# where the week of the plan is shared among every session
 board() {
     [ -n "$boardurl" ] || return 0
     BOARD_URL="$boardurl" BOARD_AUTH="$S/board-auth" EVENT="$1" TEXT_FILE="${2:-}" SID="$session" \
         WHERE="/fleet/${project:-project}" timeout 20 node -e '
 const fs = require("fs"), e = process.env;
 const text = e.TEXT_FILE ? fs.readFileSync(e.TEXT_FILE, "utf8").slice(0, 12000) : "";
-const body = { session_id: e.SID, hook_event_name: e.EVENT, cwd: e.WHERE, agent: "fleet" };
+let body = { session_id: e.SID, hook_event_name: e.EVENT, cwd: e.WHERE, agent: "fleet" }, path = "/api/agents/hook?agent=fleet";
 if (e.EVENT === "UserPromptSubmit") body.prompt = text;
 if (e.EVENT === "Stop") body.last_assistant_message = text;
-fetch(e.BOARD_URL + "/api/agents/hook?agent=fleet", { method: "POST", redirect: "error", signal: AbortSignal.timeout(15000),
+if (e.EVENT === "Cost") {
+  let r = {}; try { r = JSON.parse(text); } catch (x) { process.exit(0); }
+  const cost = Number(r.total_cost_usd), ms = Math.round(Number(r.duration_ms));
+  if (!Number.isFinite(cost) || cost < 0) process.exit(0);
+  body = { agent: "fleet", session: e.SID, cost, duration_ms: Number.isFinite(ms) && ms > 0 ? ms : 0 }; path = "/api/agents/usage";
+}
+fetch(e.BOARD_URL + path, { method: "POST", redirect: "error", signal: AbortSignal.timeout(15000),
   headers: { "Authorization": fs.readFileSync(e.BOARD_AUTH, "utf8"), "X-Talixio-Machine": "fleet", "Content-Type": "application/json" },
   body: JSON.stringify(body) }).catch(() => {});' >/dev/null 2>&1 || true
 }
@@ -200,6 +208,7 @@ if [ -n "$boardurl" ]; then
     printf '%s\n\n%s; %s\n%s' "$summary" "$outcome" "$pushed" "${commits:+commits:
 $commits}" > "$S/board-text"
     board Stop "$S/board-text"
+    board Cost "$S/claude.json"
     board SessionEnd
     rm -f "$S/board-text"
 fi
