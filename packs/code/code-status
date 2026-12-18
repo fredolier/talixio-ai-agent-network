@@ -6,7 +6,7 @@ ME=code-status
 if [ $# -eq 0 ]; then
     # the operator's projects, by name and rules (never the token; the addresses are the operator's own list)
     IFS=';' read -r -a entries <<< "${CODE_PROJECTS:-}"
-    for entry in "${entries[@]}"; do
+    for entry in ${entries[@]+"${entries[@]}"}; do
         [ -n "$entry" ] || continue
         name="${entry%%=*}"; rules="${entry#*=}"; rules="${rules#*|}"; [ "$rules" = "${entry#*=}" ] && rules=""
         echo "project $name${rules:+ (${rules//|/, })}" | plain

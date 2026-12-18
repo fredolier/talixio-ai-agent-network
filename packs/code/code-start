@@ -24,14 +24,14 @@ fi
 # the project's address: from the operator's list, never from the agent
 url=""
 IFS=';' read -r -a entries <<< "${CODE_PROJECTS:-}"
-for entry in "${entries[@]}"; do
+for entry in ${entries[@]+"${entries[@]}"}; do
     [ "${entry%%=*}" = "$project" ] && url="${entry#*=}"
 done
 [ -n "$url" ] || die "no project \"$project\" in the operator's list (CODE_PROJECTS): ask your parent which projects exist (code-status lists them)"
 # the operator's rules for this project, after the address: name=https://…|client|europe|max=N|pr=draft|gitlab
 client=0; europe=0; projmax=""; projpr=""; forge=""
 IFS='|' read -r -a flags <<< "$url"; url="${flags[0]}"
-for flag in "${flags[@]:1}"; do
+for flag in ${flags[@]+"${flags[@]:1}"}; do
     case "$flag" in
         client) client=1 ;;
         europe) europe=1 ;;
@@ -58,10 +58,10 @@ if [ -n "${CODE_BOARD_URL:-}" ] && [ -n "${CODE_BOARD_TOKEN:-}" ]; then
 fi
 # the session's way out (optional): only these hosts, through a proxy in the container, which
 # then needs NET_ADMIN to set its own firewall (its network namespace only, never the host's)
-egress=""; netcap=()
+egress=""; netcap=() # expanded as ${netcap[@]+…}: bash 3.2 (macOS) calls an empty array unbound under set -u
 if [ -n "${CODE_EGRESS_HOSTS:-}" ]; then
     IFS=', ' read -r -a hosts <<< "$CODE_EGRESS_HOSTS"
-    for h in "${hosts[@]}"; do
+    for h in ${hosts[@]+"${hosts[@]}"}; do
         [ -n "$h" ] || continue
         [[ "$h" =~ ^\.?[a-z0-9]([a-z0-9-]{0,62}\.)*[a-z0-9-]{1,63}(:[0-9]{1,5})?$ ]] || die "CODE_EGRESS_HOSTS: \"$h\" is not a host name: this is for the operator"
         egress="${egress:+$egress,}$h"
@@ -111,7 +111,7 @@ if [ "$continue" = 1 ]; then branch="$topic"; else branch="fleet/$topic-$(date -
   cat "$brief" >> "$work/in/brief.md" )
 unset CODE_GIT_TOKEN CODE_CLAUDE_TOKEN CODE_BOARD_TOKEN
 
-container="$(docker create --init --cap-drop=ALL --cap-add=CHOWN --cap-add=SETUID --cap-add=SETGID --cap-add=FOWNER --cap-add=DAC_OVERRIDE "${netcap[@]}" \
+container="$(docker create --init --cap-drop=ALL --cap-add=CHOWN --cap-add=SETUID --cap-add=SETGID --cap-add=FOWNER --cap-add=DAC_OVERRIDE ${netcap[@]+"${netcap[@]}"} \
     --security-opt=no-new-privileges --pids-limit=1024 --memory="$memory" --memory-swap="$memory" --cpus=2 \
     --name "talixio-code-$id" --label talixio.code="$id" --label talixio.code-project="$project" --label talixio.code-branch="$branch" --label talixio.code-client="$client" \
     --label talixio.code-started="$(date +%s)" --tmpfs=/tmp --pull=never "$image" 2>"$work/err")" || {

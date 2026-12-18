@@ -15,7 +15,7 @@ echo "$*" >> {log}
 case "$1" in
   version) echo 27.0 ;;
   image) sed -n 's/^version = "\(.*\)"$/\1/p' {pack} | head -n 1 ;;
-  ps) case "$*" in *code-project=*) for i in $(seq {n}); do echo c$i; done ;; esac ;;
+  ps) case "$*" in *code-project=*) i=0; while [ $i -lt {n} ]; do i=$((i+1)); echo c$i; done ;; esac ;;
   create) echo 0123456789abcdef ;;
   cp) cp -r "${{2%/.}}/." {copied}/ ;;
   *) ;;
