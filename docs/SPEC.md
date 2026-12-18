@@ -1076,10 +1076,14 @@ Demandé le 2026-11-20. Rien n'est codé.
       (R220). Le maître lui-même est audité de l'extérieur : `GET /api/audit` (portée `read`), que
       l'assistant lira. Un parent intermédiaire n'a pas le journal (R218) : ses indicateurs
       viennent de l'arbre que ses enfants lui envoient et que lui seul compte (jetons, appels).
+    - Revue mensuelle (J7-3) : `GET /api/missions/review` (portée `read`) tire au hasard cinq
+      missions closes des 30 derniers jours (`n` et `days` réglables), chacune avec son résultat,
+      sa preuve et le fil du maître : la personne vérifie que ce qui a été affirmé tient. Tirage
+      nouveau à chaque appel (testé sur un maître réel).
     - Laissé : l'auditeur « autre modèle » à chaque étage (R219) reste une consigne de rôle (le
       parent choisit le modèle de l'enfant auditeur et lui passe la synthèse) ; la lecture par
-      l'assistant de `/api/audit` ; J7-2 (carnet d'amélioration, A/B des consignes), J7-3 (revue
-      mensuelle de cinq missions tirées au hasard).
+      l'assistant de `/api/audit` et de la revue mensuelle ; J7-2 (carnet d'amélioration, A/B des
+      consignes).
     - Essayé aussi : `a_parent_sums_up_its_subtree_without_a_model` (unitaire) et `/api/audit` dans
       `tests/missions.rs` (maître réel, jeton `read`, refus sans jeton).
 

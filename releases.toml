@@ -21,6 +21,10 @@ kind = "nouveau"
 text = "Audit en cascade : outil `audit_tree` pour tout parent (synthèse chiffrée de sa branche, sans modèle, et les agents à regarder) ; `GET /api/audit` donne les mêmes indicateurs pour tout l'arbre, à l'assistant."
 
 [[release.changes]]
+kind = "nouveau"
+text = "Revue mensuelle : `GET /api/missions/review` tire au hasard cinq missions closes du mois, avec résultat, preuve et fil du maître, pour vérifier ce qui a été affirmé."
+
+[[release.changes]]
 kind = "amélioration"
 text = "`ask_parent` et `send_to_agent` prennent un champ `about` : un agent demande des nouvelles d'un autre à son parent, qui décide ; chaque transmission est inscrite au journal."
 

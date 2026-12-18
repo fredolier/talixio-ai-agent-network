@@ -142,6 +142,14 @@ async fn a_mission_has_an_id_a_state_a_result_and_a_spend() {
     assert_eq!(spend["total"]["calls"], line["calls"]);
     assert_eq!(spend["claude"]["max_parallel"], 4);
 
+    // the monthly review (J7-3): closed missions only, drawn at random, with their thread
+    let (status, review) = api.call(&read, "GET", "/api/missions/review?n=5&days=30", None).await;
+    assert_eq!(status, StatusCode::OK, "{review}");
+    let drawn = review["drawn"].as_array().unwrap();
+    assert!(!drawn.is_empty() && drawn.len() <= 5, "{review}");
+    assert!(drawn.iter().all(|m| m["state"] != "running" && m["thread"].is_array()), "{review}");
+    assert!(review["closed"].as_u64().unwrap() as usize >= drawn.len(), "{review}");
+
     // the audit indicators (J7-1): readable with a read token, never without one
     let (status, audit) = api.call(&read, "GET", "/api/audit", None).await;
     assert_eq!(status, StatusCode::OK, "{audit}");

@@ -70,6 +70,7 @@ pub async fn start_listener(
             .route("/api/messages", post(message))
             .route("/api/agents/{id}/stop", post(stop))
             .route("/api/missions", get(missions).post(mission_create))
+            .route("/api/missions/review", get(missions_review))
             .route("/api/missions/{id}", get(mission))
             .route("/api/missions/{id}/stop", post(mission_stop))
             .route("/api/spend", get(spend))
@@ -521,6 +522,20 @@ async fn missions(State(app): State<App>, headers: HeaderMap) -> Response {
         return denied;
     }
     Json(crate::missions::list(&app.node)).into_response()
+}
+
+#[derive(Deserialize)]
+struct Review {
+    n: Option<usize>,
+    days: Option<u64>,
+}
+
+/// Missions drawn at random for the person's monthly review (PRD J7-3).
+async fn missions_review(State(app): State<App>, headers: HeaderMap, Query(q): Query<Review>) -> Response {
+    if let Err(denied) = authorize(&app, &headers, Scope::Read) {
+        return denied;
+    }
+    Json(crate::missions::review(&app.node, q.n.unwrap_or(5).clamp(1, 20), q.days.unwrap_or(30).clamp(1, 400))).into_response()
 }
 
 /// One mission, with a summary of the master's thread while it worked on it.

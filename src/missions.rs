@@ -170,6 +170,25 @@ pub fn list(node: &Node) -> Value {
     json!({ "missions": all(node, 200).iter().map(|m| view(node, m, false)).collect::<Vec<_>>(), "max_running": MAX_RUNNING })
 }
 
+/// The monthly review (PRD J7-3): up to `n` missions closed in the last `days` days, drawn at
+/// random, each with its result, evidence and the master's thread, for the person to check
+/// whether what was claimed holds. Drawn anew on each call.
+pub fn review(node: &Node, n: usize, days: u64) -> Value {
+    let since = crate::now_ms().saturating_sub(days * 86_400_000);
+    let mut pool: Vec<Mission> =
+        all(node, 2000).into_iter().filter(|m| m.state != "running" && m.finished_ms.is_some_and(|f| f >= since)).collect();
+    let closed = pool.len();
+    // a partial Fisher–Yates draw, from random v4 UUIDs
+    let n = n.min(pool.len());
+    for i in 0..n {
+        let roll = u64::from_str_radix(&crate::random_hex(1)[..15], 16).unwrap_or(0) as usize;
+        let j = i + roll % (pool.len() - i);
+        pool.swap(i, j);
+    }
+    pool.truncate(n);
+    json!({ "days": days, "closed": closed, "drawn": pool.iter().map(|m| view(node, m, true)).collect::<Vec<_>>() })
+}
+
 pub fn get(node: &Node, id: &str) -> Option<Value> {
     load(node, id).map(|m| view(node, &m, true))
 }

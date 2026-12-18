@@ -664,6 +664,7 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | GET, POST | `/api/missions` | Lists missions given through the API; gives one (`objective`, `criterion`; scope `message`). The master closes it with its `finish_api_mission` tool. |
 | GET | `/api/missions/{id}` | One mission: state (`running`, `achieved`, `impossible`, `stopped`), result, evidence, tokens spent by the whole tree while it ran (an upper bound when missions overlap), last lines of the master's thread. |
 | POST | `/api/missions/{id}/stop` | Stops a mission (scope `message`); the master is told. |
+| GET | `/api/missions/review` | The monthly review: up to `n` (default 5) missions closed in the last `days` (default 30), drawn at random, each with result, evidence and the master's thread. Scope `read`. |
 | GET | `/api/audit` | The tree's indicators, computed without a model: per agent its state, depth, tokens, calls, silence, and from the journal its missions done or impossible, questions and errors; a short synthesis (`summary`). Scope `read`. |
 | GET | `/api/spend` | Calls, failures and tokens sent to providers, per UTC day and model alias, with provider and model (`days`, default 7, at most 400); caps and use of `claude` turns. Counts only, no price. |
 | GET | `/api/approvals` | Runs waiting for a person's approval, and recent answers. |
