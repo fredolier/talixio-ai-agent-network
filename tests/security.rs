@@ -60,6 +60,7 @@ fn enroll(node: &Node, id: &str, name: &str, token: &str) {
             role: "r".into(),
             target: None,
             process: None,
+            variant: String::new(),
         },
     );
 }

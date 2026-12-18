@@ -66,6 +66,12 @@ its parent may grant; at the master also the journal's counts), with only the ag
 A level never audits itself. The master itself is audited from outside, by the assistant, through
 `GET /api/audit`.
 
+Any agent may write a proposal in the improvement notebook (`propose_improvement`): it goes up as a
+journal line and the master files it; a person reads the notebook and decides through the API. An
+agent may improve its own way of working freely; a change to the master, a role or a pack waits for
+that decision. A parent may label the instructions it gives a child (`variant` in `spawn_agent`) to
+compare two versions on similar missions; `audit_tree` sums up each variant side by side.
+
 Tools are offered only when the matching capability exists (for example `run_command` requires
 an exec rule, `spawn_agent` the spawn right); `memory_write` and `memory_read` are always there.
 
@@ -665,6 +671,8 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | GET | `/api/missions/{id}` | One mission: state (`running`, `achieved`, `impossible`, `stopped`), result, evidence, tokens spent by the whole tree while it ran (an upper bound when missions overlap), last lines of the master's thread. |
 | POST | `/api/missions/{id}/stop` | Stops a mission (scope `message`); the master is told. |
 | GET | `/api/missions/review` | The monthly review: up to `n` (default 5) missions closed in the last `days` (default 30), drawn at random, each with result, evidence and the master's thread. Scope `read`. |
+| GET | `/api/improvements` | The improvement notebook: the agents' proposals (target, proposal, evidence, state), newest first. Scope `read`. |
+| POST | `/api/improvements/{id}` | A person decides on an open proposal (`decision`: `accepted` or `refused`, `note`). Scope `approve`. Applying it stays a person's act. |
 | GET | `/api/audit` | The tree's indicators, computed without a model: per agent its state, depth, tokens, calls, silence, and from the journal its missions done or impossible, questions and errors; a short synthesis (`summary`). Scope `read`. |
 | GET | `/api/spend` | Calls, failures and tokens sent to providers, per UTC day and model alias, with provider and model (`days`, default 7, at most 400); caps and use of `claude` turns. Counts only, no price. |
 | GET | `/api/approvals` | Runs waiting for a person's approval, and recent answers. |

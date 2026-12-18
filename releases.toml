@@ -22,6 +22,10 @@ text = "Audit en cascade : outil `audit_tree` pour tout parent (synthèse chiffr
 
 [[release.changes]]
 kind = "nouveau"
+text = "Carnet d'amélioration : outil `propose_improvement` pour tout agent, lu par `GET /api/improvements`, décidé par une personne (`POST /api/improvements/{id}`, portée `approve`). Variantes A/B : `spawn_agent` prend une étiquette `variant`, et `audit_tree` résume chaque variante côte à côte."
+
+[[release.changes]]
+kind = "nouveau"
 text = "Revue mensuelle : `GET /api/missions/review` tire au hasard cinq missions closes du mois, avec résultat, preuve et fil du maître, pour vérifier ce qui a été affirmé."
 
 [[release.changes]]

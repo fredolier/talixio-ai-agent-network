@@ -483,6 +483,7 @@ fn enroll(node: &Node, id: &str, caps: Capabilities) {
             role: "r".into(),
             target: None,
             process: None,
+            variant: String::new(),
         },
     );
 }

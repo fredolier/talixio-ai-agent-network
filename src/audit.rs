@@ -27,6 +27,8 @@ pub struct Indicators {
     /// Seconds since its parent last heard from it.
     pub silent_s: u64,
     pub unverified: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub variant: String,
     pub children: usize,
     /// From the master's journal (its latest events), at the master only.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -83,6 +85,7 @@ pub fn indicators(tree: &NodeInfo, events: Option<&[ActivityEvent]>, from: Optio
             calls: a.calls_used.values().sum(),
             silent_s: now_ms.saturating_sub(a.last_seen_ms) / 1000,
             unverified: a.unverified,
+            variant: crate::clean(&a.variant, 16, false),
             journal: events.map(|events| {
                 let mine = events.iter().filter(|e| e.agent_id == a.id);
                 let mut c = JournalCounts::default();
@@ -131,6 +134,17 @@ pub fn synthesis(rows: &[Indicators]) -> String {
             sum(|c| c.errors),
             sum(|c| c.tool_errors)
         ));
+    }
+    // A/B (J7-2): the same counts, per variant of the instructions
+    let mut variants: Vec<&str> = rows.iter().map(|r| r.variant.as_str()).filter(|v| !v.is_empty()).collect();
+    variants.sort();
+    variants.dedup();
+    for v in variants {
+        let of: Vec<&Indicators> = rows.iter().filter(|r| r.variant == v).collect();
+        let tokens: u64 = of.iter().map(|r| r.tokens).sum();
+        let (done, impossible, errors) = of.iter().filter_map(|r| r.journal.as_ref()).fold((0, 0, 0), |(d, i, e), c| (d + c.achieved, i + c.impossible, e + c.errors + c.tool_errors));
+        let counts = if journal { format!(", {done} achieved, {impossible} impossible, {errors} error(s)") } else { String::new() };
+        out.push(format!("Variant {v}: {} agent(s), {tokens} tokens{counts}.", of.len()));
     }
     let mut flagged: Vec<String> = Vec::new();
     for r in rows {
@@ -235,6 +249,41 @@ fn audit_lines(tree: &NodeInfo, events: Vec<ActivityEvent>, wanted: &str, lines:
     Ok((agent.name.clone(), shown, text))
 }
 
+/// The marker of a proposal in the journal: what the tool writes, what the master files.
+const PROPOSAL: &str = "improvement proposal (";
+const TARGETS: [&str; 6] = ["self", "role:", "tool:", "pack:", "master", "team"];
+
+/// Tool `propose_improvement`: the proposal goes up as a journal line, so a child's reaches
+/// the master the way all its events do, under the name its parent knows it by.
+pub fn propose(node: &Node, input: &Value) -> Result<String, String> {
+    let target = text(input, "target")?.trim();
+    let known = TARGETS.iter().any(|t| if t.ends_with(':') { target.len() > t.len() && target.starts_with(t) } else { target == *t });
+    if !known || target.len() > 60 || target.contains(['(', ')', '\n']) {
+        return Err("target: self, role:<name>, tool:<name>, pack:<name>, master or team".into());
+    }
+    let proposal = crate::clean(text(input, "proposal")?, 2000, true);
+    let evidence = crate::clean(text(input, "evidence")?, 2000, true);
+    node.emit("report", format!("{PROPOSAL}{target}): {proposal}\nEvidence: {evidence}"));
+    Ok("written in the improvement notebook; a person decides on what touches the master, a role or a pack".into())
+}
+
+/// At the master: a journal line that carries a proposal is filed in the notebook too.
+pub fn notebook(store: &crate::store::Store, event: &ActivityEvent) {
+    if event.kind != "report" {
+        return;
+    }
+    let Some(rest) = event.text.strip_prefix(PROPOSAL) else { return };
+    let Some((target, rest)) = rest.split_once("): ") else { return };
+    let (proposal, evidence) = rest.split_once("\nEvidence: ").unwrap_or((rest, ""));
+    store.improvement_add(
+        &event.agent_id,
+        &crate::clean(&event.agent_name, 80, false),
+        &crate::clean(target, 60, false),
+        &crate::clean(proposal, 2000, true),
+        &crate::clean(evidence, 2000, true),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -261,6 +310,7 @@ mod tests {
             calls_used: Default::default(),
             capabilities: Capabilities::default(),
             unverified: false,
+            variant: String::new(),
             children,
         }
     }
@@ -346,5 +396,42 @@ mod tests {
         // nothing below, or an unknown agent
         assert_eq!(synthesis(&[]), "no agent below you");
         assert!(indicators(&tree, None, Some("root"), 0).is_err());
+    }
+
+    /// J7-2: a proposal is filed at the master from its journal line, under the author the
+    /// journal knows; other lines are not; a person decides once.
+    #[test]
+    fn a_proposal_lands_in_the_notebook_and_is_decided_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::open(&tmp.path().join("s.db")).unwrap();
+        let line = |kind: &str, text: &str| ActivityEvent { kind: kind.into(), ..event("a1", "alpha", text) };
+        notebook(&store, &line("report", "improvement proposal (role:writer): ask for sources first\nEvidence: 3 drafts sent back"));
+        notebook(&store, &line("message", "improvement proposal (master): not a report"));
+        notebook(&store, &line("report", "question au parent : improvement proposal (master): x"));
+        let all = store.improvements(10);
+        assert_eq!(all.len(), 1, "{all:?}");
+        assert_eq!(all[0]["target"], "role:writer");
+        assert_eq!(all[0]["agent"], "alpha");
+        assert_eq!(all[0]["evidence"], "3 drafts sent back");
+        assert_eq!(all[0]["state"], "proposed");
+        let id = all[0]["id"].as_i64().unwrap();
+        assert!(store.improvement_decide(id, "accepted", "ok"));
+        assert!(!store.improvement_decide(id, "refused", "changed my mind"));
+        assert_eq!(store.improvements(10)[0]["state"], "accepted");
+    }
+
+    #[test]
+    fn variants_are_summed_up_side_by_side() {
+        let mut a = info("a1", "alpha", vec![]);
+        a.variant = "A".into();
+        a.tokens_used = 100;
+        let mut b = info("b1", "beta", vec![]);
+        b.variant = "B".into();
+        b.tokens_used = 300;
+        let tree = info("root", "master", vec![a, b]);
+        let events = vec![event("a1", "alpha", "mission accomplie : done"), event("b1", "beta", "mission impossible : no")];
+        let text = synthesis(&indicators(&tree, Some(&events), None, 0).unwrap());
+        assert!(text.contains("Variant A: 1 agent(s), 100 tokens, 1 achieved, 0 impossible"), "{text}");
+        assert!(text.contains("Variant B: 1 agent(s), 300 tokens, 0 achieved, 1 impossible"), "{text}");
     }
 }

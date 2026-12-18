@@ -150,6 +150,17 @@ async fn a_mission_has_an_id_a_state_a_result_and_a_spend() {
     assert!(drawn.iter().all(|m| m["state"] != "running" && m["thread"].is_array()), "{review}");
     assert!(review["closed"].as_u64().unwrap() as usize >= drawn.len(), "{review}");
 
+    // the improvement notebook (J7-2): readable with read, decided with approve only
+    let (status, notebook) = api.call(&read, "GET", "/api/improvements", None).await;
+    assert_eq!(status, StatusCode::OK, "{notebook}");
+    assert!(notebook["improvements"].as_array().unwrap().is_empty(), "{notebook}");
+    let (status, _) = api.call(&assistant, "POST", "/api/improvements/1", Some(json!({ "decision": "accepted" }))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = api.call(OWNER, "POST", "/api/improvements/1", Some(json!({ "decision": "accepted" }))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = api.call(OWNER, "POST", "/api/improvements/1", Some(json!({ "decision": "maybe" }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
     // the audit indicators (J7-1): readable with a read token, never without one
     let (status, audit) = api.call(&read, "GET", "/api/audit", None).await;
     assert_eq!(status, StatusCode::OK, "{audit}");

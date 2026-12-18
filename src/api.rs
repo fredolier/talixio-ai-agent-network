@@ -75,6 +75,8 @@ pub async fn start_listener(
             .route("/api/missions/{id}/stop", post(mission_stop))
             .route("/api/spend", get(spend))
             .route("/api/audit", get(audit))
+            .route("/api/improvements", get(improvements))
+            .route("/api/improvements/{id}", post(improvement_decide))
             .route("/api/approvals", get(approvals))
             .route("/api/approvals/{id}", post(approval_answer))
             .route("/api/providers/{id}/connect", post(provider_connect))
@@ -591,6 +593,33 @@ async fn audit(State(app): State<App>, headers: HeaderMap) -> Response {
         }
         Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
     }
+}
+
+/// The improvement notebook (PRD J7-2): the agents' proposals, newest first.
+async fn improvements(State(app): State<App>, headers: HeaderMap) -> Response {
+    if let Err(denied) = authorize(&app, &headers, Scope::Read) {
+        return denied;
+    }
+    Json(json!({ "improvements": app.node.store.improvements(200) })).into_response()
+}
+
+/// A person decides on a proposal: `{"decision": "accepted" | "refused", "note": "…"}`. Writes
+/// the decision only; applying an accepted change stays a person's act (a role, a pack, a config).
+async fn improvement_decide(State(app): State<App>, headers: HeaderMap, Path(id): Path<i64>, Json(body): Json<Value>) -> Response {
+    let caller = match authorize(&app, &headers, Scope::Approve) {
+        Ok(caller) => caller,
+        Err(denied) => return denied,
+    };
+    let decision = body["decision"].as_str().unwrap_or("");
+    if !["accepted", "refused"].contains(&decision) {
+        return error(StatusCode::BAD_REQUEST, "decision: accepted or refused");
+    }
+    let note = crate::clean(body["note"].as_str().unwrap_or(""), 1000, true);
+    if !app.node.store.improvement_decide(id, decision, &note) {
+        return error(StatusCode::NOT_FOUND, "no open proposal by that number");
+    }
+    app.node.emit("message", format!("improvement {id} {decision} by {}", caller.name));
+    Json(json!({ "id": id, "state": decision })).into_response()
 }
 
 async fn spend(State(app): State<App>, headers: HeaderMap, Query(q): Query<Days>) -> Response {

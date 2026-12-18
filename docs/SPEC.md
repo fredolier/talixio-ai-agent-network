@@ -1080,10 +1080,25 @@ Demandé le 2026-11-20. Rien n'est codé.
       missions closes des 30 derniers jours (`n` et `days` réglables), chacune avec son résultat,
       sa preuve et le fil du maître : la personne vérifie que ce qui a été affirmé tient. Tirage
       nouveau à chaque appel (testé sur un maître réel).
+    - Carnet d'amélioration et A/B (J7-2 ; décision de Fred du 16/12 : auto-amélioration libre pour
+      les enfants, propositions validées pour le maître) : outil `propose_improvement` pour tout
+      agent (cible `self`, `role:…`, `tool:…`, `pack:…`, `master` ou `team`, proposition, constat) ;
+      la proposition remonte comme une ligne du journal, donc sous le nom que son parent lui
+      connaît, et le maître la range dans sa base (table `improvements`, 500 dernières).
+      `GET /api/improvements` (portée `read`) les lit ; `POST /api/improvements/{id}`
+      (`accepted`/`refused`, portée `approve`) inscrit la décision d'une personne, une seule fois ;
+      appliquer un changement accepté reste un geste de la personne (rôle, paquet, configuration).
+      `spawn_agent` prend une étiquette `variant` (16 caractères au plus), posée par le parent et
+      jamais crue de l'enfant ; `audit_tree` résume chaque variante côte à côte (agents, jetons,
+      missions accomplies ou impossibles, erreurs).
+    - Revue de sécurité de J7-2 : l'outil n'écrit qu'une ligne bornée (2 000 caractères, cible
+      vérifiée) ; seul le maître range, depuis une ligne `report` qui commence par le marqueur (une
+      question ou un compte rendu, qui commencent autrement, ne peuvent pas en fabriquer : test) ;
+      une branche bavarde ne remplit que 500 lignes ; la décision demande la portée `approve`.
     - Laissé : l'auditeur « autre modèle » à chaque étage (R219) reste une consigne de rôle (le
       parent choisit le modèle de l'enfant auditeur et lui passe la synthèse) ; la lecture par
-      l'assistant de `/api/audit` et de la revue mensuelle ; J7-2 (carnet d'amélioration, A/B des
-      consignes).
+      l'assistant de `/api/audit`, de la revue mensuelle et du carnet ; l'application automatique
+      d'une amélioration acceptée (non voulue : la personne décide).
     - Essayé aussi : `a_parent_sums_up_its_subtree_without_a_model` (unitaire) et `/api/audit` dans
       `tests/missions.rs` (maître réel, jeton `read`, refus sans jeton).
 

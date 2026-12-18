@@ -182,6 +182,10 @@ pub struct NodeInfo {
     /// déclare (droits, modèle) dépasse ce que son parent déclare pouvoir accorder.
     #[serde(default)]
     pub unverified: bool,
+    /// The label of the instructions its parent gave it, to compare two versions (A/B, J7-2);
+    /// set by the parent, never by the agent itself.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub variant: String,
     pub children: Vec<NodeInfo>,
 }
 

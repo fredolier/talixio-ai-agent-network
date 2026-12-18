@@ -266,6 +266,8 @@ pub struct ChildRec {
     /// La cible où il a été déployé, s'il n'est pas sur la machine du parent.
     pub target: Option<Target>,
     pub process: Option<tokio::process::Child>,
+    /// The variant of its instructions (A/B), as its parent labelled it.
+    pub variant: String,
 }
 
 impl ChildRec {
@@ -275,6 +277,7 @@ impl ChildRec {
         // le compte du parent fait foi, pas celui que l'enfant déclare
         node.tokens_used = self.meter.used;
         node.calls_used = self.meter.calls.clone();
+        node.variant = self.variant.clone();
         if self.stopped {
             node.set_status_deep(Status::Stopped);
         } else if self.conn.is_none() && self.ever_connected {
@@ -489,6 +492,7 @@ impl Node {
             calls_used: self.meter.lock().unwrap().calls.clone(),
             capabilities: self.rights(),
             unverified: false,
+            variant: String::new(),
             children,
         }
     }
@@ -545,6 +549,7 @@ impl Node {
     /// Inscrit un événement (le sien ou celui d'un descendant) : au journal chez le maître, vers le parent sinon.
     pub fn record(&self, event: ActivityEvent) {
         if let Some(log) = &self.activity {
+            crate::audit::notebook(&self.store, &event);
             log.push(event);
         } else if let Some(uplink) = &self.uplink {
             uplink.send_reliable(Msg::Activity { event });

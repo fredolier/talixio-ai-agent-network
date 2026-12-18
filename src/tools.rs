@@ -146,6 +146,7 @@ pub fn specs(node: &Node) -> Vec<ToolSpec> {
                 "objective": { "type": "string", "description": "La mission à accomplir." },
                 "permanent": { "type": "boolean", "description": "Chez le maître seulement. Vrai : l'agent est recréé à chaque redémarrage du maître, avec sa mémoire, jusqu'à ce qu'on l'arrête. À réserver à un travail qui doit durer." },
                 "success_criteria": { "type": "string", "description": "Critère de réussite mesurable : ce qui, vérifié, prouve que la mission est accomplie." },
+                "variant": { "type": "string", "description": "Optional: a short label (letters, digits, dashes) for the version of the instructions you give, to compare two versions on similar missions (A/B); audit_tree then sums up each variant." },
                 "model": { "type": "string", "description": format!(
                     "Alias de son modèle de conversation, parmi : {}. Par défaut : le tien.",
                     caps.models.iter().filter(|a| node.natures().get(*a).is_none_or(|n| n == "llm" || n == "vision")).cloned().collect::<Vec<_>>().join(", ")
@@ -380,6 +381,16 @@ pub fn specs(node: &Node) -> Vec<ToolSpec> {
             &["id", "outcome", "summary", "evidence"],
         ));
     }
+    tools.push(spec(
+        "propose_improvement",
+        "Writes a proposal in the improvement notebook (J7-2): a change to your own instructions, a role, a tool, a pack or the way the team works, with what you saw that calls for it. You may improve your own way of working freely; a change to the master, a role or a pack waits for a person's decision, who reads the notebook. One proposal per call, short and checkable.".into(),
+        json!({
+            "target": { "type": "string", "description": "What it would change: `self`, `role:<name>`, `tool:<name>`, `pack:<name>`, `master` or `team`." },
+            "proposal": { "type": "string", "description": "The change, in a few sentences." },
+            "evidence": { "type": "string", "description": "What you saw that calls for it (errors, cost, a refused step, a result)." }
+        }),
+        &["target", "proposal", "evidence"],
+    ));
     if node.uplink.is_some() {
         tools.push(spec(
             "ask_parent",
@@ -567,6 +578,7 @@ pub async fn execute(node: &Arc<Node>, name: &str, input: &Value) -> Result<Stri
             Ok("agent arrêté".into())
         }
         "audit_tree" => crate::audit::audit_tree(node, input),
+        "propose_improvement" => crate::audit::propose(node, input),
         "list_agents" => {
             let children = node.snapshot().children;
             if children.is_empty() {
@@ -1194,6 +1206,10 @@ async fn spawn_agent(node: &Arc<Node>, input: &Value, resumed: Option<&str>) -> 
         Some(_) => node.dial_addr(true)?,
     };
     let parent_cert = node.cert.get().cloned().ok_or("cet agent n'accepte pas de connexion d'enfants")?;
+    let variant = input["variant"].as_str().unwrap_or("").trim().to_string();
+    if !variant.is_empty() && (variant.len() > 16 || !variant.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')) {
+        return Err("variant: at most 16 letters, digits or dashes".into());
+    }
 
     let boot = Bootstrap {
         // un agent permanent garde son identifiant, donc sa mémoire, d'une vie à l'autre
@@ -1246,6 +1262,7 @@ async fn spawn_agent(node: &Arc<Node>, input: &Value, resumed: Option<&str>) -> 
         calls_used: Default::default(),
         capabilities: caps.clone(),
         unverified: false,
+        variant: variant.clone(),
         children: Vec::new(),
     };
     // inscrit avant le lancement : la place est prise, et l'enfant sera reconnu dès sa connexion
@@ -1281,6 +1298,7 @@ async fn spawn_agent(node: &Arc<Node>, input: &Value, resumed: Option<&str>) -> 
                 role: boot.role.clone(),
                 target: target.clone(),
                 process: None,
+                variant: variant.clone(),
             },
         );
     }
