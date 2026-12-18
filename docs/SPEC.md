@@ -1259,6 +1259,48 @@ Demandé le 2026-11-20. Rien n'est codé.
       réduit à de l'ASCII imprimable et tronqué. Le jeton doit avoir « pull requests: write » : la
       protection de la branche principale reste la vraie barrière. Test : `tests/code_pr.rs`.
 
+63. **Porte de lecture de l'assistant, rôle par rôle** (2026-12-18, v0.43.0, PRD J3-4 ; côté
+    assistant 1.201.0).
+    - L'assistant tient une table d'autorisations : un jeton par agent ou rôle, ses dossiers, son mode
+      (« lit directement » ou « demande pour chaque fichier », l'accord valant 7 jours), un journal de
+      chaque demande, la révocation en un clic. Contenu Interne seulement, même si un dossier nommé
+      contient un espace Confidentiel (testé côté assistant).
+    - Paquet `assistant` v2 : `assistant-library` traite la réponse 202 (en attente de la personne)
+      et 403 (refusé) ; il ne relance pas en boucle.
+    - Revue de sécurité : aucune nouvelle surface côté Fleet (même commande, même secret, lié au rôle) ;
+      le jeton d'un rôle ne sert qu'à ce rôle (secret lié à la commande et au rôle) ; côté assistant, le
+      jeton n'est gardé que haché, affiché une fois, comparé par son empreinte.
+
+64. **Code des clients, projet par projet** (2026-12-18, v0.44.0, PRD J5-3 ; R281 et R307 restent
+    à trancher par le propriétaire : ces règles lui permettent de le faire projet par projet).
+    - `CODE_PROJECTS` : règles après l'adresse (`|client`, `|europe`, `|max=N`, `|pr=draft|ready|off`,
+      `|gitlab`). `europe` : `code-start` refuse (Claude Code tourne chez Anthropic, hors d'Europe).
+      `client` : la consigne de la session commence par la règle de garder le code et les données dans
+      le dépôt (écrite par `code-start`, l'agent ne peut pas l'enlever), étiquette
+      `talixio.code-client`, et `code/lead` ne mêle pas ce code aux consignes d'autres projets.
+      `max=N` : plafond de sessions par projet, sous le même verrou que le plafond global.
+    - Merge requests GitLab par `open-pr.js` (FORGE=gitlab, API `https://<hôte>/api/v4`).
+    - `code-status` sans identifiant liste les projets et leurs règles (jamais le jeton).
+    - Revue de sécurité : une règle inconnue est refusée (pas d'option silencieuse) ; le chemin
+      GitLab est vérifié segment par segment (`.`/`..` refusés) avant tout appel ; le jeton ne part
+      que vers l'hôte du projet ; `TALIXIO_CODE_DOCKER` (doublure de docker pour les tests) ne peut
+      venir ni d'un agent ni d'un modèle, le maître vidant l'environnement des commandes
+      (`spawn::SAFE_ENV`). Limite dite : la règle `client` est une consigne pour le modèle, pas une
+      barrière ; la barrière reste l'isolement de la session (conteneur, réseau limité par
+      `CODE_EGRESS_HOSTS`, jeton hors de portée). Tests : `tests/code_start.rs`, `tests/code_pr.rs`.
+
+65. **Chiffres du site pour l'équipe** (2026-12-18, v0.45.0, PRD J5-4c ; côté assistant 1.202.0 ; kit du
+    site : `stats.py` compte les visites dans le journal de Caddy, sans cookie ni adresse gardée).
+    - Paquet `publish` v2 : `site-stats` (aucun argument) lit `GET <site>/_stats` avec un jeton de
+      lecture seule (`PUBLISH_SITE_STATS_TOKEN`, réglage `PUBLISH_SITE_STATS_URL`) et affiche les
+      visiteurs, les pages vues, les sept derniers jours, les pages les plus lues et les provenances.
+      Le rôle `publish/publisher` l'a pour mesurer ce qui a marché avant d'écrire la suite.
+    - Revue de sécurité : commande en lecture seule, sans argument (l'agent ne choisit ni l'adresse ni
+      le jeton) ; https seulement, ou http sur la machine même ; aucune redirection suivie (le jeton
+      ne part que vers l'adresse dite) ; réponse lue jusqu'à 256 Kio, chaque texte rendu imprimable et
+      tronqué, présentée comme matière et jamais comme consigne ; le jeton de lecture est distinct du
+      secret de publication. Tests : `tests/publish_pack.rs`.
+
 ## 5. Architecture
 
 ```

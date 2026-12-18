@@ -115,6 +115,7 @@ const EMBEDDED: &[(&str, Files)] = &[(
         ("guide.md", include_bytes!("../packs/publish/guide.md")),
         ("linkedin-post", include_bytes!("../packs/publish/linkedin-post")),
         ("site-publish", include_bytes!("../packs/publish/site-publish")),
+        ("site-stats", include_bytes!("../packs/publish/site-stats")),
         ("Dockerfile", include_bytes!("../packs/publish/Dockerfile")),
     ],
 ), (
@@ -880,8 +881,8 @@ mod tests {
         assert!(assistant.manifest.commands.iter().all(|c| c.program == "assistant-library" && c.secrets == ["ASSISTANT_LIBRARY_TOKEN"]));
         // the Business pilot's publications: no approval (the person's rule), each secret given to its command alone
         let publish = packs.iter().find(|p| p.manifest.name == "publish").expect("publish pack");
-        assert!(publish.manifest.commands.iter().all(|c| !c.approval && c.secrets.len() == 1 && c.args[0] == "{read}"));
-        assert!(publish.manifest.roles.iter().any(|r| r.name == "publisher" && r.commands == ["linkedin-post", "site-publish"]));
+        assert!(publish.manifest.commands.iter().all(|c| !c.approval && c.secrets.len() == 1 && (c.program == "site-stats" || c.args[0] == "{read}")));
+        assert!(publish.manifest.roles.iter().any(|r| r.name == "publisher" && r.commands == ["linkedin-post", "site-publish", "site-stats"]));
         // watching for new resources: one command without secret, one role that only proposes
         let watch = packs.iter().find(|p| p.manifest.name == "watch").expect("watch pack");
         assert!(watch.manifest.commands.iter().all(|c| c.program == "new-models" && c.secrets.is_empty() && !c.approval));

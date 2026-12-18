@@ -27,7 +27,21 @@ IFS=';' read -r -a entries <<< "${CODE_PROJECTS:-}"
 for entry in "${entries[@]}"; do
     [ "${entry%%=*}" = "$project" ] && url="${entry#*=}"
 done
-[ -n "$url" ] || die "no project \"$project\" in the operator's list (CODE_PROJECTS): ask your parent which projects exist"
+[ -n "$url" ] || die "no project \"$project\" in the operator's list (CODE_PROJECTS): ask your parent which projects exist (code-status lists them)"
+# the operator's rules for this project, after the address: name=https://…|client|europe|max=N|pr=draft|gitlab
+client=0; europe=0; projmax=""; projpr=""; forge=""
+IFS='|' read -r -a flags <<< "$url"; url="${flags[0]}"
+for flag in "${flags[@]:1}"; do
+    case "$flag" in
+        client) client=1 ;;
+        europe) europe=1 ;;
+        max=[1-9] | max=1[0-6]) projmax="${flag#max=}" ;;
+        pr=draft | pr=ready | pr=off) projpr="${flag#pr=}" ;;
+        gitlab | github) forge="$flag" ;;
+        *) die "CODE_PROJECTS: \"$flag\" is not a project rule (client, europe, max=N, pr=draft|ready|off, gitlab): this is for the operator" ;;
+    esac
+done
+[ "$europe" = 0 ] || die "project \"$project\" stays in Europe by its owner's rule: Claude Code (Anthropic, outside Europe) never works on it; tell your parent"
 [[ "$url" =~ ^https://[a-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._/-]+$ ]] || die "the operator's address for \"$project\" is not an https address of a git repository"
 [ -n "${CODE_GIT_TOKEN:-}" ] || die "no git token was given to this command (CODE_GIT_TOKEN): this is for the operator"
 [ -n "${CODE_CLAUDE_TOKEN:-}" ] || die "no Claude Code token was given to this command (CODE_CLAUDE_TOKEN, from claude setup-token): this is for the operator"
@@ -61,6 +75,8 @@ case "${CODE_OPEN_PR:-}" in
     draft | ready) openpr="$CODE_OPEN_PR" ;;
     *) die "CODE_OPEN_PR is draft, ready or off: this is for the operator" ;;
 esac
+case "$projpr" in "") ;; off) openpr="" ;; *) openpr="$projpr" ;; esac
+[ -n "$forge" ] || { [[ "$url" =~ ^https://gitlab\.com/ ]] && forge=gitlab || forge=github; }
 
 [ "$(docker image inspect --format '{{index .Config.Labels "talixio.code-image"}}' "$image" 2>/dev/null)" = "$version" ] || die "no image $image on $where: run code-image first"
 # a hard cap on sessions at once, on that Docker: each one spends the subscription
@@ -69,6 +85,10 @@ exec 9>"${TMPDIR:-/tmp}/talixio-code-start.lock"
 command -v flock >/dev/null && { flock -w 60 9 || die "another code session is starting: try again"; }
 running="$(docker ps --all --quiet --filter label=talixio.code --filter status=created --filter status=running --filter status=restarting | wc -l)"
 [ "$running" -lt "$parallel" ] || die "$running code sessions already run on $where (cap: $parallel, CODE_MAX_PARALLEL): wait for one to end"
+if [ -n "$projmax" ]; then
+    mine="$(docker ps --all --quiet --filter label=talixio.code-project="$project" --filter status=created --filter status=running --filter status=restarting | wc -l)"
+    [ "$mine" -lt "$projmax" ] || die "$mine sessions already run on project $project (its cap: $projmax): wait for one to end"
+fi
 
 id="cs-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 if [ "$continue" = 1 ]; then branch="$topic"; else branch="fleet/$topic-$(date -u +%Y%m%d-%H%M)"; fi
@@ -81,13 +101,19 @@ if [ "$continue" = 1 ]; then branch="$topic"; else branch="fleet/$topic-$(date -
   # the assistant's agent board, when given: the session shows there and on its burndown
   if [ -n "$board_url" ]; then printf 'CODE_BOARD_URL=%s\nCODE_BOARD_TOKEN=%s\n' "$board_url" "$CODE_BOARD_TOKEN" >> "$work/session.env"; fi
   if [ -n "$egress" ]; then printf 'CODE_EGRESS_HOSTS=%s\n' "$egress" >> "$work/session.env"; fi
-  if [ -n "$openpr" ]; then printf 'CODE_OPEN_PR=%s\n' "$openpr" >> "$work/session.env"; fi
-  mkdir "$work/in"; cp "$work/session.env" "$work/in/session.env"; cp "$brief" "$work/in/brief.md" )
+  if [ -n "$openpr" ]; then printf 'CODE_OPEN_PR=%s\nCODE_FORGE=%s\n' "$openpr" "$forge" >> "$work/session.env"; fi
+  if [ "$client" = 1 ]; then printf 'CODE_CLIENT=1\n' >> "$work/session.env"; fi
+  mkdir "$work/in"; cp "$work/session.env" "$work/in/session.env"
+  # a client's repository: the session is told the rule before the brief (the agent's brief cannot remove it)
+  if [ "$client" = 1 ]; then
+      printf '%s\n\n' "This repository belongs to a client of the operator. Keep its code and data inside it: do not copy them to any other place, service or file outside this repository, do not add secrets or personal data to commits, and do not send its content to any other tool than the ones this session already has." > "$work/in/brief.md"
+  fi
+  cat "$brief" >> "$work/in/brief.md" )
 unset CODE_GIT_TOKEN CODE_CLAUDE_TOKEN CODE_BOARD_TOKEN
 
 container="$(docker create --init --cap-drop=ALL --cap-add=CHOWN --cap-add=SETUID --cap-add=SETGID --cap-add=FOWNER --cap-add=DAC_OVERRIDE "${netcap[@]}" \
     --security-opt=no-new-privileges --pids-limit=1024 --memory="$memory" --memory-swap="$memory" --cpus=2 \
-    --name "talixio-code-$id" --label talixio.code="$id" --label talixio.code-project="$project" --label talixio.code-branch="$branch" \
+    --name "talixio-code-$id" --label talixio.code="$id" --label talixio.code-project="$project" --label talixio.code-branch="$branch" --label talixio.code-client="$client" \
     --label talixio.code-started="$(date +%s)" --tmpfs=/tmp --pull=never "$image" 2>"$work/err")" || {
     tail -n 5 "$work/err" | cut -c1-300 | plain >&2; die "the container could not be created"; }
 [[ "$container" =~ ^[0-9a-f]{12,64}$ ]] || die "unexpected answer from docker"

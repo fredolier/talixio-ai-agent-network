@@ -108,7 +108,7 @@ On the master's interface, **Secrets**, for `code/code-start` (and the ssh ones 
 | `CODE_SSH_HOSTKEY` | the `ssh-ed25519 AAAA…` line from `ssh-keyscan` |
 | `CODE_GIT_TOKEN` | the branch-only git token |
 | `CODE_CLAUDE_TOKEN` | the `claude setup-token` token |
-| `CODE_PROJECTS` | `demo=https://github.com/owner/demo;site=https://github.com/owner/site` |
+| `CODE_PROJECTS` | `demo=https://github.com/owner/demo;site=https://github.com/owner/site`; a project may add rules: `\|client`, `\|europe` (never to Claude Code), `\|max=N`, `\|pr=draft`, `\|gitlab` (see the code pack's guide) |
 | `CODE_MAX_PARALLEL` | `2` (sessions at once on that Docker) |
 | `CODE_MAX_MINUTES` | `120` |
 | `CODE_BOARD_URL`, `CODE_BOARD_TOKEN` | optional: the assistant's address and a board token, so each session shows on the assistant's agent board and burndown, with what it cost (step 6) |

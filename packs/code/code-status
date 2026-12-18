@@ -4,6 +4,13 @@
 ME=code-status
 . "$(dirname "$(readlink -f "$0")")/lib.sh"
 if [ $# -eq 0 ]; then
+    # the operator's projects, by name and rules (never the token; the addresses are the operator's own list)
+    IFS=';' read -r -a entries <<< "${CODE_PROJECTS:-}"
+    for entry in "${entries[@]}"; do
+        [ -n "$entry" ] || continue
+        name="${entry%%=*}"; rules="${entry#*=}"; rules="${rules#*|}"; [ "$rules" = "${entry#*=}" ] && rules=""
+        echo "project $name${rules:+ (${rules//|/, })}" | plain
+    done
     docker ps --all --filter label=talixio.code --format '{{.Label "talixio.code"}} {{.State}} {{.Label "talixio.code-project"}} {{.Label "talixio.code-branch"}} {{.Status}}' | head -n 50 | plain
     exit 0
 fi

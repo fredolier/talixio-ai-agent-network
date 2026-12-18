@@ -6,6 +6,10 @@ export PATH=/usr/local/bin:/usr/bin:/bin LC_ALL=C
 unset DOCKER_HOST DOCKER_CONTEXT DOCKER_BUILDKIT BUILDKIT_PROGRESS DOCKER_TLS_VERIFY DOCKER_CERT_PATH DOCKER_DEFAULT_PLATFORM
 
 die() { echo "$ME: $*" >&2; exit 1; }
+# tests only: a stand-in for docker (tests/code_start.rs). The master never passes this variable to a
+# command (spawn::SAFE_ENV clears the environment), so neither an agent nor a model can set it.
+DOCKER_BIN=docker
+if [ -n "${TALIXIO_CODE_DOCKER:-}" ]; then DOCKER_BIN="$TALIXIO_CODE_DOCKER"; docker() { "$DOCKER_BIN" "$@"; }; fi
 plain() { tr -c '\11\12\40-\176' '?'; }
 
 case "${TALIXIO_AGENT:-}" in /*) ;; *) die "this command is run by an agent of a Talixio Agent Network, not by hand" ;; esac
@@ -44,7 +48,7 @@ elif [ -n "${CODE_SSH_KEY:-}" ]; then
 else
     die "the operator has not said where code sessions run for your role (secret CODE_SSH_KEY of this command): this is for the operator, not for you"
 fi
-$TIMEOUT 40 docker version --format '{{.Server.Version}}' > /dev/null 2>&1 || die "Docker on $where does not answer: this is for the operator, not for you"
+$TIMEOUT 40 "$DOCKER_BIN" version --format '{{.Server.Version}}' > /dev/null 2>&1 || die "Docker on $where does not answer: this is for the operator, not for you"
 
 # the pack's version names its image: a session never runs in an image of another release
 here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"

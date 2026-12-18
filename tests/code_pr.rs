@@ -52,6 +52,22 @@ fn run(port: u16, branch: &str, draft: &str) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
+fn run_gitlab(port: u16, branch: &str, brief: &str) -> String {
+    let tmp = tempfile::tempdir().unwrap();
+    let t = tmp.path();
+    std::fs::write(t.join("git-token"), "secret-git-token\n").unwrap();
+    std::fs::write(t.join("brief.md"), brief).unwrap();
+    std::fs::write(t.join("claude.json"), r#"{"result":"Done."}"#).unwrap();
+    let out = Command::new("node")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/open-pr.js"))
+        .env("FORGE", "gitlab").env("PROJECT", "talixio/clients/a").env("BRANCH", branch).env("DRAFT", "draft")
+        .env("TOKEN_FILE", t.join("git-token")).env("BRIEF", t.join("brief.md")).env("ANSWER", t.join("claude.json"))
+        .env("API", format!("http://127.0.0.1:{port}/api/v4"))
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
 fn node() -> bool {
     let ok = Command::new("node").arg("--version").output().is_ok();
     if !ok { eprintln!("skipped: needs node, as in the session's container"); }
@@ -108,6 +124,34 @@ fn a_refused_pull_request_is_said_and_the_default_branch_is_never_the_head() {
     assert!(!seen.lock().unwrap().iter().any(|h| h.starts_with("POST")));
     // a branch name that would steer the API path is refused before any request
     let (port, seen) = fake_github(|_| (200, "[]".into()));
-    assert_eq!(run(port, "x&head=other:y", "ready"), "pull request: not opened (no GitHub repository)");
+    assert_eq!(run(port, "x&head=other:y", "ready"), "pull request: not opened (no repository on this forge)");
+    assert!(seen.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_client_session_on_gitlab_opens_a_draft_merge_request_titled_from_the_brief() {
+    if !node() { return; }
+    let (port, seen) = fake_github(|request| match request {
+        r if r.starts_with("GET /api/v4/projects/talixio%2Fclients%2Fa/merge_requests?state=opened&source_branch=fleet%2Fexport-2026-12-18 ") => (200, "[]".into()),
+        r if r.starts_with("GET /api/v4/projects/talixio%2Fclients%2Fa ") => (200, r#"{"default_branch":"develop"}"#.into()),
+        r if r.starts_with("POST /api/v4/projects/talixio%2Fclients%2Fa/merge_requests ") => (201, r#"{"web_url":"https://gitlab.com/talixio/clients/a/-/merge_requests/3"}"#.into()),
+        _ => (404, "{}".into()),
+    });
+    let brief = "This repository belongs to a client of the operator. Keep its code and data inside it.\n\n# Add the export\n";
+    assert_eq!(run_gitlab(port, "fleet/export-2026-12-18", brief), "pull request: https://gitlab.com/talixio/clients/a/-/merge_requests/3");
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 3, "{seen:#?}");
+    let post = &seen[2];
+    assert!(post.contains("\"title\":\"Draft: Add the export\"") && post.contains("\"target_branch\":\"develop\"") && post.contains("\"source_branch\":\"fleet/export-2026-12-18\""), "{post}");
+    assert!(seen.iter().all(|h| h.to_ascii_lowercase().contains("authorization: bearer secret-git-token\r\n")), "{seen:#?}");
+    // a project path that would climb is refused before any request
+    let (port, seen) = fake_github(|_| (200, "[]".into()));
+    let out = Command::new("node")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/open-pr.js"))
+        .env("FORGE", "gitlab").env("PROJECT", "../admin").env("BRANCH", "fleet/x").env("TOKEN_FILE", "/nonexistent")
+        .env("API", format!("http://127.0.0.1:{port}/api/v4"))
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "pull request: not opened (no repository on this forge)");
     assert!(seen.lock().unwrap().is_empty());
 }

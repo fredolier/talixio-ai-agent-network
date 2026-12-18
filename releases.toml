@@ -7,6 +7,48 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.45.0"
+date = "2026-12-18"
+title = "Les chiffres du site"
+summary = "Le rôle qui publie lit les visites du site, comptées sur la machine du site sans cookie, pour voir ce qui a marché."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `publish` v2 : commande `site-stats` (visiteurs, pages vues, sept derniers jours, pages les plus lues, provenances) lue sur `GET <site>/_stats` avec un jeton de lecture seule."
+
+[[release.changes]]
+kind = "attention"
+text = "Sur le maître : secret `PUBLISH_SITE_STATS_TOKEN` et réglage `PUBLISH_SITE_STATS_URL` (le jeton `STATS_TOKEN` du kit du site)."
+
+[[release]]
+version = "0.44.0"
+date = "2026-12-18"
+title = "Le code des clients, projet par projet"
+summary = "Chaque projet de code porte ses règles : code d'un client, code qui reste en Europe, plafond de sessions, pull request ou non ; et les merge requests GitLab."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `code` v6 : règles par projet dans `CODE_PROJECTS` (`|client`, `|europe`, `|max=N`, `|pr=draft|ready|off`, `|gitlab`). Un projet `europe` n'est jamais confié à Claude Code ; un projet `client` reçoit la règle de garder son code dans le dépôt avant la consigne de l'agent."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Merge requests GitLab (gitlab.com ou GitLab auto-hébergé) ouvertes par la session, comme les pull requests GitHub ; `code-status` sans identifiant liste les projets et leurs règles."
+
+[[release.changes]]
+kind = "attention"
+text = "Refaire l'image des sessions (`code-image`). Pour GitLab, le jeton git doit pouvoir créer des merge requests (portée `api`)."
+
+[[release]]
+version = "0.43.0"
+date = "2026-12-18"
+title = "La bibliothèque de l'assistant, rôle par rôle"
+summary = "Chaque rôle peut lire la bibliothèque de l'assistant avec son propre jeton, ses dossiers, et l'accord de la personne fichier par fichier s'il le faut."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Paquet `assistant` v2 : `assistant-library` comprend le mode « demande pour chaque fichier » de l'assistant (1.201.0) : il dit qu'il attend l'accord de la personne, ou qu'elle a refusé ce fichier à ce rôle. Guide : un jeton par rôle."
+
+[[release]]
 version = "0.42.0"
 date = "2026-12-18"
 title = "Un objectif de développement jusqu'à la pull request"
