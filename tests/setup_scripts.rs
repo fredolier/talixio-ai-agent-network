@@ -30,6 +30,18 @@ fn the_setup_scripts_parse_and_ask_for_a_version_that_exists() {
             assert!(!line.contains("exit }") && !line.contains("| head"), "{name}: a reader that stops early under pipefail: {line}");
         }
     }
+    // ssh joins its arguments into one remote command line: a word with a space must be quoted for the remote shell
+    // (fleet-check.sh's `docker info --format '{{.ServerVersion}} {{.MemTotal}} {{.NCPU}}'` broke into three words)
+    let check = std::fs::read_to_string(dir.join("fleet-check.sh")).unwrap();
+    for line in check.lines().filter(|l| l.contains("run(*base")) {
+        for word in line.split('"').skip(1).step_by(2) {
+            assert!(!word.contains(' ') || word.starts_with('\''), "fleet-check.sh: an argument with a space sent over ssh unquoted: {word}");
+        }
+    }
+    // fleet-check.sh checks the packs fleet-master.sh installs
+    for p in packs.split_whitespace() {
+        assert!(check.contains(&format!("\"{p}\"")), "fleet-check.sh does not check the pack {p}");
+    }
     // and the packs of the person's agent team are all installed (the infra pack was left out when it came after the script)
     for name in ["code", "assistant", "watch", "oversight", "publish", "infra", "prospect"] {
         assert!(packs.split_whitespace().any(|p| p == name), "fleet-master.sh does not install the pack {name}");

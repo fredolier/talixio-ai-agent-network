@@ -22,7 +22,7 @@ text = "`fleet-sessions-host.sh --revoke` retire la clé du maître de la machin
 
 [[release.changes]]
 kind = "correction"
-text = "Installation : `fleet-sessions-host.sh` ne s'arrête plus à sa dernière étape (SIGPIPE sous `pipefail`) ; `fleet-master.sh` installe les paquets `infra` et `prospect` (oubliés depuis 0.48.0 et 0.49.0) et dit d'emblée si `/` ou `/opt` sont modifiables par un autre compte que root ; `fleet-secrets.sh` lit `INFRA_MONIT_URL` et `INFRA_MONIT_TOKEN`."
+text = "Installation : `fleet-sessions-host.sh` ne s'arrête plus à sa dernière étape (SIGPIPE sous `pipefail`) ; `fleet-master.sh` installe les paquets `infra` et `prospect` (oubliés depuis 0.48.0 et 0.49.0) et dit d'emblée si `/` ou `/opt` sont modifiables par un autre compte que root ; `fleet-secrets.sh` lit `INFRA_MONIT_URL` et `INFRA_MONIT_TOKEN`. `fleet-check.sh` ne déclarait plus la machine des sessions injoignable à tort (format de `docker info` coupé en trois mots par ssh) et vérifie aussi les paquets `infra` et `prospect`."
 
 [[release]]
 version = "0.49.0"

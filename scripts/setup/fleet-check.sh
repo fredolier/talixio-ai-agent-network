@@ -64,7 +64,7 @@ token = open(f"{state}/api-token").read().strip() if os.path.exists(f"{state}/ap
 code, _ = call("/api/health", token)
 report(code == 200, f"answers on {url}", "the service is not listening: journalctl -u talixio-agent -n 50")
 code, out = run(exe, "pack", "verify")
-for p in ("code", "assistant", "watch", "oversight", "publish"):
+for p in ("code", "assistant", "watch", "oversight", "publish", "infra", "prospect"):
     report(code == 0 and re.search(rf"\b{p}\b", out) is not None, f"pack {p} installed and intact", f"sudo {exe} pack install {p} --replace && sudo systemctl restart talixio-agent")
 as_master = ["runuser", "-u", "talixio-agent", "--"] if os.geteuid() == 0 and run("id", "talixio-agent")[0] == 0 else []
 code, out = run(*as_master, exe, "token", "list", "--state-dir", state)
@@ -90,7 +90,7 @@ if report(bool(host and hostkey and "…" not in hostkey), "CODE_SSH_HOST and CO
             kh = f"{t}/known_hosts"
             open(kh, "w").write((f"[{name}]:{port} " if port != "22" else f"{name} ") + hostkey + "\n")
             base = ["ssh", "-i", f"{setup}/fleet-code", "-p", port, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={kh}", "-o", "ConnectTimeout=10", f"{user}@{name}"]
-            code, out = run(*base, "docker", "info", "--format", "{{.ServerVersion}} {{.MemTotal}} {{.NCPU}}", timeout=30)
+            code, out = run(*base, "docker", "info", "--format", "'{{.ServerVersion}} {{.MemTotal}} {{.NCPU}}'", timeout=30)  # ssh joins the words: quoted for the remote shell
             if report(code == 0, f"ssh {user}@{name}:{port} with the master's key, host key checked, Docker answers",
                       "host key changed?" if "REMOTE HOST IDENTIFICATION" in out else (out.splitlines() or ["no answer"])[-1][:200]):
                 ver, mem, ncpu = (out.split() + ["?", "0", "0"])[:3]
