@@ -69,6 +69,12 @@ if env.get("INFRA_MONIT_TOKEN") and env.get("INFRA_MONIT_URL"):
     for prog in ("infra-state", "infra-cve"):
         plan.append((prog, f"infra/{prog}", "INFRA_MONIT_TOKEN", env["INFRA_MONIT_TOKEN"],
                      {"roles": ["infra/watcher"], "master": False}, {"INFRA_MONIT_URL": env["INFRA_MONIT_URL"]}))
+if env.get("DEBIAN_SSH_KEY") and env.get("DEBIAN_SSH_HOST") and env.get("DEBIAN_SSH_HOSTKEY"):
+    debian_env = {"DEBIAN_SSH_HOST": env["DEBIAN_SSH_HOST"], "DEBIAN_SSH_HOSTKEY": env["DEBIAN_SSH_HOSTKEY"]}
+    for prog in ("debian-look", "debian-discover", "debian-simulate", "debian-run"):
+        extra = {"DEBIAN_ROOT": env["DEBIAN_ROOT"]} if prog == "debian-look" and env.get("DEBIAN_ROOT") else {}
+        plan.append((prog, f"debian/{prog}", "DEBIAN_SSH_KEY", env["DEBIAN_SSH_KEY"],
+                     {"roles": ["debian/operator"], "master": False}, dict(debian_env, **extra)))
 
 code, have = call("GET", "/api/secrets")
 if code != 200:

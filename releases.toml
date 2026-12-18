@@ -7,6 +7,20 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.52.0"
+date = "2026-12-18"
+title = "Le paquet debian : les outils d'un agent infra sur la machine d'admin d'un parc"
+summary = "Lire la machine d'admin et son dépôt talixio-debian, trouver et lire les machines du parc, simuler une commande puis la lancer sur le « oui » de la personne, tout journalisé ; un rôle modèle dont l'architecte de Talia peut partir."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `debian` : `debian-look`, `debian-discover`, `debian-simulate` et `debian-run` (approbation à chaque lancement, refusé sans simulation de la même commande dans l'heure), journal sur la machine d'admin ; rôle modèle `debian/operator`. Installé par `fleet-master.sh` ; `fleet-secrets.sh` lit `DEBIAN_SSH_KEY`, `DEBIAN_SSH_HOST`, `DEBIAN_SSH_HOSTKEY` et `DEBIAN_ROOT`."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Une seule clé ssh, épinglée à la clé d'hôte de la machine d'admin ; les autres machines jointes seulement si leur clé est déjà connue ; aucun fichier qui ressemble à un secret n'est lu. Trentième passe de revue de sécurité."
+
+[[release]]
 version = "0.51.0"
 date = "2026-12-18"
 title = "La fabrique d'équipe : l'équipe composée par des rôles prédéfinis, validée par la personne"

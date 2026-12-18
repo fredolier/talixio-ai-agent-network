@@ -1420,6 +1420,35 @@ Demandé le 2026-11-20. Rien n'est codé.
       découverte des machines) doivent donc arriver comme commandes d'un paquet installé, avec un rôle modèle qui
       accepte leurs secrets : c'est le seul moyen pour un rôle d'équipe de les recevoir.
 
+71. **Le paquet `debian` : les outils généraux d'un agent infra, sur la machine d'admin d'un parc** (2026-12-18,
+    v0.52.0 ; Fred, 18/12 au soir : « je lui dis où aller […] il essaie de se connecter, il me dit les machines, je lui
+    donne les machines, et au fur et à mesure il apprend » ; et « il faut pas que j'ai besoin de toi […] il faudrait que
+    Talia sache le faire » : c'est Talia, par la fabrique d'équipe, qui crée l'agent ; nous ne livrons que les outils et
+    un rôle modèle de comparaison).
+    - **Une seule porte** : une clé ssh donnée par l'exploitant aux quatre commandes `debian/*` (secret
+      `DEBIAN_SSH_KEY`, réglages `DEBIAN_SSH_HOST`, `DEBIAN_SSH_HOSTKEY`, `DEBIAN_ROOT`), vers la machine d'admin du
+      parc (une instance de talixio-debian) et elle seule : clé d'hôte épinglée, aucun fichier de configuration ssh,
+      aucun transfert d'agent, clé dans un dossier temporaire privé effacé à la sortie. Les autres machines sont
+      jointes depuis la machine d'admin, avec sa propre configuration, et seulement si elle connaît déjà leur clé
+      d'hôte (jamais de nouvelle clé acceptée : la personne la vérifie et l'ajoute).
+    - **Lire librement** : `debian-look` (la machine d'admin, ses paquets talixio, ses groupes, le dépôt
+      talixio-debian ; un chemin seulement sous le dépôt ou la configuration de talixio, jamais un fichier qui
+      ressemble à une clé ou un secret, liens suivis puis revérifiés), `debian-discover` (machines connues, voisins
+      réseau ; avec une machine, une sonde fixe en lecture seule).
+    - **Agir par une seule commande shell, simulée puis approuvée** : `debian-simulate` (syntaxe, essai à blanc quand
+      il en existe un : `apt-get -s`, `systemctl status`, `talixio-cli backup:enroll --check` ; essai pris seulement pour
+      une commande simple, sans `; | & $` ni redirection) écrit la simulation dans le journal de la machine d'admin ;
+      `debian-run` (`approval = true`, décision 9) refuse une commande qui n'a pas été simulée à l'identique dans
+      l'heure ou qui a déjà tourné depuis ; la personne voit la commande telle quelle. Début, code de sortie et
+      empreinte de la sortie vont au journal (`~/.talixio-fleet/journal.tsv`), l'approbation au journal du maître.
+    - **La limite est le compte** : la commande tourne avec les droits du compte donné par l'exploitant ; le guide
+      demande un compte dédié avec un `sudo` étroit, jamais un shell.
+    - **Rôle modèle `debian/operator`** : tient les quatre commandes, pour qu'un rôle d'équipe parti de lui
+      (`from = "debian/operator"`, décision 70) garde la clé. Inventaire en tableau, questions à la personne pour ce
+      qu'il ne trouve pas, ce qu'il apprend écrit dans la configuration talixio-debian par la même voie
+      (simulation, « oui »). C'est aussi le point de comparaison avec ce que l'architecte de Talia proposera.
+    - Un parc par machine d'admin : pour un parc client, le paquet installé une seconde fois sous un autre nom.
+
 ## 5. Architecture
 
 ```
@@ -1633,6 +1662,21 @@ les seules options passées à `claude`, sans contrôle de ce qu'il fait réelle
 | K10 | Basse | Filtre des secrets de l'environnement sensible à la casse (Windows ne l'est pas). | ✅ Comparaison sans casse. Ce que `claude_env` laisse passer reste à la charge de l'exploitant (noté). |
 | K11 | Basse | `<état>/claude` pouvait être un lien symbolique posé avant le démarrage. | ✅ Refusé au démarrage. |
 | K12 | Basse | Une invite commençant par « / » pouvait être prise pour une commande de `claude`. | ✅ Jamais en tête d'invite (et `--disable-slash-commands`). |
+
+### Trentième passe (2026-12-18) : le paquet `debian` (décision 71)
+
+Passe faite par l'auteur du code (une revue indépendante reste à faire), en tenant pour hostiles le modèle de l'agent,
+ce que les machines impriment et le contenu du dépôt lu.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| G1 | Haute | Un argument pris pour une option de ssh (`-oProxyCommand=…`) aurait lancé une commande sur la machine de l'agent. | ✅ Machine et chemin validés par motif (jamais de `-` en tête), `--` avant l'hôte ; arguments distants cités un par un. Test. |
+| G2 | Haute | L'essai à blanc d'une commande composée (`apt-get install x; rm …`) aurait exécuté la suite. | ✅ Essai seulement pour une commande simple (caractères fermés), options d'apt sur une liste ; sinon « pas d'essai à blanc », dit à la personne. Test. |
+| G3 | Haute | `debian-run` appelé sans simulation, ou sur une variante de la commande simulée. | ✅ Empreinte SHA-256 de la commande exacte, simulation de moins d'une heure et plus récente que le dernier lancement ; une ligne, imprimable, sans espace en bord (montrée fidèlement dans l'approbation). Test. |
+| G4 | Moyenne | Lecture d'un secret de la machine d'admin (clés S3, clés ssh, jetons). | ✅ Racines fermées, chemin résolu (liens) puis revérifié, noms de clés et de secrets refusés. Test (lien vers `/etc/passwd`, fichier `.key`). |
+| G5 | Moyenne | La clé ssh visible sur la ligne de commande ou laissée sur le disque. | ✅ Fichier 0600 dans un dossier temporaire privé, effacé à la sortie ; jamais en argument. Test. |
+| G6 | Moyenne | Une nouvelle machine acceptée sans vérification de sa clé d'hôte (homme du milieu). | ✅ `StrictHostKeyChecking=yes` côté agent et côté machine d'admin ; une clé inconnue est signalée à la personne. |
+| G7 | Résiduel | Une commande approuvée agit avec tous les droits du compte ; le journal est dans ce compte, donc modifiable par une commande approuvée. | Accepté : l'approbation est la garde, le `sudo` étroit la limite (guide) ; le journal du maître garde chaque approbation hors d'atteinte. |
 
 ### Vingt-neuvième passe (2026-12-18) : la fabrique d'équipe (décision 70)
 

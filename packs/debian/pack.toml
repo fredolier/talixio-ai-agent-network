@@ -10,7 +10,7 @@ guide = "guide.md"
 
 [[command]]
 program = "debian-look"
-description = "debian-look [path]: without a path, what the admin machine is (system, talixio packages, groups of machines, the talixio-debian checkout and its last commits); with a path under the checkout or talixio's configuration, that directory listed or that file shown (never a key or a secret). Read only."
+description = "debian-look [path]: what the admin machine is (system, talixio packages, groups, talixio-debian checkout); with a path under the checkout or talixio's configuration, that directory or file (never a secret). Read only."
 args = []
 secrets = ["DEBIAN_SSH_KEY"]
 env = ["DEBIAN_SSH_HOST", "DEBIAN_SSH_HOSTKEY", "DEBIAN_ROOT"]
@@ -23,7 +23,7 @@ env = ["DEBIAN_SSH_HOST", "DEBIAN_SSH_HOSTKEY", "DEBIAN_ROOT"]
 
 [[command]]
 program = "debian-discover"
-description = "debian-discover [machine]: without a machine, the machines the admin machine knows (talixio-cli groups, ssh configuration, /etc/hosts) and its network neighbours; with one, that machine read from the admin machine over ssh (system, resources, talixio packages, failed services, ports, pending updates), only if its host key is already known there. Read only."
+description = "debian-discover [machine]: the machines the admin machine knows and its network neighbours; with one, that machine read over ssh from the admin machine (system, packages, services, updates), known host keys only. Read only."
 args = []
 secrets = ["DEBIAN_SSH_KEY"]
 env = ["DEBIAN_SSH_HOST", "DEBIAN_SSH_HOSTKEY"]
@@ -36,14 +36,14 @@ env = ["DEBIAN_SSH_HOST", "DEBIAN_SSH_HOSTKEY"]
 
 [[command]]
 program = "debian-simulate"
-description = "debian-simulate \"<command>\": checks one shell command line on the admin machine, runs its dry run when one is known (apt, systemctl, talixio-cli backup:enroll) and records the simulation; debian-run accepts that exact command for one hour. Changes nothing but the journal."
+description = "debian-simulate \"<command>\": checks one shell command on the admin machine, takes its dry run when one is known (apt, systemctl, talixio-cli) and journals it; debian-run then accepts that exact command for an hour."
 args = ["*"]
 secrets = ["DEBIAN_SSH_KEY"]
 env = ["DEBIAN_SSH_HOST", "DEBIAN_SSH_HOSTKEY"]
 
 [[command]]
 program = "debian-run"
-description = "debian-run \"<command>\": carries out on the admin machine the exact command simulated within the hour, once a person approved this run; the start, the exit code and a fingerprint of the output go to the journal."
+description = "debian-run \"<command>\": runs on the admin machine the exact command simulated within the hour, once a person approved this run; start, exit code and output fingerprint are journaled."
 args = ["*"]
 secrets = ["DEBIAN_SSH_KEY"]
 env = ["DEBIAN_SSH_HOST", "DEBIAN_SSH_HOSTKEY"]
