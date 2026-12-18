@@ -99,6 +99,11 @@ impl Store {
              );
              CREATE TABLE IF NOT EXISTS missions (
                  id TEXT PRIMARY KEY, mission TEXT NOT NULL, created_ms INTEGER NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS improvements (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL,
+                 target TEXT NOT NULL, proposal TEXT NOT NULL, evidence TEXT NOT NULL, created_ms INTEGER NOT NULL,
+                 state TEXT NOT NULL DEFAULT 'proposed', decided_ms INTEGER, note TEXT NOT NULL DEFAULT ''
              );",
         )
         .map_err(err)?;
@@ -373,6 +378,45 @@ impl Store {
         let Ok(mut query) = db.prepare("SELECT mission FROM missions ORDER BY created_ms DESC, id LIMIT ?1") else { return Vec::new() };
         let rows = query.query_map(params![limit as i64], |row| row.get::<_, String>(0));
         rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    /// The improvement notebook (J7-2): a proposal kept at the master; the 500 latest stay.
+    pub fn improvement_add(&self, agent_id: &str, agent_name: &str, target: &str, proposal: &str, evidence: &str) {
+        let db = self.db.lock().unwrap();
+        let _ = db.execute(
+            "INSERT INTO improvements (agent_id, agent_name, target, proposal, evidence, created_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![agent_id, agent_name, target, proposal, evidence, crate::now_ms() as i64],
+        );
+        let _ = db.execute("DELETE FROM improvements WHERE id <= (SELECT MAX(id) FROM improvements) - 500", []);
+    }
+
+    pub fn improvements(&self, limit: usize) -> Vec<serde_json::Value> {
+        let db = self.db.lock().unwrap();
+        let Ok(mut query) = db.prepare(
+            "SELECT id, agent_id, agent_name, target, proposal, evidence, created_ms, state, decided_ms, note FROM improvements ORDER BY id DESC LIMIT ?1",
+        ) else {
+            return Vec::new();
+        };
+        let rows = query.query_map(params![limit as i64], |r| {
+            Ok(serde_json::json!({
+                "id": r.get::<_, i64>(0)?, "agent_id": r.get::<_, String>(1)?, "agent": r.get::<_, String>(2)?,
+                "target": r.get::<_, String>(3)?, "proposal": r.get::<_, String>(4)?, "evidence": r.get::<_, String>(5)?,
+                "created_ms": r.get::<_, i64>(6)?, "state": r.get::<_, String>(7)?, "decided_ms": r.get::<_, Option<i64>>(8)?,
+                "note": r.get::<_, String>(9)?,
+            }))
+        });
+        rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    /// A person decides on a proposal still open; `false` if there is none by that number.
+    pub fn improvement_decide(&self, id: i64, state: &str, note: &str) -> bool {
+        let db = self.db.lock().unwrap();
+        db.execute(
+            "UPDATE improvements SET state = ?2, note = ?3, decided_ms = ?4 WHERE id = ?1 AND state = 'proposed'",
+            params![id, state, note, crate::now_ms() as i64],
+        )
+        .map(|n| n == 1)
+        .unwrap_or(false)
     }
 
     pub fn mission(&self, id: &str) -> Option<String> {

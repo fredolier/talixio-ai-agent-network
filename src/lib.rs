@@ -6,6 +6,7 @@
 pub mod access;
 pub mod agent;
 pub mod approvals;
+pub mod audit;
 pub mod api;
 pub mod catalog;
 pub mod config;

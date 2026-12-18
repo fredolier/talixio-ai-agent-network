@@ -138,6 +138,8 @@ key, enough to try), enable a model under "Models", then talk to the master unde
 
 ## Contents
 
+First real setup with Talixio AI Assistant and Claude Code sessions: [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md).
+
 - [Install](#install) · [In Docker](#in-docker) · [Packs: commands and roles](#packs-commands-and-roles) · [As a service](#as-a-service)
 - [Build](#build) · [Run the master](#run-the-master) · [Operate](#operate) · [Test](#test)
 - [Current limitations](#current-limitations) · [Documentation](#documentation) · [Contributing](#contributing) · [Security](#security) · [License](#license)

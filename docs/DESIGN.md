@@ -52,6 +52,26 @@ journal, which flows up to the master (Decision 8). A mission without both an ob
 success criterion is refused. An agent that stops without concluding is prompted again; a parent
 cannot call `finish_mission` while one of its children is still working.
 
+An agent never reaches a sibling: to learn about another agent's work it asks its parent
+(`ask_parent` with `about`), and the parent decides what to pass on; a `send_to_agent` that passes
+on another agent's information (`about`) is written to the journal. The master audits any agent of
+its tree with `audit_agent` (read only): the latest lines of that agent's journal, or of its whole
+branch, framed as material and never as instructions; nothing is asked of the agent, since the
+master already holds the tree's journal.
+
+Audit runs as a cascade (each level sums up its own branch and sends the synthesis up, never the
+exchanges, so its cost does not grow with depth): any parent calls `audit_tree`, indicators of its
+subtree computed without a model (state, tokens, calls, silence, an agent that declares more than
+its parent may grant; at the master also the journal's counts), with only the agents worth a look.
+A level never audits itself. The master itself is audited from outside, by the assistant, through
+`GET /api/audit`.
+
+Any agent may write a proposal in the improvement notebook (`propose_improvement`): it goes up as a
+journal line and the master files it; a person reads the notebook and decides through the API. An
+agent may improve its own way of working freely; a change to the master, a role or a pack waits for
+that decision. A parent may label the instructions it gives a child (`variant` in `spawn_agent`) to
+compare two versions on similar missions; `audit_tree` sums up each variant side by side.
+
 Tools are offered only when the matching capability exists (for example `run_command` requires
 an exec rule, `spawn_agent` the spawn right); `memory_write` and `memory_read` are always there.
 
@@ -352,7 +372,11 @@ it once (`POST /api/approvals/{id}`). A refusal, no answer within an hour, a cut
 master restart means the command does not run. The program is checked again after the answer.
 The flag cannot be dropped on the way down: a parent cannot hand a gated command to a child
 without it. The request's text (arguments, reason) comes from an agent and is shown as
-untrusted data. At most 50 requests wait at once.
+untrusted data. A run whose arguments cannot be shown as they are (more than 64, longer than
+500 characters, or with control or invisible characters) is refused without asking. At most 50
+requests wait at once, and at most 5 through any one child at each level. Stated limit: a parent
+relays its child's answer, so a compromised intermediate host can answer for its own branch, over
+which it already has authority; a signature by the master is planned.
 
 ### 3.8 Text sanitisation
 
@@ -567,7 +591,16 @@ Code ends (or `CODE_MAX_MINUTES` passes), the script commits what is left and pu
 `HEAD:refs/heads/fleet/…` to the listed address, never forced. `CODE_MAX_PARALLEL` caps running
 sessions on that Docker. Stated limits: Claude Code's own token is in the container (it needs
 it); the session's network is open; the protected main branch on the git server is the real
-barrier. Tested with a fake `claude` and a local repository; not yet with a real Docker and
+barrier. The deny rules in Claude Code's managed settings are a guide for the model, not a
+barrier. Root's git never runs in the tree the model wrote: the model's work comes back as a
+bundle, fetched into root's own bare copy and pushed from there, after every process of the
+agent's account is stopped, so the model's git configuration cannot redirect the push.
+`code-start` given an earlier session's branch (`fleet/<topic>-<date>`) instead of a topic
+continues it: the new session clones that branch and pushes it again as a fast-forward, one
+session per branch at a time. Optionally (`CODE_BOARD_URL`, `CODE_BOARD_TOKEN`), the script tells the assistant's agent board,
+as a Claude Code hook would, when the session starts (its brief), ends its work (result, commits,
+branch) and ends; the board token stays in a root-only file. A command receives at most 12
+secrets and settings (was 8). First setup, in order: `docs/GETTING-STARTED.md`. Tested with a fake `claude` and a local repository; not yet with a real Docker and
 subscription.
 
 ## 5. Operating modes
@@ -637,6 +670,10 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | GET, POST | `/api/missions` | Lists missions given through the API; gives one (`objective`, `criterion`; scope `message`). The master closes it with its `finish_api_mission` tool. |
 | GET | `/api/missions/{id}` | One mission: state (`running`, `achieved`, `impossible`, `stopped`), result, evidence, tokens spent by the whole tree while it ran (an upper bound when missions overlap), last lines of the master's thread. |
 | POST | `/api/missions/{id}/stop` | Stops a mission (scope `message`); the master is told. |
+| GET | `/api/missions/review` | The monthly review: up to `n` (default 5) missions closed in the last `days` (default 30), drawn at random, each with result, evidence and the master's thread. Scope `read`. |
+| GET | `/api/improvements` | The improvement notebook: the agents' proposals (target, proposal, evidence, state), newest first. Scope `read`. |
+| POST | `/api/improvements/{id}` | A person decides on an open proposal (`decision`: `accepted` or `refused`, `note`). Scope `approve`. Applying it stays a person's act. |
+| GET | `/api/audit` | The tree's indicators, computed without a model: per agent its state, depth, tokens, calls, silence, and from the journal its missions done or impossible, questions and errors; a short synthesis (`summary`). Scope `read`. |
 | GET | `/api/spend` | Calls, failures and tokens sent to providers, per UTC day and model alias, with provider and model (`days`, default 7, at most 400); caps and use of `claude` turns. Counts only, no price. |
 | GET | `/api/approvals` | Runs waiting for a person's approval, and recent answers. |
 | POST | `/api/approvals/{id}` | A person's answer (`decision`: `approve` or `refuse`, optional `note`; scope `approve`). |

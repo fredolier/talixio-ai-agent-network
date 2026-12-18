@@ -7,6 +7,72 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.36.0"
+date = "2026-12-18"
+title = "Le maître audite ses agents, en cascade"
+summary = "Le maître lit le journal de n'importe quel agent de son arbre ; chaque parent résume sa branche sans modèle ; ce qu'un agent apprend d'un autre passe par son parent et reste au journal."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Outil `audit_agent` (maître seul, lecture) : les dernières lignes du journal d'un agent, à toute profondeur, ou de toute sa branche."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Audit en cascade : outil `audit_tree` pour tout parent (synthèse chiffrée de sa branche, sans modèle, et les agents à regarder) ; `GET /api/audit` donne les mêmes indicateurs pour tout l'arbre, à l'assistant."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Carnet d'amélioration : outil `propose_improvement` pour tout agent, lu par `GET /api/improvements`, décidé par une personne (`POST /api/improvements/{id}`, portée `approve`). Variantes A/B : `spawn_agent` prend une étiquette `variant`, et `audit_tree` résume chaque variante côte à côte."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Revue mensuelle : `GET /api/missions/review` tire au hasard cinq missions closes du mois, avec résultat, preuve et fil du maître, pour vérifier ce qui a été affirmé."
+
+[[release.changes]]
+kind = "amélioration"
+text = "`ask_parent` et `send_to_agent` prennent un champ `about` : un agent demande des nouvelles d'un autre à son parent, qui décide ; chaque transmission est inscrite au journal."
+
+[[release]]
+version = "0.35.0"
+date = "2026-12-17"
+title = "Les sessions de code au tableau de l'assistant, et un guide de mise en route"
+summary = "Chaque session Claude Code lancée par la grappe peut apparaître au tableau des agents de Talixio AI Assistant ; un guide dit, dans l'ordre, comment tout installer."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `code` version 2 : avec `CODE_BOARD_URL` et `CODE_BOARD_TOKEN`, chaque session apparaît au tableau des agents de l'assistant (consigne au début, résultat et branche à la fin). Le jeton du tableau reste au script de session : Claude Code ne le voit pas. Relancez `code-image`."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Poursuivre une session : `code-start <projet> fleet/<sujet>-<date> <consigne>` reprend la branche d'une session passée (remarques de relecture, réponse d'une personne, étape suivante) et la repousse sans jamais forcer."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`docs/GETTING-STARTED.md` : où mettre le maître, le jeton et l'empreinte pour l'assistant, le Docker des sessions, les secrets du paquet `code`, un premier essai."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Une commande de paquet peut recevoir jusqu'à 12 secrets et réglages (8 avant)."
+
+[[release]]
+version = "0.34.1"
+date = "2026-12-17"
+title = "Corrections de la revue de sécurité indépendante"
+summary = "Le jeton git d'une session de code ne peut plus être détourné par le modèle ; ce que vous approuvez est exactement ce qui tourne."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Paquet `code` : le modèle pouvait réécrire la configuration git du dépôt où la session poussait, et envoyer la poussée, avec le jeton, ailleurs. La session pousse maintenant depuis sa propre copie, à partir du travail rendu en paquet git, après avoir arrêté tous les process du modèle."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Accords : une commande dont les arguments ne peuvent pas être montrés tels quels est refusée sans être demandée ; 5 demandes en attente au plus par branche ; le chemin de la demande est au journal."
+
+[[release.changes]]
+kind = "correction"
+text = "Un jeton retiré arrête son flux d'évènements ouvert ; le nom « owner » est réservé ; l'accord d'une commande de paquet est recopié dans les cibles ; une mission se ferme seule après sept jours ; `code-start` compte aussi les sessions qui démarrent."
+
+[[release]]
 version = "0.34.0"
 date = "2026-12-17"
 title = "Paquet code : des sessions Claude Code lancées par la grappe"

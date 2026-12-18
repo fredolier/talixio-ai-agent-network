@@ -141,4 +141,32 @@ async fn a_mission_has_an_id_a_state_a_result_and_a_spend() {
     assert!(line["calls"].as_u64().unwrap() >= 3 && line["input"].as_u64().unwrap() >= 30, "{spend}");
     assert_eq!(spend["total"]["calls"], line["calls"]);
     assert_eq!(spend["claude"]["max_parallel"], 4);
+
+    // the monthly review (J7-3): closed missions only, drawn at random, with their thread
+    let (status, review) = api.call(&read, "GET", "/api/missions/review?n=5&days=30", None).await;
+    assert_eq!(status, StatusCode::OK, "{review}");
+    let drawn = review["drawn"].as_array().unwrap();
+    assert!(!drawn.is_empty() && drawn.len() <= 5, "{review}");
+    assert!(drawn.iter().all(|m| m["state"] != "running" && m["thread"].is_array()), "{review}");
+    assert!(review["closed"].as_u64().unwrap() as usize >= drawn.len(), "{review}");
+
+    // the improvement notebook (J7-2): readable with read, decided with approve only
+    let (status, notebook) = api.call(&read, "GET", "/api/improvements", None).await;
+    assert_eq!(status, StatusCode::OK, "{notebook}");
+    assert!(notebook["improvements"].as_array().unwrap().is_empty(), "{notebook}");
+    let (status, _) = api.call(&assistant, "POST", "/api/improvements/1", Some(json!({ "decision": "accepted" }))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = api.call(OWNER, "POST", "/api/improvements/1", Some(json!({ "decision": "accepted" }))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = api.call(OWNER, "POST", "/api/improvements/1", Some(json!({ "decision": "maybe" }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // the audit indicators (J7-1): readable with a read token, never without one
+    let (status, audit) = api.call(&read, "GET", "/api/audit", None).await;
+    assert_eq!(status, StatusCode::OK, "{audit}");
+    assert!(audit["agents"].as_array().unwrap().is_empty(), "{audit}");
+    assert_eq!(audit["summary"], "no agent below you");
+    assert!(audit["master"]["tokens"].as_u64().unwrap() >= 30, "{audit}");
+    let (status, _) = api.call("not-a-token-0123456789abcdef", "GET", "/api/audit", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 }

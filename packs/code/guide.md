@@ -40,8 +40,20 @@ objective into sessions, follows them and reports the branches to review.
    - `CODE_GIT_TOKEN`, `CODE_CLAUDE_TOKEN`.
    - Settings: `CODE_PROJECTS` (`name=https://github.com/owner/repo;other=https://…`),
      `CODE_MAX_PARALLEL`, `CODE_MAX_MINUTES`. Each session has 4 GiB of memory and 2 CPUs.
+   - Optional: `CODE_BOARD_URL` (the assistant's https address) and `CODE_BOARD_TOKEN` (a token
+     of its agent board, from Pilotage → Agents → Connect a machine): each session then shows on
+     the assistant's board and burndown, with its brief, its result and its branch. The script
+     posts these as root; Claude Code never sees that token.
    Give them to the role `code/lead` (and the master if it should start sessions itself).
 6. Have the master run `code-image` once per release of the pack.
+
+## Go on with a session
+
+A session ends when Claude Code ends; its branch stays. To go on (remarks after review, a person's
+answer, a next step), start a session on that branch: `code-start <project> fleet/<topic>-<date>
+<brief>`. It clones the branch, Claude Code reads the last commits and the new brief, and the
+script pushes the branch again, as a fast-forward (never forced). Only one session works on a
+branch at a time.
 
 ## Use it
 

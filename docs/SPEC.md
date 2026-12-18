@@ -1031,6 +1031,76 @@ Demandé le 2026-11-20. Rien n'est codé.
       projet hors liste, d'un sujet mal formé, plafond atteint ; aucun jeton sur une ligne de
       commande). Pas encore avec un vrai Docker ni l'abonnement (S-10, S-14 sur les machines de
       Fred).
+    - Sessions au tableau des agents de l'assistant (2026-12-17, v0.35.0, souhait de Fred : burndown
+      pour toutes les sessions, remplacer à terme ses conteneurs compagnons) : avec
+      `CODE_BOARD_URL` et `CODE_BOARD_TOKEN`, le script de session (root) envoie au tableau, comme
+      un crochet de Claude Code, le début (consigne), la fin du travail (résultat, commits,
+      branche) et la fin ; jeton dans un fichier de root, jamais vu de Claude Code (test). Une
+      commande reçoit au plus 12 secrets et réglages (8 avant).
+    - Poursuivre une session (2026-12-18, pour remplacer les conteneurs compagnons de Fred, où l'on
+      reprend une session) : `code-start <projet> fleet/<sujet>-<date> <consigne>` clone cette
+      branche, la session continue et la repousse en avance rapide, jamais en force ; une seule
+      session par branche à la fois (test). Mise en route pas à pas :
+      `docs/GETTING-STARTED.md`.
+
+55. **Le maître audite ses agents ; ce qu'un agent apprend d'un autre passe par le parent**
+    (2026-12-18, v0.36.0, PRD jalon J7 : S-7 = R222 « le maître peut auditer ses agents (lire leurs
+    journaux) », S-12 = R256 « un enfant demande à son parent des informations sur un autre
+    enfant ; le parent décide ; chaque transmission est journalisée »).
+    - Outil `audit_agent` (maître seul, lecture) : les dernières lignes du journal d'un agent de
+      l'arbre, à toute profondeur, par son nom ou son identifiant, ou de toute sa branche
+      (`with_descendants`) ; 40 lignes par défaut, 200 au plus. Le maître détient déjà tout le
+      journal (chaque événement remonte) : rien n'est demandé à l'agent, aucun nouveau message du
+      lien. Jamais le maître lui-même, jamais un agent hors de l'arbre. Lignes nettoyées
+      (caractères cachés, longueur) et présentées comme matériau, pas comme consignes ; l'audit
+      laisse lui-même une ligne au journal.
+    - `ask_parent` prend un champ `about` (l'agent dont on veut des nouvelles) : un agent ne
+      joint jamais un autre directement, il demande à son parent, qui décide. `send_to_agent`
+      prend le même champ : quand le parent transmet ce qu'il sait d'un autre agent, la
+      transmission est inscrite au journal (« passed to … about … »).
+    - Revue de sécurité (nouvelles surfaces : deux outils de lecture, deux champs, une route en
+      lecture) : aucune portée nouvelle hors du maître ; `audit_tree` ne montre à un parent que
+      son propre sous-arbre, déjà visible par `list_agents` ; `/api/audit` ne dit rien que
+      `/api/tree` et `/api/events` ne disent déjà à la même portée `read` ; le journal lu est celui que la personne voit déjà par
+      `GET /api/events` ; le texte des agents reste encadré comme matériau (injection de
+      consignes) ; les noms donnés par le modèle sont nettoyés avant d'entrer au journal.
+    - Essayé : test unitaire `the_master_audits_one_agent_of_its_tree` (un agent, un petit-enfant,
+      une branche, dernières lignes, refus du maître et d'un inconnu, caractère bidirectionnel
+      retiré).
+    - Audit en cascade (J7-1, R217–R221) : outil `audit_tree` pour tout parent, sur son
+      sous-arbre, sans modèle (`src/audit.rs`) : synthèse courte et chiffrée (agents, états, jetons,
+      appels ; chez le maître aussi missions accomplies ou impossibles, questions et erreurs du
+      journal), puis seulement les agents à regarder (déclare plus que son parent ne peut
+      accorder, déconnecté, erreurs répétées, mission impossible, plus de la moitié des jetons).
+      Un étage ne s'audite pas lui-même (R219) ; ce qui remonte est la synthèse, pas les échanges
+      (R220). Le maître lui-même est audité de l'extérieur : `GET /api/audit` (portée `read`), que
+      l'assistant lira. Un parent intermédiaire n'a pas le journal (R218) : ses indicateurs
+      viennent de l'arbre que ses enfants lui envoient et que lui seul compte (jetons, appels).
+    - Revue mensuelle (J7-3) : `GET /api/missions/review` (portée `read`) tire au hasard cinq
+      missions closes des 30 derniers jours (`n` et `days` réglables), chacune avec son résultat,
+      sa preuve et le fil du maître : la personne vérifie que ce qui a été affirmé tient. Tirage
+      nouveau à chaque appel (testé sur un maître réel).
+    - Carnet d'amélioration et A/B (J7-2 ; décision de Fred du 16/12 : auto-amélioration libre pour
+      les enfants, propositions validées pour le maître) : outil `propose_improvement` pour tout
+      agent (cible `self`, `role:…`, `tool:…`, `pack:…`, `master` ou `team`, proposition, constat) ;
+      la proposition remonte comme une ligne du journal, donc sous le nom que son parent lui
+      connaît, et le maître la range dans sa base (table `improvements`, 500 dernières).
+      `GET /api/improvements` (portée `read`) les lit ; `POST /api/improvements/{id}`
+      (`accepted`/`refused`, portée `approve`) inscrit la décision d'une personne, une seule fois ;
+      appliquer un changement accepté reste un geste de la personne (rôle, paquet, configuration).
+      `spawn_agent` prend une étiquette `variant` (16 caractères au plus), posée par le parent et
+      jamais crue de l'enfant ; `audit_tree` résume chaque variante côte à côte (agents, jetons,
+      missions accomplies ou impossibles, erreurs).
+    - Revue de sécurité de J7-2 : l'outil n'écrit qu'une ligne bornée (2 000 caractères, cible
+      vérifiée) ; seul le maître range, depuis une ligne `report` qui commence par le marqueur (une
+      question ou un compte rendu, qui commencent autrement, ne peuvent pas en fabriquer : test) ;
+      une branche bavarde ne remplit que 500 lignes ; la décision demande la portée `approve`.
+    - Laissé : l'auditeur « autre modèle » à chaque étage (R219) reste une consigne de rôle (le
+      parent choisit le modèle de l'enfant auditeur et lui passe la synthèse) ; la lecture par
+      l'assistant de `/api/audit`, de la revue mensuelle et du carnet ; l'application automatique
+      d'une amélioration acceptée (non voulue : la personne décide).
+    - Essayé aussi : `a_parent_sums_up_its_subtree_without_a_model` (unitaire) et `/api/audit` dans
+      `tests/missions.rs` (maître réel, jeton `read`, refus sans jeton).
 
 ## 5. Architecture
 
@@ -1044,6 +1114,7 @@ src/
   link.rs       lien parent-enfant : authentification mutuelle, battements, veille, extinction, relais des modèles
   agent.rs      boucle de l'agent : messages reçus, modèle, outils, suivi de mission
   tools.rs      outils : fichiers, commandes, enfants, mission
+  audit.rs      audit : journal d'un agent (maître), indicateurs d'un sous-arbre sans modèle
   spawn.rs      lancement d'un enfant (process local)
   store.rs      base SQLite de l'agent : mémoire, journal du maître
   transfer.rs   fichiers pris par un parent chez son enfant (décision 50)
@@ -1245,9 +1316,33 @@ les seules options passées à `claude`, sans contrôle de ce qu'il fait réelle
 | K11 | Basse | `<état>/claude` pouvait être un lien symbolique posé avant le démarrage. | ✅ Refusé au démarrage. |
 | K12 | Basse | Une invite commençant par « / » pouvait être prise pour une commande de `claude`. | ✅ Jamais en tête d'invite (et `--disable-slash-commands`). |
 
+### Vingt-septième passe (2026-12-17) : revue indépendante des versions 0.32.0 à 0.34.0 (décisions 52 à 54)
+
+Revue indépendante (relecteur qui n'a pas écrit le code, lecture du code et non des conclusions
+de l'auteur), avec preuves sur la faille critique. Tenu : chaque route a sa portée ; jetons de
+244 bits aléatoires, empreintes seulement, comparaison en temps constant, fichier privé ; accord
+à usage unique, programme revérifié, accord qui ne se perd pas en descendant ; SQL paramétré,
+tables bornées ; missions et messages encadrés par le nonce ; un jeton `message` n'atteint
+aucune route d'administration ; entrées du paquet `code` vérifiées, secrets hors des lignes de
+commande et de `docker inspect`.
+
+| N° | Gravité | Constat | Traitement |
+|---|---|---|---|
+| K1 | Critique | Paquet `code` : le modèle possédait `.git/config` du dépôt dans lequel root poussait ensuite ; `pushInsteadOf` ou `pushurl` envoyaient la poussée, et le jeton git, ailleurs (reproduit). Un process laissé par le modèle pouvait aussi changer la configuration pendant que root travaillait. | ✅ Root ne fait plus jamais tourner git dans l'arbre du modèle : copie nue à root (700), travail rendu en paquet (`git bundle`) relu comme une donnée, poussée depuis la copie de root ; git de root sans configuration système ni globale ni crochet ; tous les process du compte de l'agent tués avant ; `askpass` ne répond qu'à l'hôte du projet. `tests/code_pack.rs` rejoue l'attaque (échoue avant le correctif). |
+| K2 | Moyenne | Ce que la personne approuve n'est pas forcément ce qui tourne : arguments au-delà de 64 ou de 500 caractères coupés, caractères de contrôle ôtés à l'affichage, mais lancés tels quels. | ✅ Une demande qui ne se montre pas telle quelle est refusée sans être posée ; arguments affichés en JSON au journal ; test unitaire. |
+| K3 | Moyenne | Une seule branche pouvait occuper les 50 places d'attente pendant une heure. | ✅ 5 demandes en attente au plus par enfant, à chaque niveau de l'arbre. |
+| K4 | Moyenne | Un parent intermédiaire compromis peut répondre « oui » à son enfant sans que le maître l'ait dit. | 📌 Limite dite : un parent a déjà autorité sur sa branche (D4). Signature du maître sur `(id, empreinte de la commande, décision)` : à faire. Le chemin `via` est maintenant au journal. |
+| K5 | Moyenne | Paquet `code` : le jeton de Claude Code est dans l'environnement du modèle, réseau ouvert ; les refus de `managed-settings.json` se contournent (`env git push`). | 📌 Dit dans le guide et `DESIGN.md` : ces refus sont une aide, pas une barrière. Sorties réseau sur liste : à faire. |
+| K6 | Basse | Un jeton retiré continuait de recevoir le flux SSE ; un ajout puis un retrait dans le même tic d'horloge passait inaperçu. | ✅ Le flux s'arrête au prochain évènement ; le cache suit aussi la taille et l'inode. |
+| K7 | Basse | Un jeton pouvait s'appeler `owner` et passer pour le jeton du maître. | ✅ Nom réservé ; test unitaire. |
+| K8 | Basse | Deux `code-start` simultanés passaient tous deux le plafond ; les conteneurs créés non démarrés n'étaient pas comptés. | ✅ Verrou, et décompte des conteneurs créés, en marche ou en redémarrage. |
+| K9 | Basse | `approval` d'une commande de paquet n'était pas recopié dans une règle de cible explicite (pas de contournement : `check_grant` le tenait). | ✅ Recopié (une cible peut en ajouter, jamais en ôter). |
+| K10 | Basse | Fichier `__pycache__` commité dans le paquet `inventory`. | ✅ Retiré, ignoré. |
+| K11 | Basse | Une mission laissée par un redémarrage occupait une place pour toujours ; le plafond quotidien `claude` repart à zéro au redémarrage. | ✅ Mission close `expired` après sept jours. 📌 Plafond quotidien en mémoire : dit. |
+
 ### Vingt-sixième passe (2026-12-17) : jetons à portée, missions, dépense, accords (décision 52)
 
-Relecture par l'auteur des changements, **pas encore une revue indépendante** (à faire).
+Relecture par l'auteur des changements ; la revue indépendante est la vingt-septième passe.
 
 | N° | Gravité | Constat | Traitement |
 |---|---|---|---|

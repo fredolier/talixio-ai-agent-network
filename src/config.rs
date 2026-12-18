@@ -484,6 +484,8 @@ impl RootConfig {
                     rule.secrets = known.secrets.clone();
                     rule.env = known.env.clone();
                     rule.timeout = known.timeout;
+                    // an approval required by the pack stays required (a target can add one, never drop it)
+                    rule.approval |= known.approval;
                 }
                 // `packs`: the ceiling takes every command of these installed packs, as installed
                 for pack in &target.packs {

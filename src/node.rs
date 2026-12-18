@@ -122,6 +122,8 @@ pub struct Node {
     pub mission: Mutex<Mission>,
     /// The master's runs waiting for a person's approval (D9), by request id.
     pub approvals: Mutex<BTreeMap<String, tokio::sync::oneshot::Sender<Result<(), String>>>>,
+    /// Approval requests waiting, per child they came through.
+    pub approval_waits: Mutex<BTreeMap<String, usize>>,
 }
 
 /// L'état de la mission en cours d'un agent.
@@ -264,6 +266,8 @@ pub struct ChildRec {
     /// La cible où il a été déployé, s'il n'est pas sur la machine du parent.
     pub target: Option<Target>,
     pub process: Option<tokio::process::Child>,
+    /// The variant of its instructions (A/B), as its parent labelled it.
+    pub variant: String,
 }
 
 impl ChildRec {
@@ -273,6 +277,7 @@ impl ChildRec {
         // le compte du parent fait foi, pas celui que l'enfant déclare
         node.tokens_used = self.meter.used;
         node.calls_used = self.meter.calls.clone();
+        node.variant = self.variant.clone();
         if self.stopped {
             node.set_status_deep(Status::Stopped);
         } else if self.conn.is_none() && self.ever_connected {
@@ -405,6 +410,7 @@ impl Node {
             tree_dirty: Notify::new(),
             mission: Mutex::new(Mission::default()),
             approvals: Mutex::default(),
+            approval_waits: Mutex::default(),
         };
         Ok((Arc::new(node), rx))
     }
@@ -459,6 +465,7 @@ impl Node {
             tree_dirty: Notify::new(),
             mission: Mutex::new(Mission::default()),
             approvals: Mutex::default(),
+            approval_waits: Mutex::default(),
         };
         Ok((Arc::new(node), rx))
     }
@@ -485,6 +492,7 @@ impl Node {
             calls_used: self.meter.lock().unwrap().calls.clone(),
             capabilities: self.rights(),
             unverified: false,
+            variant: String::new(),
             children,
         }
     }
@@ -541,6 +549,7 @@ impl Node {
     /// Inscrit un événement (le sien ou celui d'un descendant) : au journal chez le maître, vers le parent sinon.
     pub fn record(&self, event: ActivityEvent) {
         if let Some(log) = &self.activity {
+            crate::audit::notebook(&self.store, &event);
             log.push(event);
         } else if let Some(uplink) = &self.uplink {
             uplink.send_reliable(Msg::Activity { event });
@@ -724,7 +733,6 @@ impl Node {
     /// A child's request for an approval: checked against the child's own rights, then passed
     /// up with the name of the child it came through. No agent answers for a person.
     pub async fn approval_for_child(self: &Arc<Self>, child_id: &str, ask: crate::approvals::Ask, via: &str) -> Result<(), String> {
-        let ask = ask.bounded();
         let name = {
             let children = self.children.lock().unwrap();
             let child = children.get(child_id).ok_or("unknown child")?;
@@ -737,11 +745,30 @@ impl Node {
             }
             child.name.clone()
         };
+        if !ask.faithful() {
+            return Err("this run cannot be shown to a person as it is: refused".into());
+        }
         let via = if via.is_empty() { crate::clean(&name, 80, false) } else { format!("{} > {}", crate::clean(&name, 80, false), crate::clean(via, 300, false)) };
-        match &self.uplink {
+        {
+            let mut waits = self.approval_waits.lock().unwrap();
+            let count = waits.entry(child_id.to_string()).or_default();
+            if *count >= crate::approvals::MAX_PER_CHILD {
+                return Err(format!("{} approvals from this branch are already waiting: try again later", crate::approvals::MAX_PER_CHILD));
+            }
+            *count += 1;
+        }
+        let result = match &self.uplink {
             None => crate::approvals::wait(self, ask, via).await,
             Some(uplink) => uplink.approval_request(ask, via).await,
+        };
+        let mut waits = self.approval_waits.lock().unwrap();
+        if let Some(count) = waits.get_mut(child_id) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                waits.remove(child_id);
+            }
         }
+        result
     }
 
     /// Answers a request for secrets: the master from its vault, sealed for the asker; any
@@ -764,7 +791,7 @@ impl Node {
     pub async fn secret_for_child(&self, child_id: &str, mut ask: crate::secrets::SecretAsk) -> Result<String, String> {
         ask.origin = crate::clean(&ask.origin, 64, false);
         let plain = |text: &str, max: usize| text.len() <= max && crate::clean(text, max, false) == text;
-        if ask.variables.len() > 8 || ask.key.len() != 64 || ask.variables.iter().any(|v| !plain(v, 64)) || ask.role.as_deref().is_some_and(|role| !plain(role, 80)) || ask.program.as_os_str().len() > 1024 {
+        if ask.variables.len() > crate::pack::MAX_VARIABLES || ask.key.len() != 64 || ask.variables.iter().any(|v| !plain(v, 64)) || ask.role.as_deref().is_some_and(|role| !plain(role, 80)) || ask.program.as_os_str().len() > 1024 {
             return Err("request refused".into());
         }
         // a command that needs a secret runs a few times a minute at most

@@ -70,9 +70,13 @@ pub async fn start_listener(
             .route("/api/messages", post(message))
             .route("/api/agents/{id}/stop", post(stop))
             .route("/api/missions", get(missions).post(mission_create))
+            .route("/api/missions/review", get(missions_review))
             .route("/api/missions/{id}", get(mission))
             .route("/api/missions/{id}/stop", post(mission_stop))
             .route("/api/spend", get(spend))
+            .route("/api/audit", get(audit))
+            .route("/api/improvements", get(improvements))
+            .route("/api/improvements/{id}", post(improvement_decide))
             .route("/api/approvals", get(approvals))
             .route("/api/approvals/{id}", post(approval_answer))
             .route("/api/providers/{id}/connect", post(provider_connect))
@@ -315,13 +319,15 @@ async fn events(State(app): State<App>, headers: HeaderMap, Query(q): Query<Afte
     let live = BroadcastStream::new(log.live.subscribe());
     let replay = log.after(q.after, usize::MAX);
     let mut last = replay.last().map(|e| e.id).unwrap_or(q.after);
+    // a token removed while the stream is open stops it at the next event
+    let (still, still_headers) = (app.clone(), headers.clone());
     let stream = futures_util::stream::iter(replay).chain(live.filter_map(move |event| {
         let fresh = event.ok().filter(|e| e.id > last);
         if let Some(event) = &fresh {
             last = event.id;
         }
         async move { fresh }
-    }));
+    }).take_while(move |_| std::future::ready(authorize(&still, &still_headers, Scope::Read).is_ok())));
     let stream: std::pin::Pin<Box<dyn Stream<Item = Result<Event, Infallible>> + Send>> = Box::pin(stream.map(|event| {
         Ok(Event::default().id(event.id.to_string()).event(event.kind.clone()).data(serde_json::to_string(&event).unwrap_or_default()))
     }));
@@ -520,6 +526,20 @@ async fn missions(State(app): State<App>, headers: HeaderMap) -> Response {
     Json(crate::missions::list(&app.node)).into_response()
 }
 
+#[derive(Deserialize)]
+struct Review {
+    n: Option<usize>,
+    days: Option<u64>,
+}
+
+/// Missions drawn at random for the person's monthly review (PRD J7-3).
+async fn missions_review(State(app): State<App>, headers: HeaderMap, Query(q): Query<Review>) -> Response {
+    if let Err(denied) = authorize(&app, &headers, Scope::Read) {
+        return denied;
+    }
+    Json(crate::missions::review(&app.node, q.n.unwrap_or(5).clamp(1, 20), q.days.unwrap_or(30).clamp(1, 400))).into_response()
+}
+
 /// One mission, with a summary of the master's thread while it worked on it.
 async fn mission(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>) -> Response {
     if let Err(denied) = authorize(&app, &headers, Scope::Read) {
@@ -558,6 +578,50 @@ struct Days {
 /// What the master sent to providers, per day (UTC) and model alias: calls, failures, tokens.
 /// Counts only, no price: the assistant keeps the quota register and the prices. Also the caps
 /// and the use of `claude` turns (subscription), which have no token count of their own here.
+/// The tree's indicators, computed without a model (PRD J7-1, R219: the master itself is
+/// audited from outside, by the assistant).
+async fn audit(State(app): State<App>, headers: HeaderMap) -> Response {
+    if let Err(denied) = authorize(&app, &headers, Scope::Read) {
+        return denied;
+    }
+    let events = app.node.activity.as_ref().map(|log| log.after(0, usize::MAX));
+    let tree = app.node.snapshot();
+    match crate::audit::indicators(&tree, events.as_deref(), None, crate::now_ms()) {
+        Ok(rows) => {
+            let summary = crate::audit::synthesis(&rows);
+            Json(json!({ "master": { "name": tree.name, "tokens": tree.tokens_used, "status": format!("{:?}", tree.status).to_lowercase() }, "agents": rows, "summary": summary })).into_response()
+        }
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+/// The improvement notebook (PRD J7-2): the agents' proposals, newest first.
+async fn improvements(State(app): State<App>, headers: HeaderMap) -> Response {
+    if let Err(denied) = authorize(&app, &headers, Scope::Read) {
+        return denied;
+    }
+    Json(json!({ "improvements": app.node.store.improvements(200) })).into_response()
+}
+
+/// A person decides on a proposal: `{"decision": "accepted" | "refused", "note": "…"}`. Writes
+/// the decision only; applying an accepted change stays a person's act (a role, a pack, a config).
+async fn improvement_decide(State(app): State<App>, headers: HeaderMap, Path(id): Path<i64>, Json(body): Json<Value>) -> Response {
+    let caller = match authorize(&app, &headers, Scope::Approve) {
+        Ok(caller) => caller,
+        Err(denied) => return denied,
+    };
+    let decision = body["decision"].as_str().unwrap_or("");
+    if !["accepted", "refused"].contains(&decision) {
+        return error(StatusCode::BAD_REQUEST, "decision: accepted or refused");
+    }
+    let note = crate::clean(body["note"].as_str().unwrap_or(""), 1000, true);
+    if !app.node.store.improvement_decide(id, decision, &note) {
+        return error(StatusCode::NOT_FOUND, "no open proposal by that number");
+    }
+    app.node.emit("message", format!("improvement {id} {decision} by {}", caller.name));
+    Json(json!({ "id": id, "state": decision })).into_response()
+}
+
 async fn spend(State(app): State<App>, headers: HeaderMap, Query(q): Query<Days>) -> Response {
     if let Err(denied) = authorize(&app, &headers, Scope::Read) {
         return denied;

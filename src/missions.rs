@@ -74,9 +74,22 @@ fn all(node: &Node, limit: usize) -> Vec<Mission> {
     node.store.missions(limit).into_iter().filter_map(|text| serde_json::from_str(&text).ok()).collect()
 }
 
-/// The missions still running.
+/// How long a mission may run before it is closed as `expired` (one left behind by a restart
+/// would otherwise hold a slot for ever).
+pub const MAX_AGE_MS: u64 = 7 * 24 * 3600 * 1000;
+
+/// The missions still running; those past `MAX_AGE_MS` are closed on the way.
 pub fn running(node: &Node) -> Vec<Mission> {
-    all(node, 1000).into_iter().filter(|m| m.state == "running").collect()
+    let now = crate::now_ms();
+    let (live, old): (Vec<Mission>, Vec<Mission>) =
+        all(node, 1000).into_iter().filter(|m| m.state == "running").partition(|m| now.saturating_sub(m.created_ms) < MAX_AGE_MS);
+    for mission in old {
+        let id = mission.id.clone();
+        if close(node, mission, "expired", "closed after seven days without an end".into(), None).is_ok() {
+            node.emit("input", format!("mission {id} expired after seven days"));
+        }
+    }
+    live
 }
 
 fn last_event(node: &Node) -> u64 {
@@ -155,6 +168,25 @@ pub fn create(node: &Arc<Node>, body: &Value, from: &str) -> Result<Value, Strin
 
 pub fn list(node: &Node) -> Value {
     json!({ "missions": all(node, 200).iter().map(|m| view(node, m, false)).collect::<Vec<_>>(), "max_running": MAX_RUNNING })
+}
+
+/// The monthly review (PRD J7-3): up to `n` missions closed in the last `days` days, drawn at
+/// random, each with its result, evidence and the master's thread, for the person to check
+/// whether what was claimed holds. Drawn anew on each call.
+pub fn review(node: &Node, n: usize, days: u64) -> Value {
+    let since = crate::now_ms().saturating_sub(days * 86_400_000);
+    let mut pool: Vec<Mission> =
+        all(node, 2000).into_iter().filter(|m| m.state != "running" && m.finished_ms.is_some_and(|f| f >= since)).collect();
+    let closed = pool.len();
+    // a partial Fisher–Yates draw, from random v4 UUIDs
+    let n = n.min(pool.len());
+    for i in 0..n {
+        let roll = u64::from_str_radix(&crate::random_hex(1)[..15], 16).unwrap_or(0) as usize;
+        let j = i + roll % (pool.len() - i);
+        pool.swap(i, j);
+    }
+    pool.truncate(n);
+    json!({ "days": days, "closed": closed, "drawn": pool.iter().map(|m| view(node, m, true)).collect::<Vec<_>>() })
 }
 
 pub fn get(node: &Node, id: &str) -> Option<Value> {
