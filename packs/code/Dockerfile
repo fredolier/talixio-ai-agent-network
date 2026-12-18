@@ -14,7 +14,8 @@ RUN apt-get update \
 COPY managed-settings.json /etc/claude-code/managed-settings.json
 COPY session.sh /usr/local/bin/talixio-code-session
 COPY egress.js /usr/local/lib/talixio/egress.js
-RUN chmod 0644 /etc/claude-code/managed-settings.json && chmod 0755 /usr/local/bin/talixio-code-session && chmod 0644 /usr/local/lib/talixio/egress.js
+COPY open-pr.js /usr/local/lib/talixio/open-pr.js
+RUN chmod 0644 /etc/claude-code/managed-settings.json && chmod 0755 /usr/local/bin/talixio-code-session && chmod 0644 /usr/local/lib/talixio/egress.js /usr/local/lib/talixio/open-pr.js
 USER 0:0
 WORKDIR /work
 ENTRYPOINT ["/usr/local/bin/talixio-code-session"]

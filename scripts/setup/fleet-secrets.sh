@@ -49,7 +49,7 @@ def need(*names):
 
 need("CODE_SSH_HOST", "CODE_SSH_HOSTKEY", "CODE_GIT_TOKEN", "CODE_CLAUDE_TOKEN", "CODE_PROJECTS")
 ssh_env = {k: env[k] for k in ("CODE_SSH_HOST", "CODE_SSH_HOSTKEY")}
-start_env = dict(ssh_env, **{k: env[k] for k in ("CODE_PROJECTS", "CODE_MAX_PARALLEL", "CODE_MAX_MINUTES", "CODE_BOARD_URL", "CODE_EGRESS_HOSTS") if env.get(k)})
+start_env = dict(ssh_env, **{k: env[k] for k in ("CODE_PROJECTS", "CODE_MAX_PARALLEL", "CODE_MAX_MINUTES", "CODE_BOARD_URL", "CODE_EGRESS_HOSTS", "CODE_OPEN_PR") if env.get(k)})
 lead = {"roles": ["code/lead"], "master": False}
 plan = [
     # name, command, variable, value, who, settings

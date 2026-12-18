@@ -645,7 +645,11 @@ result. Optionally (`CODE_BOARD_URL`, `CODE_BOARD_TOKEN`), the script tells the 
 as a Claude Code hook would, when the session starts (its brief), ends its work (result, commits,
 branch) and ends, and what the session cost (Claude Code's estimate, for the board's share of the
 plan among every session); the board token stays in a root-only file. A command receives at most 12
-secrets and settings (was 8). First setup, in order: `docs/GETTING-STARTED.md`. Tested with a fake `claude` and a local repository; not yet with a real Docker and
+secrets and settings (was 8). With `CODE_OPEN_PR` (`draft` or `ready`, GitHub addresses only), the
+script also opens the branch's pull request after the push, from root, with the same token
+(`open-pr.js`: one read of the branch's open pull requests, reused when there is one, one read of the
+default branch, one request that opens it; nothing that merges, closes or edits). The token then needs
+"pull requests: write"; merging stays a person's (Decision 62). First setup, in order: `docs/GETTING-STARTED.md`. Tested with a fake `claude` and a local repository; not yet with a real Docker and
 subscription.
 
 ## 5. Operating modes
@@ -756,6 +760,7 @@ Scopes (section 3.7): every read route except `/api/secrets` needs `read`; `/api
 | 50 | Files go up the link on the parent's request (`fetch_from_agent`), answered by the child's process from the agent's own read rights. | Work done on another machine must be able to reach the master's machine without a shared disk. A parent could already have its child read a file and report the text: the pull adds bytes and volume, not a new right, and both are bounded and checked on each side. Pull rather than push: the parent chooses when and where, so a child cannot fill its parent's disk. |
 | 51 | The interface lists machines, agents, roles, commands, packs and proposals separately, each linking to the others; one read-only route feeds the catalogue pages; the shelf is read as untrusted text. | One page per thing stays readable as the cluster grows; seeing a proposal must never be a way to put it in service. |
 | 52 | The assistant drives the master through the API with scoped tokens; missions are API objects closed by the master; the master counts spend but holds no price; `claude` turns have a hard cap (4 at once by default); gated commands wait for a person's approval relayed up the tree. | The client that a person talks to must never hold the keys, and no autonomous chain should reach a mail, a publication or a payment without a person's yes. Quotas and prices are kept by the assistant. |
+| 62 | A code session may open its branch's pull request (`CODE_OPEN_PR`), from the root script with the git token Claude Code never sees; it never merges. `code/lead` follows a development objective over several sessions on one branch and reports in a few sentences that can be read aloud. | A development objective given by voice ends in a pull request a person reviews, without giving the model the token or the merge. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews

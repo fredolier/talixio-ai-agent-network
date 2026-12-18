@@ -54,6 +54,13 @@ if [ -n "${CODE_EGRESS_HOSTS:-}" ]; then
     done
     netcap=(--cap-add=NET_ADMIN)
 fi
+# a pull request for the branch once pushed (optional, GitHub only): draft or ready; merging stays a person's
+openpr=""
+case "${CODE_OPEN_PR:-}" in
+    "" | off) ;;
+    draft | ready) openpr="$CODE_OPEN_PR" ;;
+    *) die "CODE_OPEN_PR is draft, ready or off: this is for the operator" ;;
+esac
 
 [ "$(docker image inspect --format '{{index .Config.Labels "talixio.code-image"}}' "$image" 2>/dev/null)" = "$version" ] || die "no image $image on $where: run code-image first"
 # a hard cap on sessions at once, on that Docker: each one spends the subscription
@@ -74,6 +81,7 @@ if [ "$continue" = 1 ]; then branch="$topic"; else branch="fleet/$topic-$(date -
   # the assistant's agent board, when given: the session shows there and on its burndown
   if [ -n "$board_url" ]; then printf 'CODE_BOARD_URL=%s\nCODE_BOARD_TOKEN=%s\n' "$board_url" "$CODE_BOARD_TOKEN" >> "$work/session.env"; fi
   if [ -n "$egress" ]; then printf 'CODE_EGRESS_HOSTS=%s\n' "$egress" >> "$work/session.env"; fi
+  if [ -n "$openpr" ]; then printf 'CODE_OPEN_PR=%s\n' "$openpr" >> "$work/session.env"; fi
   mkdir "$work/in"; cp "$work/session.env" "$work/in/session.env"; cp "$brief" "$work/in/brief.md" )
 unset CODE_GIT_TOKEN CODE_CLAUDE_TOKEN CODE_BOARD_TOKEN
 
