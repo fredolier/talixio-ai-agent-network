@@ -13,7 +13,10 @@ if [ -n "${TALIXIO_CODE_DOCKER:-}" ]; then DOCKER_BIN="$TALIXIO_CODE_DOCKER"; do
 plain() { tr -c '\11\12\40-\176' '?'; }
 
 case "${TALIXIO_AGENT:-}" in /*) ;; *) die "this command is run by an agent of a Talixio Agent Network, not by hand" ;; esac
-TIMEOUT="timeout"; timeout --foreground 1 true 2>/dev/null && TIMEOUT="timeout --foreground"
+# a time limit on what waits for Docker; a machine without GNU timeout (macOS) runs it without one
+if timeout --foreground 1 true 2>/dev/null; then limited() { timeout --foreground "$@"; }
+elif command -v timeout >/dev/null; then limited() { timeout "$@"; }
+else limited() { shift; "$@"; }; fi
 command -v docker >/dev/null || die "the docker command is not installed here"
 
 find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'talixio-code.*' -user "$(id -u)" -mmin +30 -exec rm -rf {} + 2>/dev/null || true
@@ -48,7 +51,7 @@ elif [ -n "${CODE_SSH_KEY:-}" ]; then
 else
     die "the operator has not said where code sessions run for your role (secret CODE_SSH_KEY of this command): this is for the operator, not for you"
 fi
-$TIMEOUT 40 "$DOCKER_BIN" version --format '{{.Server.Version}}' > /dev/null 2>&1 || die "Docker on $where does not answer: this is for the operator, not for you"
+limited 40 "$DOCKER_BIN" version --format '{{.Server.Version}}' > /dev/null 2>&1 || die "Docker on $where does not answer: this is for the operator, not for you"
 
 # the pack's version names its image: a session never runs in an image of another release
 here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"

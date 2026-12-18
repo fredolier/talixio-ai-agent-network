@@ -7,6 +7,16 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.46.1"
+date = "2026-12-18"
+title = "Le paquet code sur une machine sans GNU timeout"
+summary = "Les commandes du paquet `code` ne supposent plus la commande `timeout` de GNU (absente de macOS)."
+
+[[release.changes]]
+kind = "correction"
+text = "Paquet `code` : sans `timeout` (macOS), l'attente de Docker part sans limite de temps au lieu d'échouer en « Docker does not answer » ; la CI macOS repasse au vert (`tests/code_start.rs`)."
+
+[[release]]
 version = "0.46.0"
 date = "2026-12-18"
 title = "Le pilote infra"
