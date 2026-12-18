@@ -34,3 +34,28 @@ jobs:
           name: rehearsal
           path: /tmp/rehearsal/*.jsonl
           if-no-files-found: ignore
+
+  # The same rehearsal on a fresh Debian VM (cloud image under KVM, nothing preinstalled), as on Fred's NAS or LeaseWeb.
+  debian-vm:
+    name: installation du week-end, VM Debian ${{ matrix.release }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ["12", "13"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: rehearse in a Debian VM
+        env:
+          FLEET_BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: bash scripts/ci/rehearsal/debian-vm.sh ${{ matrix.release }}
+      - name: keep what the stand-ins saw, and the VM's console
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rehearsal-debian-${{ matrix.release }}
+          path: |
+            /tmp/rehearsal/*.jsonl
+            /tmp/debian-vm/console.log
+          if-no-files-found: ignore

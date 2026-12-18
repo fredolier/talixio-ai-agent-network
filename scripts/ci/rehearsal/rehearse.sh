@@ -35,8 +35,9 @@ diagnose() {
 trap diagnose EXIT
 
 step "The forge: its CA, its certificate for the address sessions reach it at, a project"
-bridge="$(ip -4 -o addr show docker0 | awk '{ print $4 }' | cut -d/ -f1)"
-[ -n "$bridge" ] || die "no docker0 bridge on this machine"
+# where session containers reach the host: docker0, or Docker's default when fleet-sessions-host.sh installs it later
+bridge="$(ip -4 -o addr show docker0 2>/dev/null | awk '{ print $4 }' | cut -d/ -f1)"
+bridge="${bridge:-172.17.0.1}"
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=rehearsal CA" -keyout "$DIR/ca.key" -out "$DIR/ca.crt" 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -subj "/CN=forge" -keyout "$DIR/forge.key" -out "$DIR/forge.csr" 2>/dev/null
 printf 'subjectAltName=IP:%s,IP:127.0.0.1\nbasicConstraints=CA:FALSE\n' "$bridge" > "$DIR/san.ext"
