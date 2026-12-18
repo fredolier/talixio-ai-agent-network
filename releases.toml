@@ -7,6 +7,28 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.47.0"
+date = "2026-12-18"
+title = "Mastodon, Bluesky et la lettre d'information"
+summary = "Le rôle qui publie poste aussi sur Mastodon et Bluesky, et envoie la lettre d'information aux seules personnes qui l'ont demandée."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `publish` v3 : commandes `mastodon-post` et `bluesky-post` (mêmes règles que LinkedIn : plafond par jour, jamais deux fois le même texte, journal, essai à blanc ; liens et mots-dièse cliquables sur Bluesky)."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Commande `mail-campaign` : une lettre en texte brut, un courriel par personne, vers la liste d'inscrits tenue par l'opérateur moins les désinscrits ; une campagne par jour, plafond de taille, ligne et en-tête de désinscription."
+
+[[release.changes]]
+kind = "sécurité"
+text = "La liste des destinataires et celle des désinscrits ne viennent jamais d'un agent : fichiers de l'opérateur, refusés s'ils sont des liens ou modifiables par d'autres. Aucun mot de passe sur une connexion non chiffrée, sauf vers un relais sur la machine même."
+
+[[release.changes]]
+kind = "attention"
+text = "Sur le maître : secrets `PUBLISH_MASTODON_TOKEN`, `PUBLISH_BLUESKY_PASSWORD` (mot de passe d'application), `PUBLISH_MAIL_PASSWORD` et leurs réglages (voir le guide du paquet). Le rôle `publish/publisher` reçoit les trois commandes."
+
+[[release]]
 version = "0.45.0"
 date = "2026-12-18"
 title = "Les chiffres du site"
