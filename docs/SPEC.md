@@ -1570,7 +1570,7 @@ listes de l'exploitant, en-têtes sur une ligne ; les règles par projet du paqu
 modèle, jetons hors de portée du modèle dans la session ; `open-pr.js` n'envoie le jeton qu'à l'hôte du dépôt ; la sortie
 d'`infra-*` ne peut pas forger une ligne « Proposed action: » (retours à la ligne aplatis). Notes de robustesse, sans
 effet de sécurité : `infra-state` sur un `packages_count` non numérique, `assistant-library` sur une réponse en liste.
-Côté assistant, même revue (1.210.0) : la recherche en mode « demande pour chaque fichier » rendait des extraits sans
+Côté assistant, même revue (1.211.0) : la recherche en mode « demande pour chaque fichier » rendait des extraits sans
 demander (corrigé), l'outil `visibility` n'était pas compté comme source écrite par d'autres (corrigé).
 
 ### Vingt-septième passe (2026-12-17) : revue indépendante des versions 0.32.0 à 0.34.0 (décisions 52 à 54)
