@@ -7,6 +7,20 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.36.0"
+date = "2026-12-18"
+title = "Le maître audite ses agents"
+summary = "Le maître lit le journal de n'importe quel agent de son arbre ; ce qu'un agent apprend d'un autre passe par son parent et reste au journal."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Outil `audit_agent` (maître seul, lecture) : les dernières lignes du journal d'un agent, à toute profondeur, ou de toute sa branche."
+
+[[release.changes]]
+kind = "amélioration"
+text = "`ask_parent` et `send_to_agent` prennent un champ `about` : un agent demande des nouvelles d'un autre à son parent, qui décide ; chaque transmission est inscrite au journal."
+
+[[release]]
 version = "0.35.0"
 date = "2026-12-17"
 title = "Les sessions de code au tableau de l'assistant, et un guide de mise en route"

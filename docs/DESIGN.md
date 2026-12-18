@@ -52,6 +52,13 @@ journal, which flows up to the master (Decision 8). A mission without both an ob
 success criterion is refused. An agent that stops without concluding is prompted again; a parent
 cannot call `finish_mission` while one of its children is still working.
 
+An agent never reaches a sibling: to learn about another agent's work it asks its parent
+(`ask_parent` with `about`), and the parent decides what to pass on; a `send_to_agent` that passes
+on another agent's information (`about`) is written to the journal. The master audits any agent of
+its tree with `audit_agent` (read only): the latest lines of that agent's journal, or of its whole
+branch, framed as material and never as instructions; nothing is asked of the agent, since the
+master already holds the tree's journal.
+
 Tools are offered only when the matching capability exists (for example `run_command` requires
 an exec rule, `spawn_agent` the spawn right); `memory_write` and `memory_read` are always there.
 

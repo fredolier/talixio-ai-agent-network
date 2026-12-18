@@ -1043,6 +1043,29 @@ Demandé le 2026-11-20. Rien n'est codé.
       session par branche à la fois (test). Mise en route pas à pas :
       `docs/GETTING-STARTED.md`.
 
+55. **Le maître audite ses agents ; ce qu'un agent apprend d'un autre passe par le parent**
+    (2026-12-18, v0.36.0, PRD jalon J7 : S-7 = R222 « le maître peut auditer ses agents (lire leurs
+    journaux) », S-12 = R256 « un enfant demande à son parent des informations sur un autre
+    enfant ; le parent décide ; chaque transmission est journalisée »).
+    - Outil `audit_agent` (maître seul, lecture) : les dernières lignes du journal d'un agent de
+      l'arbre, à toute profondeur, par son nom ou son identifiant, ou de toute sa branche
+      (`with_descendants`) ; 40 lignes par défaut, 200 au plus. Le maître détient déjà tout le
+      journal (chaque événement remonte) : rien n'est demandé à l'agent, aucun nouveau message du
+      lien. Jamais le maître lui-même, jamais un agent hors de l'arbre. Lignes nettoyées
+      (caractères cachés, longueur) et présentées comme matériau, pas comme consignes ; l'audit
+      laisse lui-même une ligne au journal.
+    - `ask_parent` prend un champ `about` (l'agent dont on veut des nouvelles) : un agent ne
+      joint jamais un autre directement, il demande à son parent, qui décide. `send_to_agent`
+      prend le même champ : quand le parent transmet ce qu'il sait d'un autre agent, la
+      transmission est inscrite au journal (« passed to … about … »).
+    - Revue de sécurité (nouvelle surface : un outil de lecture du maître, deux champs) : aucune
+      portée nouvelle hors du maître ; le journal lu est celui que la personne voit déjà par
+      `GET /api/events` ; le texte des agents reste encadré comme matériau (injection de
+      consignes) ; les noms donnés par le modèle sont nettoyés avant d'entrer au journal.
+    - Essayé : test unitaire `the_master_audits_one_agent_of_its_tree` (un agent, un petit-enfant,
+      une branche, dernières lignes, refus du maître et d'un inconnu, caractère bidirectionnel
+      retiré).
+
 ## 5. Architecture
 
 ```
