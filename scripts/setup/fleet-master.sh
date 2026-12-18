@@ -45,6 +45,11 @@ mem_mb=$(awk '/MemTotal/ { print int($2 / 1024) }' /proc/meminfo)
 if ss -ltn 2>/dev/null | awk '{ print $4 }' | grep -q ":$PORT\$" && ! systemctl is-active -q "$ACCOUNT" 2>/dev/null; then
     die "port $PORT is already taken by another program"
 fi
+for d in / /opt; do   # the service refuses to install under a folder another account can change: say it now, not 15 minutes later
+    [ -d "$d" ] || continue
+    [ "$(stat -c %u "$d")" = 0 ] && [ $(( 0$(stat -c %a "$d") & 022 )) = 0 ] \
+        || die "$d can be changed by an account other than root ($(stat -c '%U %a' "$d")); fix: chown root:root $d && chmod go-w $d"
+done
 echo "ok: Linux $(uname -m), ${mem_mb} MB, systemd, apt"
 
 say "Tools the packs use (curl, ssh, python3)"

@@ -53,6 +53,9 @@ for _ in $(seq 50); do grep -q fakes.ready "$DIR/events.jsonl" && break; sleep 0
 grep -q fakes.ready "$DIR/events.jsonl" || die "the stand-ins did not start: $(cat "$DIR/fakes.log")"
 echo "forge at https://$bridge:$FORGE_PORT/acme/e2e, model at http://127.0.0.1:$MODEL_PORT/v1"
 
+# GitHub's runner image leaves /opt changeable by its own account (a fresh Debian does not): the master's service refuses
+# to install below such a folder, and fleet-master.sh now says so up front. Put the runner's /opt back as Debian has it.
+if [ -n "${GITHUB_ACTIONS:-}" ]; then chown root:root /opt && chmod 755 /opt; fi
 step "1. fleet-master.sh --from-source (branch ${FLEET_BRANCH:-default})"
 bash "$ROOT/scripts/setup/fleet-master.sh" --from-source
 
