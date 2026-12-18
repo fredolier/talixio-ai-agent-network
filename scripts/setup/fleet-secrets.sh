@@ -65,6 +65,10 @@ if env.get("CODE_BOARD_TOKEN"):
 if env.get("ASSISTANT_LIBRARY_TOKEN") and env.get("ASSISTANT_URL"):
     plan.append(("assistant-library", "assistant/assistant-library", "ASSISTANT_LIBRARY_TOKEN", env["ASSISTANT_LIBRARY_TOKEN"],
                  {"roles": ["assistant/archivist"], "master": True}, {"ASSISTANT_URL": env["ASSISTANT_URL"]}))
+if env.get("INFRA_MONIT_TOKEN") and env.get("INFRA_MONIT_URL"):
+    for prog in ("infra-state", "infra-cve"):
+        plan.append((prog, f"infra/{prog}", "INFRA_MONIT_TOKEN", env["INFRA_MONIT_TOKEN"],
+                     {"roles": ["infra/watcher"], "master": False}, {"INFRA_MONIT_URL": env["INFRA_MONIT_URL"]}))
 
 code, have = call("GET", "/api/secrets")
 if code != 200:

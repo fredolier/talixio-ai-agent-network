@@ -22,6 +22,10 @@ fn the_setup_scripts_parse_and_ask_for_a_version_that_exists() {
     for p in packs.split_whitespace() {
         assert!(embedded.contains(&format!("\"../packs/{p}/pack.toml\"")), "pack {p} is not embedded");
     }
+    // and the packs of the person's agent team are all installed (the infra pack was left out when it came after the script)
+    for name in ["code", "assistant", "watch", "oversight", "publish", "infra"] {
+        assert!(packs.split_whitespace().any(|p| p == name), "fleet-master.sh does not install the pack {name}");
+    }
     // the python parts of the two scripts that call the master's API compile
     for name in ["fleet-secrets.sh", "fleet-check.sh"] {
         let text = std::fs::read_to_string(dir.join(name)).unwrap();

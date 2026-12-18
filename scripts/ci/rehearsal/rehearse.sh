@@ -60,7 +60,7 @@ step "1. fleet-master.sh --from-source (branch ${FLEET_BRANCH:-default})"
 bash "$ROOT/scripts/setup/fleet-master.sh" --from-source
 
 step "The master's model: the stand-in (Fred connects his provider in the web interface instead)"
-cfg="$(systemctl cat talixio-agent | sed -n 's/.*--config[= ]\([^ ]*\).*/\1/p' | head -n1)"
+cfg="$(systemctl cat talixio-agent | sed -n 's/.*--config[= ]"\{0,1\}\([^" ]*\).*/\1/p' | head -n1)"
 [ -f "$cfg" ] || die "no configuration found for the service"
 echo "configuration: $cfg"
 install -d -o talixio-agent -g talixio-agent -m 755 "$WORK"
