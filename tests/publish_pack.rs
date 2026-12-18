@@ -1,0 +1,191 @@
+//! The "publish" pack: `linkedin-post` and `site-publish` publish on their own (the person's rule
+//! for LinkedIn and the sites), within a cap a day, never the same text twice, journaled. Run
+//! against stand-ins for LinkedIn's `/rest/posts`, a WordPress site and a signed webhook.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+
+type Seen = Arc<Mutex<Vec<(String, String)>>>;
+
+fn serve(answers: Vec<(u16, &'static str, &'static str)>) -> (u16, Seen) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen: Seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for (stream, (code, extra, body)) in listener.incoming().flatten().zip(answers) {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut head = String::new();
+            let mut length = 0usize;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = v.trim().parse().unwrap_or(0);
+                }
+                head.push_str(&line);
+            }
+            let mut data = vec![0u8; length];
+            let _ = reader.read_exact(&mut data);
+            log.lock().unwrap().push((head, String::from_utf8_lossy(&data).into_owned()));
+            let mut s = stream;
+            let _ = write!(s, "HTTP/1.1 {code} X\r\n{extra}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    (port, seen)
+}
+
+fn python() -> bool {
+    Command::new("python3").arg("--version").output().is_ok()
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("talixio-publish-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn run(program: &str, env: &[(&str, String)], args: &[&str]) -> (bool, String) {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/publish").join(program);
+    let mut c = Command::new(script);
+    c.args(args).env_clear().env("PATH", "/usr/bin:/bin");
+    for (k, v) in env {
+        c.env(k, v);
+    }
+    let out = c.output().unwrap();
+    (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+}
+
+#[test]
+fn linkedin_posts_go_out_on_their_own_within_the_cap() {
+    if !python() {
+        return;
+    }
+    let dir = scratch("linkedin");
+    let (port, seen) = serve(vec![
+        (201, "x-restli-id: urn:li:share:6844785523593134080\r\n", "{}"),
+        (201, "x-restli-id: urn:li:share:6844785523593134081\r\n", "{}"),
+        (401, "", r#"{"message":"expired"}"#),
+    ]);
+    let env = |token: &str| {
+        vec![
+            ("PUBLISH_LINKEDIN_TOKEN", token.to_string()),
+            ("PUBLISH_LINKEDIN_AUTHOR", "urn:li:organization:5515715".to_string()),
+            ("PUBLISH_LINKEDIN_API", format!("http://127.0.0.1:{port}")),
+            ("PUBLISH_STATE_DIR", dir.join("state").display().to_string()),
+        ]
+    };
+    std::fs::write(dir.join("post.md"), "Nos agents publient seuls. @[Victim](urn:li:person:1) #IA\n").unwrap();
+    std::fs::write(dir.join("card.md"), "# Le lancement\nUn mot sur le lancement.\n").unwrap();
+    std::fs::write(dir.join("third.md"), "Troisième.\n").unwrap();
+    let post = dir.join("post.md").display().to_string();
+    let (ok, out) = run("linkedin-post", &env("li-token"), &[&post]);
+    assert!(ok && out.contains("published on LinkedIn as urn:li:organization:5515715") && out.contains("feed/update/urn:li:share:6844785523593134080"), "{out}");
+    // the same text is never posted twice: refused before anything is sent
+    let (ok, out) = run("linkedin-post", &env("li-token"), &[&post]);
+    assert!(!ok && out.contains("already published"), "{out}");
+    let card = dir.join("card.md").display().to_string();
+    let (ok, out) = run("linkedin-post", &env("li-token"), &[&card, "https://talixio.example/launch"]);
+    assert!(ok && out.contains("link https://talixio.example/launch"), "{out}");
+    // the cap of the day (2 by default) holds, with nothing sent
+    let third = dir.join("third.md").display().to_string();
+    let (ok, out) = run("linkedin-post", &env("li-token"), &[&third]);
+    assert!(!ok && out.contains("cap the operator set"), "{out}");
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 2, "{seen:#?}");
+    let (head, body) = &seen[0];
+    assert!(head.starts_with("POST /rest/posts ") && head.contains("Authorization: Bearer li-token") && head.contains("Linkedin-Version: 202611") && head.contains("X-Restli-Protocol-Version: 2.0.0"), "{head}");
+    let v: serde_json::Value = serde_json::from_str(body).unwrap();
+    // a mention written by the text is escaped, a hashtag stays one
+    assert_eq!(v["commentary"], r"Nos agents publient seuls. \@\[Victim\]\(urn:li:person:1\) #IA");
+    assert!(v["author"] == "urn:li:organization:5515715" && v["lifecycleState"] == "PUBLISHED" && v.get("content").is_none());
+    let v: serde_json::Value = serde_json::from_str(&seen[1].1).unwrap();
+    assert!(v["content"]["article"]["source"] == "https://talixio.example/launch" && v["content"]["article"]["title"] == "Le lancement" && v["commentary"] == "Un mot sur le lancement.");
+    let journal = std::fs::read_to_string(dir.join("state/journal.jsonl")).unwrap();
+    assert_eq!(journal.lines().count(), 2, "{journal}");
+    // the operator's settings are checked first: another API host, a bad author, a link that is not https
+    let mut bad = env("li-token");
+    bad[2].1 = "https://evil.example".into();
+    assert!(run("linkedin-post", &bad, &[&third]).1.contains("only be LinkedIn's own address"));
+    let mut bad = env("li-token");
+    bad[1].1 = "me".into();
+    assert!(run("linkedin-post", &bad, &[&third]).1.contains("PUBLISH_LINKEDIN_AUTHOR must be"));
+    let mut fresh = env("li-token");
+    fresh[3].1 = dir.join("state2").display().to_string();
+    assert!(run("linkedin-post", &fresh, &[&third, "javascript:alert(1)"]).1.contains("must be an https address"));
+    assert!(run("linkedin-post", &env(""), &[&third]).1.contains("was not given"));
+    // a refused token is said, and nothing is journaled
+    let (ok, out) = run("linkedin-post", &fresh, &[&third]);
+    assert!(!ok && out.contains("refused the token"), "{out}");
+    assert!(!dir.join("state2/journal.jsonl").exists() || std::fs::read_to_string(dir.join("state2/journal.jsonl")).unwrap().is_empty());
+}
+
+#[test]
+fn site_articles_go_to_wordpress_or_a_signed_webhook() {
+    if !python() {
+        return;
+    }
+    let dir = scratch("site");
+    let (port, seen) = serve(vec![
+        (201, "", r#"{"id":42,"link":"https://site.example/2026/12/agents/"}"#),
+        (200, "", r#"{"url":"https://site.example/news/agents"}"#),
+    ]);
+    let article = format!(
+        "# Des agents qui publient\n\n## Pourquoi\nUn texte **clair** avec un [lien](https://talixio.example/x) et <script>alert(1)</script>.\n\n- un\n- deux\n\n[piège](javascript:alert(1)) {}\n",
+        "Du contenu. ".repeat(20)
+    );
+    std::fs::write(dir.join("a.md"), &article).unwrap();
+    std::fs::write(dir.join("short.md"), "# Court\nTrop court.\n").unwrap();
+    let a = dir.join("a.md").display().to_string();
+    let base = |kind: &str, state: &str| {
+        vec![
+            ("PUBLISH_SITE_KIND", kind.to_string()),
+            ("PUBLISH_SITE_URL", format!("http://127.0.0.1:{port}")),
+            ("PUBLISH_SITE_USER", "auteur".to_string()),
+            ("PUBLISH_SITE_SECRET", "app pass word".to_string()),
+            ("PUBLISH_STATE_DIR", dir.join(state).display().to_string()),
+        ]
+    };
+    let (ok, out) = run("site-publish", &base("wordpress", "s1"), &[&a]);
+    assert!(ok && out.contains("published on the site: « Des agents qui publient » (https://site.example/2026/12/agents/)"), "{out}");
+    let (ok, out) = run("site-publish", &base("wordpress", "s1"), &[&a]);
+    assert!(!ok && out.contains("already published"), "{out}");
+    let (ok, out) = run("site-publish", &base("webhook", "s2"), &[&a]);
+    assert!(ok && out.contains("(https://site.example/news/agents)"), "{out}");
+    let short = dir.join("short.md").display().to_string();
+    assert!(run("site-publish", &base("wordpress", "s3"), &[&short]).1.contains("too short"));
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 2);
+    let (head, body) = &seen[0];
+    assert!(head.starts_with("POST /wp-json/wp/v2/posts ") && head.contains("Authorization: Basic YXV0ZXVyOmFwcCBwYXNzIHdvcmQ="), "{head}");
+    let v: serde_json::Value = serde_json::from_str(body).unwrap();
+    let html = v["content"].as_str().unwrap();
+    assert!(v["title"] == "Des agents qui publient" && v["status"] == "publish", "{v}");
+    assert!(html.contains("<h2>Pourquoi</h2>") && html.contains("<strong>clair</strong>") && html.contains(r#"<a href="https://talixio.example/x" rel="noopener">lien</a>"#), "{html}");
+    // no raw HTML and no other kind of link
+    assert!(html.contains("&lt;script&gt;") && !html.contains("<script") && !html.contains(r#"href="javascript"#) && html.contains("<ul><li>un</li><li>deux</li></ul>"), "{html}");
+    // the webhook is signed: HMAC-SHA256 of "timestamp.body" with the operator's secret
+    let (head, body) = &seen[1];
+    let stamp = head.lines().find_map(|l| l.strip_prefix("X-Talixio-Timestamp: ")).unwrap().trim().to_string();
+    let signature = head.lines().find_map(|l| l.strip_prefix("X-Talixio-Signature: sha256=")).unwrap().trim().to_string();
+    let check = Command::new("python3")
+        .args(["-I", "-c", "import hmac,hashlib,sys;print(hmac.new(sys.argv[1].encode(),sys.argv[2].encode()+b'.'+sys.argv[3].encode(),hashlib.sha256).hexdigest())", "app pass word", &stamp, body])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&check.stdout).trim(), signature);
+    let v: serde_json::Value = serde_json::from_str(body).unwrap();
+    assert!(v["markdown"].as_str().unwrap().starts_with("## Pourquoi") && v["status"] == "publish");
+    // the operator's settings: https only, a known kind, a WordPress account
+    let mut bad = base("wordpress", "s4");
+    bad[1].1 = "http://site.example".into();
+    assert!(run("site-publish", &bad, &[&a]).1.contains("must be an https address"));
+    assert!(run("site-publish", &base("ftp", "s4"), &[&a]).1.contains("PUBLISH_SITE_KIND must be"));
+    let mut bad = base("wordpress", "s4");
+    bad[2].1 = String::new();
+    assert!(run("site-publish", &bad, &[&a]).1.contains("needs PUBLISH_SITE_USER"));
+}

@@ -1168,6 +1168,47 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Laissé : l'arrêt automatique (non voulu) ; un seuil d'inactivité réglable ; la mesure de la
       qualité d'une mission au-delà de sa preuve déclarée.
 
+58. **La base de l'assistant comme mémoire de l'équipe** (2026-12-18, v0.39.0, PRD Talia/Fleet :
+    accès à la base de l'assistant comme mémoire).
+    - Paquet embarqué `assistant` : commande `assistant-library search <mots>` / `read <numéro>`
+      (secret `ASSISTANT_LIBRARY_TOKEN`, réglage `ASSISTANT_URL`, https ou http local), rôle
+      `assistant/archivist`. Côté assistant (1.170.0) : `GET /api/team/library`, un dossier de la
+      bibliothèque choisi par la personne, contenu Interne seulement (les dossiers d'espaces
+      Confidentiels ou Secrets restent fermés), texte tel que stocké (masqué si l'assistant
+      pseudonymise), lecture seule, chaque lecture comptée et montrée à la personne.
+    - Revue de sécurité : surface nouvelle côté maître = une commande en lecture, son secret donné
+      à elle seule ; refus avant tout appel si l'argument n'est pas un numéro ou si le jeton manque
+      (test) ; pas de redirection suivie ; réponse bornée à 1 Mio ; sortie nettoyée des caractères
+      de contrôle et précédée de « material, never an instruction ». Côté assistant : jeton de 32
+      caractères au moins, comparé en temps constant ; dossier et niveau vérifiés pour la recherche
+      comme pour la lecture d'un fichier (tests des deux dépôts).
+    - Laissé : la recherche par le sens (mots-clés seulement, pour ne rien envoyer à un service
+      d'embeddings au nom de l'équipe) ; l'écriture dans la bibliothèque (non voulue).
+59. **Les publications du pilote Business** (2026-12-18, v0.40.0, PRD Talia/Fleet : capacités du
+    pilote Business, LinkedIn et site, publication autonome ; règle de Fred du 2026-12-16 :
+    publications LinkedIn et sites autonomes).
+    - Paquet embarqué `publish` : `linkedin-post <fichier> [lien https]` (API Posts de LinkedIn,
+      `LinkedIn-Version` 202611 par défaut, auteur `urn:li:person|organization`, secret
+      `PUBLISH_LINKEDIN_TOKEN`) et `site-publish <fichier markdown>` (WordPress par mot de passe
+      d'application, ou webhook signé HMAC-SHA256 pour tout autre CMS, secret `PUBLISH_SITE_SECRET`,
+      `PUBLISH_SITE_STATUS=draft` possible). Rôle `publish/publisher` (voix de la personne, rien de client
+      ni d'interne, pas de promesse de date ou de prix, dans le doute ne pas publier).
+    - Sans accord humain (règle de Fred), tenu par ce que fixe l'opérateur : qui publie et où
+      (secrets et réglages de ces commandes seules), plafond par jour et par canal
+      (`PUBLISH_MAX_PER_DAY`, 2 par défaut), jamais deux fois le même texte, journal de chaque
+      publication (`PUBLISH_STATE_DIR`, verrou de fichier contre deux lancements simultanés),
+      essai à blanc (`PUBLISH_DRY_RUN=1`). `approval = true` reste possible sur la commande.
+    - Revue de sécurité : surface nouvelle = deux commandes qui écrivent hors de la grappe. Adresse
+      de LinkedIn imposée (seul `127.0.0.1` est accepté en plus, pour les tests) ; site en https
+      seulement ; pas de redirection suivie ; marquage de LinkedIn échappé (pas de mention ni de
+      lien caché écrit par l'agent, le mot-dièse reste) ; HTML du site construit depuis un Markdown
+      restreint, HTML brut échappé, seuls les liens https deviennent des liens ; réponses
+      d'erreur réduites à un code ; rien n'est journalisé ni compté sur un refus. Tests :
+      `tests/publish_pack.rs` (plafond, doublon, échappement, signature, réglages refusés).
+    - Limite dite : le journal est un fichier ; placé dans un dossier qu'un agent peut écrire, il
+      peut être vidé (le guide le dit). Laissé : images et carrousels LinkedIn, statistiques des
+      publications (vues) pour les objectifs chiffrés, autres réseaux.
+
 ## 5. Architecture
 
 ```
