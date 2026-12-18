@@ -1346,6 +1346,22 @@ Demandé le 2026-11-20. Rien n'est codé.
       caractères (jamais moins que les graphèmes). Tests : `tests/publish_pack.rs` (faux serveurs
       Mastodon, Bluesky et SMTP local).
 
+68. **Mesure de charge et comptes révocables sur la machine des sessions** (2026-12-18, v0.49.0, PRD S-14 et S-15 ;
+    S-4, plafond dur des tours `claude` en parallèle, est fait depuis v0.32.0 (`claude_max_parallel`, refus au-delà),
+    et S-12, demande d'un enfant au parent sur un autre enfant, depuis v0.36.0 (décision 55)).
+    - S-14 : `scripts/setup/fleet-measure.sh [minutes]` (root, sur la machine des sessions, pendant que des sessions
+      travaillent) relève toutes les 10 s la charge et la mémoire de la machine et de chaque session (`docker stats`),
+      écrit un CSV et conclut sur le `CODE_MAX_PARALLEL` que la machine tient (mémoire : la session la plus lourde
+      vue, 2 Go gardés pour le système ; CPU : l'usage moyen d'une session ; 8 au plus). Lecture seule. La mesure
+      réelle sur le NAS, l'i3 et la VM reste à faire par Fred (ses machines). `code-status` sans argument donne aussi
+      le poids de chaque session en cours et la machine (paquet `code` v7), lisible par le maître.
+    - S-15 : la machine des sessions a déjà un compte dédié `fleet` (Docker seul, clé du maître sans transfert de
+      port ni d'agent, `from=` possible) ; `fleet-sessions-host.sh --revoke` retire la clé du maître, coupe ses
+      connexions et arrête les sessions en cours. Vérifié par la répétition de la CI (la clé entre avant, plus
+      après). Aucun compte n'est créé sur les machines gérées par talixio-debian : Fleet n'y touche pas.
+    - Revue de sécurité : `--revoke` et la mesure ne prennent aucune entrée hors de leurs arguments (motif strict
+      pour les minutes) ; `code-status` n'affiche que des noms de session et des chiffres, filtrés par `plain`.
+
 ## 5. Architecture
 
 ```

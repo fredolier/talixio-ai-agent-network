@@ -11,7 +11,7 @@
 # Nothing secret leaves this machine: the token and the private key stay in /root/fleet-setup.
 set -euo pipefail
 
-NEED="0.41.0"                       # the first version with every pack this setup installs
+NEED="0.48.0"                       # the first version with every pack this setup installs
 REPO="fredolier/talixio-ai-agent-network"
 BRANCH="${FLEET_BRANCH:-claude/festive-einstein-nmuytx}"   # for --from-source
 PACKS=(code assistant watch oversight publish infra)

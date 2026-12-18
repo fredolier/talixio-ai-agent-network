@@ -8,7 +8,7 @@ use std::process::Command;
 #[test]
 fn the_setup_scripts_parse_and_ask_for_a_version_that_exists() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/setup");
-    for name in ["fleet-master.sh", "fleet-sessions-host.sh", "fleet-secrets.sh", "fleet-check.sh"] {
+    for name in ["fleet-master.sh", "fleet-sessions-host.sh", "fleet-secrets.sh", "fleet-check.sh", "fleet-measure.sh"] {
         let out = Command::new("bash").arg("-n").arg(dir.join(name)).output().unwrap();
         assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
     }
@@ -24,7 +24,7 @@ fn the_setup_scripts_parse_and_ask_for_a_version_that_exists() {
     }
     // under `set -o pipefail`, a reader that stops early (awk's `exit`, `head`) kills the writer with SIGPIPE and the
     // whole script with it (fleet-sessions-host.sh stopped on `sshd -T | awk '... exit'` in the CI rehearsal)
-    for name in ["fleet-master.sh", "fleet-sessions-host.sh", "fleet-secrets.sh", "fleet-check.sh"] {
+    for name in ["fleet-master.sh", "fleet-sessions-host.sh", "fleet-secrets.sh", "fleet-check.sh", "fleet-measure.sh"] {
         let text = std::fs::read_to_string(dir.join(name)).unwrap();
         for line in text.lines().filter(|l| l.contains("$(") && l.contains('|')) {
             assert!(!line.contains("exit }") && !line.contains("| head"), "{name}: a reader that stops early under pipefail: {line}");

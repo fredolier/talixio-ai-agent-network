@@ -165,7 +165,9 @@ The deployment executable is fully static (`x86_64-unknown-linux-musl`), so the 
 distribution does not matter (Decision 21).
 
 A first setup with Talixio AI Assistant and code sessions is scripted in `scripts/setup/` (master as a service, the sessions'
-machine, the secrets from one file, an end-to-end check): see `docs/GETTING-STARTED.md`.
+machine, the secrets from one file, an end-to-end check, a load measure for the sessions' machine, the master's key
+revoked there in one command): see `docs/GETTING-STARTED.md`. The whole installation is rehearsed in CI on the runner and on
+fresh Debian 12 and 13 VMs (`.github/workflows/rehearsal.yml`), through to a draft merge request on a stand-in forge.
 
 ### 2.5 State on disk
 

@@ -168,5 +168,9 @@ check "main did not move" '[ "$(git -C "$DIR/git/acme/e2e" rev-list --count main
 check "a draft merge request was opened for that branch, towards main" 'grep "forge.merge_request" "$DIR/events.jsonl" | python3 -c "import json,sys; r=[json.loads(l)[\"request\"] for l in sys.stdin]; b=sys.argv[1]; sys.exit(0 if any(x[\"source_branch\"]==b and x[\"target_branch\"]==\"main\" and x[\"title\"].startswith(\"Draft: \") for x in r) else 1)" "$branch"'
 check "the git token went to the forge only with authentication asked (no token in a URL)" '! grep -q "e2e-git-token" <(docker ps -a --format "{{.Command}}")'
 check "the session's container is gone after code-result" '[ -z "$(docker ps -aq --filter label=talixio.code)" ]'
+sshq() { ssh -i /root/fleet-setup/fleet-code -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 fleet@127.0.0.1 "$@" 2>/dev/null; }
+check "the master's key logs in on the sessions machine" 'sshq true'
+bash "$ROOT/scripts/setup/fleet-sessions-host.sh" --revoke
+check "after fleet-sessions-host.sh --revoke, it no longer does (PRD S-15)" '! sshq true'
 [ "$fail" = 0 ] || die "see above"
 echo; echo "REHEARSAL PASSED"
