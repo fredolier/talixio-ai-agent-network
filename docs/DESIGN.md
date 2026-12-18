@@ -59,6 +59,13 @@ its tree with `audit_agent` (read only): the latest lines of that agent's journa
 branch, framed as material and never as instructions; nothing is asked of the agent, since the
 master already holds the tree's journal.
 
+Audit runs as a cascade (each level sums up its own branch and sends the synthesis up, never the
+exchanges, so its cost does not grow with depth): any parent calls `audit_tree`, indicators of its
+subtree computed without a model (state, tokens, calls, silence, an agent that declares more than
+its parent may grant; at the master also the journal's counts), with only the agents worth a look.
+A level never audits itself. The master itself is audited from outside, by the assistant, through
+`GET /api/audit`.
+
 Tools are offered only when the matching capability exists (for example `run_command` requires
 an exec rule, `spawn_agent` the spawn right); `memory_write` and `memory_read` are always there.
 
@@ -657,6 +664,7 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | GET, POST | `/api/missions` | Lists missions given through the API; gives one (`objective`, `criterion`; scope `message`). The master closes it with its `finish_api_mission` tool. |
 | GET | `/api/missions/{id}` | One mission: state (`running`, `achieved`, `impossible`, `stopped`), result, evidence, tokens spent by the whole tree while it ran (an upper bound when missions overlap), last lines of the master's thread. |
 | POST | `/api/missions/{id}/stop` | Stops a mission (scope `message`); the master is told. |
+| GET | `/api/audit` | The tree's indicators, computed without a model: per agent its state, depth, tokens, calls, silence, and from the journal its missions done or impossible, questions and errors; a short synthesis (`summary`). Scope `read`. |
 | GET | `/api/spend` | Calls, failures and tokens sent to providers, per UTC day and model alias, with provider and model (`days`, default 7, at most 400); caps and use of `claude` turns. Counts only, no price. |
 | GET | `/api/approvals` | Runs waiting for a person's approval, and recent answers. |
 | POST | `/api/approvals/{id}` | A person's answer (`decision`: `approve` or `refuse`, optional `note`; scope `approve`). |

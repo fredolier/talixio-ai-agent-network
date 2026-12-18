@@ -1058,13 +1058,30 @@ Demandé le 2026-11-20. Rien n'est codé.
       joint jamais un autre directement, il demande à son parent, qui décide. `send_to_agent`
       prend le même champ : quand le parent transmet ce qu'il sait d'un autre agent, la
       transmission est inscrite au journal (« passed to … about … »).
-    - Revue de sécurité (nouvelle surface : un outil de lecture du maître, deux champs) : aucune
-      portée nouvelle hors du maître ; le journal lu est celui que la personne voit déjà par
+    - Revue de sécurité (nouvelles surfaces : deux outils de lecture, deux champs, une route en
+      lecture) : aucune portée nouvelle hors du maître ; `audit_tree` ne montre à un parent que
+      son propre sous-arbre, déjà visible par `list_agents` ; `/api/audit` ne dit rien que
+      `/api/tree` et `/api/events` ne disent déjà à la même portée `read` ; le journal lu est celui que la personne voit déjà par
       `GET /api/events` ; le texte des agents reste encadré comme matériau (injection de
       consignes) ; les noms donnés par le modèle sont nettoyés avant d'entrer au journal.
     - Essayé : test unitaire `the_master_audits_one_agent_of_its_tree` (un agent, un petit-enfant,
       une branche, dernières lignes, refus du maître et d'un inconnu, caractère bidirectionnel
       retiré).
+    - Audit en cascade (J7-1, R217–R221) : outil `audit_tree` pour tout parent, sur son
+      sous-arbre, sans modèle (`src/audit.rs`) : synthèse courte et chiffrée (agents, états, jetons,
+      appels ; chez le maître aussi missions accomplies ou impossibles, questions et erreurs du
+      journal), puis seulement les agents à regarder (déclare plus que son parent ne peut
+      accorder, déconnecté, erreurs répétées, mission impossible, plus de la moitié des jetons).
+      Un étage ne s'audite pas lui-même (R219) ; ce qui remonte est la synthèse, pas les échanges
+      (R220). Le maître lui-même est audité de l'extérieur : `GET /api/audit` (portée `read`), que
+      l'assistant lira. Un parent intermédiaire n'a pas le journal (R218) : ses indicateurs
+      viennent de l'arbre que ses enfants lui envoient et que lui seul compte (jetons, appels).
+    - Laissé : l'auditeur « autre modèle » à chaque étage (R219) reste une consigne de rôle (le
+      parent choisit le modèle de l'enfant auditeur et lui passe la synthèse) ; la lecture par
+      l'assistant de `/api/audit` ; J7-2 (carnet d'amélioration, A/B des consignes), J7-3 (revue
+      mensuelle de cinq missions tirées au hasard).
+    - Essayé aussi : `a_parent_sums_up_its_subtree_without_a_model` (unitaire) et `/api/audit` dans
+      `tests/missions.rs` (maître réel, jeton `read`, refus sans jeton).
 
 ## 5. Architecture
 
@@ -1078,6 +1095,7 @@ src/
   link.rs       lien parent-enfant : authentification mutuelle, battements, veille, extinction, relais des modèles
   agent.rs      boucle de l'agent : messages reçus, modèle, outils, suivi de mission
   tools.rs      outils : fichiers, commandes, enfants, mission
+  audit.rs      audit : journal d'un agent (maître), indicateurs d'un sous-arbre sans modèle
   spawn.rs      lancement d'un enfant (process local)
   store.rs      base SQLite de l'agent : mémoire, journal du maître
   transfer.rs   fichiers pris par un parent chez son enfant (décision 50)

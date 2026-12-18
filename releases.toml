@@ -9,12 +9,16 @@
 [[release]]
 version = "0.36.0"
 date = "2026-12-18"
-title = "Le maître audite ses agents"
-summary = "Le maître lit le journal de n'importe quel agent de son arbre ; ce qu'un agent apprend d'un autre passe par son parent et reste au journal."
+title = "Le maître audite ses agents, en cascade"
+summary = "Le maître lit le journal de n'importe quel agent de son arbre ; chaque parent résume sa branche sans modèle ; ce qu'un agent apprend d'un autre passe par son parent et reste au journal."
 
 [[release.changes]]
 kind = "nouveau"
 text = "Outil `audit_agent` (maître seul, lecture) : les dernières lignes du journal d'un agent, à toute profondeur, ou de toute sa branche."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Audit en cascade : outil `audit_tree` pour tout parent (synthèse chiffrée de sa branche, sans modèle, et les agents à regarder) ; `GET /api/audit` donne les mêmes indicateurs pour tout l'arbre, à l'assistant."
 
 [[release.changes]]
 kind = "amélioration"

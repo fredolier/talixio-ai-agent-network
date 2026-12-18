@@ -73,6 +73,7 @@ pub async fn start_listener(
             .route("/api/missions/{id}", get(mission))
             .route("/api/missions/{id}/stop", post(mission_stop))
             .route("/api/spend", get(spend))
+            .route("/api/audit", get(audit))
             .route("/api/approvals", get(approvals))
             .route("/api/approvals/{id}", post(approval_answer))
             .route("/api/providers/{id}/connect", post(provider_connect))
@@ -560,6 +561,23 @@ struct Days {
 /// What the master sent to providers, per day (UTC) and model alias: calls, failures, tokens.
 /// Counts only, no price: the assistant keeps the quota register and the prices. Also the caps
 /// and the use of `claude` turns (subscription), which have no token count of their own here.
+/// The tree's indicators, computed without a model (PRD J7-1, R219: the master itself is
+/// audited from outside, by the assistant).
+async fn audit(State(app): State<App>, headers: HeaderMap) -> Response {
+    if let Err(denied) = authorize(&app, &headers, Scope::Read) {
+        return denied;
+    }
+    let events = app.node.activity.as_ref().map(|log| log.after(0, usize::MAX));
+    let tree = app.node.snapshot();
+    match crate::audit::indicators(&tree, events.as_deref(), None, crate::now_ms()) {
+        Ok(rows) => {
+            let summary = crate::audit::synthesis(&rows);
+            Json(json!({ "master": { "name": tree.name, "tokens": tree.tokens_used, "status": format!("{:?}", tree.status).to_lowercase() }, "agents": rows, "summary": summary })).into_response()
+        }
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
 async fn spend(State(app): State<App>, headers: HeaderMap, Query(q): Query<Days>) -> Response {
     if let Err(denied) = authorize(&app, &headers, Scope::Read) {
         return denied;

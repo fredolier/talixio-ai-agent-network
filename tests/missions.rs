@@ -141,4 +141,13 @@ async fn a_mission_has_an_id_a_state_a_result_and_a_spend() {
     assert!(line["calls"].as_u64().unwrap() >= 3 && line["input"].as_u64().unwrap() >= 30, "{spend}");
     assert_eq!(spend["total"]["calls"], line["calls"]);
     assert_eq!(spend["claude"]["max_parallel"], 4);
+
+    // the audit indicators (J7-1): readable with a read token, never without one
+    let (status, audit) = api.call(&read, "GET", "/api/audit", None).await;
+    assert_eq!(status, StatusCode::OK, "{audit}");
+    assert!(audit["agents"].as_array().unwrap().is_empty(), "{audit}");
+    assert_eq!(audit["summary"], "no agent below you");
+    assert!(audit["master"]["tokens"].as_u64().unwrap() >= 30, "{audit}");
+    let (status, _) = api.call("not-a-token-0123456789abcdef", "GET", "/api/audit", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
