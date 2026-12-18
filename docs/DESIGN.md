@@ -72,6 +72,13 @@ agent may improve its own way of working freely; a change to the master, a role 
 that decision. A parent may label the instructions it gives a child (`variant` in `spawn_agent`) to
 compare two versions on similar missions; `audit_tree` sums up each variant side by side.
 
+The synthesis also names the agents that **could be stopped** (idle six hours with nobody below,
+disconnected an hour, or nothing achieved with missions impossible); the parent decides, since an
+agent kept for later work looks idle too. The bundled `oversight` pack gives the outside look one
+role, `oversight/auditor`: a child of another model that receives its parent's synthesis, files
+proposals and reports the agents to stop or keep. It holds no command and no right over the agents.
+Its guide gives a weekly scheduled task that runs the cycle from the master.
+
 Tools are offered only when the matching capability exists (for example `run_command` requires
 an exec rule, `spawn_agent` the spawn right); `memory_write` and `memory_read` are always there.
 
@@ -471,7 +478,7 @@ Manifest fields are single-line, bounded and free of control characters, or the 
 | `pack tui` | Full-screen browser over the same operations and checks: `i` install, `r` remove, `v` verify, `q` quit, each change confirmed explicitly. It shows whether the source is signed and how much of a pack's text has been read. |
 | `pack keygen --out <file>`, `pack publish --from <packs> --out <dir> --key-file <file>` | For publishers: create a signing key (private part in a 0600 file) and write a signed repository. |
 
-Sources: the packs embedded in the executable (`catalogue`, `audit`, `notify`, `inventory`, `code`, `docker`, `task`, `workshop`), a local directory
+Sources: the packs embedded in the executable (`catalogue`, `audit`, `notify`, `inventory`, `code`, `docker`, `task`, `oversight`, `workshop`), a local directory
 (`--from`, unsigned), or a signed repository (`--depot` with `--key`). Destination: `--dir`,
 `TALIXIO_PACKS`, or `/opt/talixio/packs` as root with the dedicated account. An installed role is
 named `pack/role`: `spawn_agent` with that name gives the child the role's instructions and
@@ -616,7 +623,8 @@ namespace; the script (root) sets a firewall that lets Claude Code's account rea
 address. If either cannot be set up, the session does not start; the hosts refused are in the
 result. Optionally (`CODE_BOARD_URL`, `CODE_BOARD_TOKEN`), the script tells the assistant's agent board,
 as a Claude Code hook would, when the session starts (its brief), ends its work (result, commits,
-branch) and ends; the board token stays in a root-only file. A command receives at most 12
+branch) and ends, and what the session cost (Claude Code's estimate, for the board's share of the
+plan among every session); the board token stays in a root-only file. A command receives at most 12
 secrets and settings (was 8). First setup, in order: `docs/GETTING-STARTED.md`. Tested with a fake `claude` and a local repository; not yet with a real Docker and
 subscription.
 

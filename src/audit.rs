@@ -176,7 +176,30 @@ pub fn synthesis(rows: &[Indicators]) -> String {
         out.push(format!("Worth a look ({}):", flagged.len()));
         out.extend(flagged.into_iter().take(20));
     }
+    // Pruning (PRD: agents that serve nothing are removed): candidates only; the parent decides,
+    // since an agent kept on purpose for later work looks idle too.
+    let prune: Vec<String> = rows.iter().filter_map(|r| prune_reason(r).map(|why| format!("- {} ({}): {why}", r.name, r.id))).collect();
+    if !prune.is_empty() {
+        out.push(format!("Could be stopped, if you no longer need them ({}):", prune.len()));
+        out.extend(prune.into_iter().take(20));
+    }
     out.join("\n")
+}
+
+/// Hours an agent with no child may stay idle before it is named as one that could be stopped.
+pub const IDLE_PRUNE_S: u64 = 6 * 3600;
+
+fn prune_reason(r: &Indicators) -> Option<String> {
+    let hours = r.silent_s / 3600;
+    match r.status.as_str() {
+        "disconnected" if r.silent_s >= 3600 => return Some(format!("disconnected for {hours} h")),
+        "idle" if r.children == 0 && r.silent_s >= IDLE_PRUNE_S => return Some(format!("idle for {hours} h, no agent below it")),
+        _ => {}
+    }
+    match &r.journal {
+        Some(c) if c.achieved == 0 && c.impossible > 0 && r.status != "working" => Some(format!("nothing achieved, {} mission(s) impossible, {} tokens", c.impossible, r.tokens)),
+        _ => None,
+    }
 }
 
 /// Tool `audit_tree`: any parent, over its own subtree.
@@ -418,6 +441,35 @@ mod tests {
         assert!(store.improvement_decide(id, "accepted", "ok"));
         assert!(!store.improvement_decide(id, "refused", "changed my mind"));
         assert_eq!(store.improvements(10)[0]["state"], "accepted");
+    }
+
+    #[test]
+    fn agents_that_serve_nothing_are_named_for_pruning() {
+        let mut idle = info("i1", "sleeper", vec![]);
+        idle.status = crate::protocol::Status::Idle;
+        idle.last_seen_ms = 0;
+        let mut busy = info("w1", "worker", vec![]);
+        busy.status = crate::protocol::Status::Working;
+        busy.last_seen_ms = 0;
+        let mut child = info("c1", "child", vec![]);
+        child.status = crate::protocol::Status::Working;
+        let mut lead = info("l1", "lead", vec![child]);
+        lead.status = crate::protocol::Status::Idle;
+        lead.last_seen_ms = 0;
+        let mut failed = info("f1", "failer", vec![]);
+        failed.status = crate::protocol::Status::Idle;
+        failed.last_seen_ms = 7 * 3600 * 1000 - 60_000; // silent a minute only
+        failed.tokens_used = 900;
+        let tree = info("root", "master", vec![idle, busy, lead, failed]);
+        let events = vec![event("f1", "failer", "mission impossible : no access")];
+        let text = synthesis(&indicators(&tree, Some(&events), None, 7 * 3600 * 1000).unwrap());
+        assert!(text.contains("Could be stopped, if you no longer need them (2):"), "{text}");
+        assert!(text.contains("- sleeper (i1): idle for 7 h, no agent below it"), "{text}");
+        assert!(text.contains("- failer (f1): nothing achieved, 1 mission(s) impossible, 900 tokens"), "{text}");
+        // a working agent, and an idle one that still leads agents, are never named
+        assert!(!text.contains("worker (w1):") && !text.contains("lead (l1):"), "{text}");
+        let quiet = synthesis(&indicators(&info("root", "master", vec![info("n1", "new", vec![])]), None, None, 0).unwrap());
+        assert!(!quiet.contains("Could be stopped"), "{quiet}");
     }
 
     #[test]

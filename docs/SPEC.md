@@ -1036,7 +1036,11 @@ Demandé le 2026-11-20. Rien n'est codé.
       `CODE_BOARD_URL` et `CODE_BOARD_TOKEN`, le script de session (root) envoie au tableau, comme
       un crochet de Claude Code, le début (consigne), la fin du travail (résultat, commits,
       branche) et la fin ; jeton dans un fichier de root, jamais vu de Claude Code (test). Une
-      commande reçoit au plus 12 secrets et réglages (8 avant).
+      commande reçoit au plus 12 secrets et réglages (8 avant). Depuis v0.37.1 (paquet v4), aussi
+      le coût de la session (estimation de Claude Code, durée) vers `/api/agents/usage` : le
+      tableau partage la semaine du forfait entre toutes les sessions (assistant 1.150.0). Revue
+      de sécurité : même destination, même jeton, envoyé par root ; le modèle n'écrit que
+      `claude.json`, dont seuls deux nombres sont repris.
     - Poursuivre une session (2026-12-18, pour remplacer les conteneurs compagnons de Fred, où l'on
       reprend une session) : `code-start <projet> fleet/<sujet>-<date> <consigne>` clone cette
       branche, la session continue et la repousse en avance rapide, jamais en force ; une seule
@@ -1144,6 +1148,25 @@ Demandé le 2026-11-20. Rien n'est codé.
       des routes mal écrites au chargement.
     - Laissé : priorités par type d'appel (fond de tâche ralenti en premier, R270) côté Fleet ;
       quotas en euros ; choix d'une route selon la tâche par le modèle lui-même.
+
+57. **Agents auditeurs et élagage** (2026-12-18, v0.38.0, PRD Talia/Fleet : Fleet
+    auto-améliorant, agents auditeurs, indicateurs, élagage des agents inutiles ; R217–R221).
+    - La synthèse d'`audit_tree` nomme les agents qui « pourraient être arrêtés » : au repos
+      depuis 6 h sans agent sous eux, déconnectés depuis 1 h, ou rien d'accompli avec des
+      missions impossibles. Candidats seulement : le parent décide (un agent gardé pour plus tard
+      a l'air inactif aussi). Un agent au travail, ou qui mène encore des agents, n'est jamais
+      nommé (test unitaire).
+    - Paquet embarqué `oversight`, un rôle `oversight/auditor` sans commande : enfant d'un autre
+      modèle que son parent (R219), il reçoit la synthèse, juge les chiffres et non ce que les
+      agents disent d'eux-mêmes, dépose des propositions (`propose_improvement`) et rend :
+      constats, agents à arrêter, agents à garder, propositions. Il n'arrête, ne crée et ne
+      contacte aucun agent. Le guide donne la tâche planifiée hebdomadaire du maître et la même
+      consigne pour un chef d'équipe (cascade).
+    - Revue de sécurité : aucune surface nouvelle (pas de commande, pas d'outil, pas de route) ;
+      le rôle n'a que les outils que son parent lui accorde ; l'arrêt reste `stop_agent` du
+      parent ; les propositions pour le maître restent décidées par une personne.
+    - Laissé : l'arrêt automatique (non voulu) ; un seuil d'inactivité réglable ; la mesure de la
+      qualité d'une mission au-delà de sa preuve déclarée.
 
 ## 5. Architecture
 

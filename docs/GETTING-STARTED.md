@@ -96,7 +96,7 @@ On the master's interface, **Secrets**, for `code/code-start` (and the ssh ones 
 | `CODE_PROJECTS` | `demo=https://github.com/owner/demo;site=https://github.com/owner/site` |
 | `CODE_MAX_PARALLEL` | `2` (sessions at once on that Docker) |
 | `CODE_MAX_MINUTES` | `120` |
-| `CODE_BOARD_URL`, `CODE_BOARD_TOKEN` | optional: the assistant's address and a board token, so each session shows on the assistant's agent board and burndown (step 6) |
+| `CODE_BOARD_URL`, `CODE_BOARD_TOKEN` | optional: the assistant's address and a board token, so each session shows on the assistant's agent board and burndown, with what it cost (step 6) |
 | `CODE_EGRESS_HOSTS` | optional, recommended: the only hosts a session may reach, e.g. `registry.npmjs.org,.pypi.org,files.pythonhosted.org,crates.io,static.crates.io` (`api.anthropic.com` is always added). Without it, a session's network is open |
 
 Give them to the role `code/lead`. Then ask the master once: *"run code-image"* (builds the
