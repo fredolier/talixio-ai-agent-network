@@ -590,14 +590,20 @@ is handed to git by a root-only helper: Claude Code never sees it and cannot pus
 Code ends (or `CODE_MAX_MINUTES` passes), the script commits what is left and pushes
 `HEAD:refs/heads/fleet/…` to the listed address, never forced. `CODE_MAX_PARALLEL` caps running
 sessions on that Docker. Stated limits: Claude Code's own token is in the container (it needs
-it); the session's network is open; the protected main branch on the git server is the real
-barrier. The deny rules in Claude Code's managed settings are a guide for the model, not a
+it); the session's network is open unless the operator lists hosts (below); the protected main
+branch on the git server is the real barrier. The deny rules in Claude Code's managed settings are a guide for the model, not a
 barrier. Root's git never runs in the tree the model wrote: the model's work comes back as a
 bundle, fetched into root's own bare copy and pushed from there, after every process of the
 agent's account is stopped, so the model's git configuration cannot redirect the push.
 `code-start` given an earlier session's branch (`fleet/<topic>-<date>`) instead of a topic
 continues it: the new session clones that branch and pushes it again as a fast-forward, one
-session per branch at a time. Optionally (`CODE_BOARD_URL`, `CODE_BOARD_TOKEN`), the script tells the assistant's agent board,
+session per branch at a time. With `CODE_EGRESS_HOSTS` (a list of hosts, `host`, `host:port` or
+`.domain`), the session's way out is restricted: the container gets `NET_ADMIN` for its own network
+namespace; the script (root) sets a firewall that lets Claude Code's account reach the loopback only
+(no name server either) and runs a proxy there that opens tunnels to the listed hosts and
+`api.anthropic.com` only, never to a listed name that resolves to a private, loopback or link-local
+address. If either cannot be set up, the session does not start; the hosts refused are in the
+result. Optionally (`CODE_BOARD_URL`, `CODE_BOARD_TOKEN`), the script tells the assistant's agent board,
 as a Claude Code hook would, when the session starts (its brief), ends its work (result, commits,
 branch) and ends; the board token stays in a root-only file. A command receives at most 12
 secrets and settings (was 8). First setup, in order: `docs/GETTING-STARTED.md`. Tested with a fake `claude` and a local repository; not yet with a real Docker and

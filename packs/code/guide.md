@@ -44,6 +44,13 @@ objective into sessions, follows them and reports the branches to review.
      of its agent board, from Pilotage → Agents → Connect a machine): each session then shows on
      the assistant's board and burndown, with its brief, its result and its branch. The script
      posts these as root; Claude Code never sees that token.
+   - Optional: `CODE_EGRESS_HOSTS` restricts where a session may connect: a comma-separated list of
+     `host`, `host:port` or `.domain` (every name under it), port 443 unless written, for example
+     `registry.npmjs.org,.pypi.org,files.pythonhosted.org`. `api.anthropic.com` is always added.
+     Claude Code's account then reaches nothing but the container's loopback; a proxy there, run by
+     the session script, opens tunnels to those hosts only (package managers follow `HTTPS_PROXY`).
+     The container gets `NET_ADMIN`, for its own network only. Without the list, the network is open.
+     A session that needs a host you did not list says so in its result (`network: refused`).
    Give them to the role `code/lead` (and the master if it should start sessions itself).
 6. Have the master run `code-image` once per release of the pack.
 
