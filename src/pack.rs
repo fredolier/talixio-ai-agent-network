@@ -100,6 +100,14 @@ const EMBEDDED: &[(&str, Files)] = &[(
         ("run-task", include_bytes!("../packs/task/run-task")),
     ],
 ), (
+    "assistant",
+    &[
+        (MANIFEST, include_bytes!("../packs/assistant/pack.toml")),
+        ("guide.md", include_bytes!("../packs/assistant/guide.md")),
+        ("assistant-library", include_bytes!("../packs/assistant/assistant-library")),
+        ("Dockerfile", include_bytes!("../packs/assistant/Dockerfile")),
+    ],
+), (
     "oversight",
     &[
         (MANIFEST, include_bytes!("../packs/oversight/pack.toml")),
@@ -849,6 +857,9 @@ mod tests {
         assert!(workshop.manifest.roles.iter().any(|r| r.name == "author" && r.files == ["pack-format.md"] && r.commands == ["check-pack"]));
         assert!(workshop.manifest.roles.iter().any(|r| r.name == "security" && r.commands == ["check-pack"]));
         assert!(packs.iter().any(|p| p.manifest.name == "task" && p.manifest.roles.len() == 2));
+        // the assistant's library: one read-only command, its token given to that command alone
+        let assistant = packs.iter().find(|p| p.manifest.name == "assistant").expect("assistant pack");
+        assert!(assistant.manifest.commands.iter().all(|c| c.program == "assistant-library" && c.secrets == ["ASSISTANT_LIBRARY_TOKEN"]));
         // auditor agents: one role, no command, so no right over the agents it audits
         let oversight = packs.iter().find(|p| p.manifest.name == "oversight").expect("oversight pack");
         assert!(oversight.manifest.commands.is_empty() && oversight.manifest.roles.len() == 1 && oversight.manifest.roles[0].commands.is_empty());

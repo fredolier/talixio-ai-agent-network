@@ -79,6 +79,12 @@ role, `oversight/auditor`: a child of another model that receives its parent's s
 proposals and reports the agents to stop or keep. It holds no command and no right over the agents.
 Its guide gives a weekly scheduled task that runs the cycle from the master.
 
+The person's Talixio assistant is the team's long memory: the `assistant` pack's command
+`assistant-library` searches by keywords and reads one file of the folder the assistant opens to the
+team (`GET /api/team/library`, a token the assistant holds and the operator gives to that command
+alone). The assistant decides what is open: one folder, Internal content only, as stored (masked
+when it pseudonymises names), read only, each read counted on its side. Role `assistant/archivist`.
+
 Tools are offered only when the matching capability exists (for example `run_command` requires
 an exec rule, `spawn_agent` the spawn right); `memory_write` and `memory_read` are always there.
 
@@ -478,7 +484,7 @@ Manifest fields are single-line, bounded and free of control characters, or the 
 | `pack tui` | Full-screen browser over the same operations and checks: `i` install, `r` remove, `v` verify, `q` quit, each change confirmed explicitly. It shows whether the source is signed and how much of a pack's text has been read. |
 | `pack keygen --out <file>`, `pack publish --from <packs> --out <dir> --key-file <file>` | For publishers: create a signing key (private part in a 0600 file) and write a signed repository. |
 
-Sources: the packs embedded in the executable (`catalogue`, `audit`, `notify`, `inventory`, `code`, `docker`, `task`, `oversight`, `workshop`), a local directory
+Sources: the packs embedded in the executable (`catalogue`, `audit`, `notify`, `inventory`, `code`, `docker`, `task`, `assistant`, `oversight`, `workshop`), a local directory
 (`--from`, unsigned), or a signed repository (`--depot` with `--key`). Destination: `--dir`,
 `TALIXIO_PACKS`, or `/opt/talixio/packs` as root with the dedicated account. An installed role is
 named `pack/role`: `spawn_agent` with that name gives the child the role's instructions and

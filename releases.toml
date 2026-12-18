@@ -7,6 +7,16 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.39.0"
+date = "2026-12-18"
+title = "La bibliothèque de l'assistant comme mémoire de l'équipe"
+summary = "Le paquet `assistant` lit, par mots-clés et un fichier à la fois, le dossier que l'assistant Talixio ouvre à l'équipe."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet embarqué `assistant` : commande `assistant-library` (search, read) et rôle `assistant/archivist`. Il faut l'assistant 1.170.0 ou plus récent, avec un jeton et un dossier ouverts dans Réglages → Mon équipe d'agents."
+
+[[release]]
 version = "0.38.0"
 date = "2026-12-18"
 title = "Agents auditeurs et élagage"
