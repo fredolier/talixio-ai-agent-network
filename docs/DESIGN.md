@@ -101,6 +101,10 @@ newsletter, one mail per person, to a list the operator keeps of people who aske
 who asked to stop: both files must be the runner's or root's and closed to others, an agent never names a
 recipient; one campaign a day, a size cap (`PUBLISH_MAIL_MAX`), an unsubscribe line and `List-Unsubscribe`
 header in each mail, and no password over an unencrypted connection except to a relay on the machine itself.
+The `prospect` pack's `company-search` reads France's public register of companies (open data, no key, a fixed
+host, one request a run, no redirect followed) and prints company facts only: name, SIREN, town, activity code, size
+band, creation date; no person's name and no street address. Role `prospect/finder` proposes 5 to 20 companies with
+why each fits, and contacts nobody: the person decides who becomes a prospect.
 
 The infrastructure pilot reads the fleet through the `infra` pack: `infra-state` and `infra-cve` query talixio-debian's
 collector (talixio-monit) with a read-only token, GET only. Role `infra/watcher` investigates an alert or checks the fleet
@@ -514,7 +518,7 @@ Manifest fields are single-line, bounded and free of control characters, or the 
 | `pack tui` | Full-screen browser over the same operations and checks: `i` install, `r` remove, `v` verify, `q` quit, each change confirmed explicitly. It shows whether the source is signed and how much of a pack's text has been read. |
 | `pack keygen --out <file>`, `pack publish --from <packs> --out <dir> --key-file <file>` | For publishers: create a signing key (private part in a 0600 file) and write a signed repository. |
 
-Sources: the packs embedded in the executable (`catalogue`, `audit`, `notify`, `inventory`, `code`, `docker`, `task`, `assistant`, `publish`, `watch`, `infra`, `oversight`, `workshop`), a local directory
+Sources: the packs embedded in the executable (`catalogue`, `audit`, `notify`, `inventory`, `code`, `docker`, `task`, `assistant`, `publish`, `prospect`, `watch`, `infra`, `oversight`, `workshop`), a local directory
 (`--from`, unsigned), or a signed repository (`--depot` with `--key`). Destination: `--dir`,
 `TALIXIO_PACKS`, or `/opt/talixio/packs` as root with the dedicated account. An installed role is
 named `pack/role`: `spawn_agent` with that name gives the child the role's instructions and
