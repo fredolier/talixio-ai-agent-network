@@ -127,6 +127,16 @@ const EMBEDDED: &[(&str, Files)] = &[(
         ("Dockerfile", include_bytes!("../packs/watch/Dockerfile")),
     ],
 ), (
+    "infra",
+    &[
+        (MANIFEST, include_bytes!("../packs/infra/pack.toml")),
+        ("guide.md", include_bytes!("../packs/infra/guide.md")),
+        ("lib.py", include_bytes!("../packs/infra/lib.py")),
+        ("infra-state", include_bytes!("../packs/infra/infra-state")),
+        ("infra-cve", include_bytes!("../packs/infra/infra-cve")),
+        ("Dockerfile", include_bytes!("../packs/infra/Dockerfile")),
+    ],
+), (
     "oversight",
     &[
         (MANIFEST, include_bytes!("../packs/oversight/pack.toml")),
@@ -887,6 +897,10 @@ mod tests {
         let watch = packs.iter().find(|p| p.manifest.name == "watch").expect("watch pack");
         assert!(watch.manifest.commands.iter().all(|c| c.program == "new-models" && c.secrets.is_empty() && !c.approval));
         assert!(watch.manifest.roles.len() == 1 && watch.manifest.roles[0].commands == ["new-models"]);
+        // the infrastructure pilot: read-only commands on the collector's token alone, one role that only proposes
+        let infra = packs.iter().find(|p| p.manifest.name == "infra").expect("infra pack");
+        assert!(infra.manifest.commands.iter().all(|c| ["infra-state", "infra-cve"].contains(&c.program.as_str()) && c.secrets == ["INFRA_MONIT_TOKEN"] && !c.approval));
+        assert!(infra.manifest.roles.len() == 1 && infra.manifest.roles[0].commands == ["infra-state", "infra-cve"]);
         // auditor agents: one role, no command, so no right over the agents it audits
         let oversight = packs.iter().find(|p| p.manifest.name == "oversight").expect("oversight pack");
         assert!(oversight.manifest.commands.is_empty() && oversight.manifest.roles.len() == 1 && oversight.manifest.roles[0].commands.is_empty());

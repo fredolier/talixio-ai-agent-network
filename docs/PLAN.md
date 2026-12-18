@@ -185,3 +185,4 @@ Les exigences citées (A1, D3…) sont celles de [SPEC.md](SPEC.md).
 | 2026-12-18 | v0.43.0 (décision 63, PRD J3-4) : paquet `assistant` v2, mode « demande pour chaque fichier » de l'assistant (202/403), un jeton par rôle. `tests/assistant_pack.rs`. |
 | 2026-12-18 | v0.44.0 (décision 64, PRD J5-3) : paquet `code` v6, règles par projet (`client`, `europe`, `max=N`, `pr=`, `gitlab`), merge requests GitLab, liste des projets par `code-status`. `tests/code_start.rs` (doublure de docker). |
 | 2026-12-18 | v0.45.0 (décision 65, PRD J5-4c) : paquet `publish` v2, commande `site-stats` (chiffres du site comptés par le kit du site, `GET /_stats`, jeton de lecture). `tests/publish_pack.rs`. |
+| 2026-12-18 | v0.46.0 (décision 66, PRD J5-1) : paquet embarqué `infra` (`infra-state`, `infra-cve`, rôle `infra/watcher`) : le pilote infra lit le parc (talixio-monit) et propose des actions que la personne approuve dans l'assistant. `tests/infra_pack.rs`. |

@@ -1301,6 +1301,21 @@ Demandé le 2026-11-20. Rien n'est codé.
       tronqué, présentée comme matière et jamais comme consigne ; le jeton de lecture est distinct du
       secret de publication. Tests : `tests/publish_pack.rs`.
 
+66. **Pilote infra : le parc lu par l'équipe** (2026-12-18, v0.46.0, PRD J5-1 ; côté assistant 1.208.0 ; voie debian :
+    collecteur talixio-monit, actions par talixio-cli).
+    - Paquet embarqué `infra` : `infra-state [machine]` (santé, mises à jour, services en échec, redémarrage,
+      sauvegarde) et `infra-cve [machine]` lisent le collecteur avec un jeton de lecture (`INFRA_MONIT_TOKEN`,
+      réglage `INFRA_MONIT_URL`). Rôle `infra/watcher` : enquête sur une alerte ou fait le tour de la semaine, et
+      finit par des lignes `Proposed action: security-upgrade|upgrade|restart|reboot <machine> [unité]`.
+    - Les actions restent à la personne : aucune commande du paquet n'agit ; l'assistant donne la mission quand une
+      machine passe CRITICAL, lit les actions proposées, les simule avec talixio-cli et la personne approuve chaque
+      exécution. Le jeton d'opérateur de talixio-cli ne quitte pas l'assistant.
+    - Revue de sécurité : GET seulement ; nom de machine vérifié (lettres, chiffres, . _ -) puis encodé avant tout
+      appel ; https seulement, ou http sur la machine même ; aucune redirection suivie ; réponse plafonnée à 2 Mio,
+      textes rendus imprimables et tronqués, présentés comme matière ; un nom de machine ou un motif écrit dans le
+      collecteur ne peut pas devenir une action sans passer par la simulation et l'accord de la personne.
+      Tests : `tests/infra_pack.rs`.
+
 ## 5. Architecture
 
 ```

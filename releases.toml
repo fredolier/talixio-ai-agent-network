@@ -7,6 +7,20 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.46.0"
+date = "2026-12-18"
+title = "Le pilote infra"
+summary = "L'équipe lit les machines du parc (santé, mises à jour, services, sauvegardes, CVE) et propose les actions ; la personne les approuve dans l'assistant."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet embarqué `infra` : `infra-state` et `infra-cve` lisent le collecteur de talixio-debian (talixio-monit) en lecture seule ; rôle `infra/watcher` qui enquête sur une alerte ou fait le tour de la semaine et propose des actions (`Proposed action: …`)."
+
+[[release.changes]]
+kind = "attention"
+text = "Sur le maître : secret `INFRA_MONIT_TOKEN` (un jeton de lecture du collecteur, jamais celui d'opérateur de talixio-cli) et réglage `INFRA_MONIT_URL`."
+
+[[release]]
 version = "0.45.0"
 date = "2026-12-18"
 title = "Les chiffres du site"
