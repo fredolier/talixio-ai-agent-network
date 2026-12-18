@@ -1560,6 +1560,19 @@ les seules options passées à `claude`, sans contrôle de ce qu'il fait réelle
 | K11 | Basse | `<état>/claude` pouvait être un lien symbolique posé avant le démarrage. | ✅ Refusé au démarrage. |
 | K12 | Basse | Une invite commençant par « / » pouvait être prise pour une commande de `claude`. | ✅ Jamais en tête d'invite (et `--disable-slash-commands`). |
 
+### Vingt-huitième passe (2026-12-18) : revue indépendante des versions 0.42.0 à 0.48.1 (décisions 62 à 67)
+
+Relecteur qui n'a pas écrit le code, sur le diff 23d7e62..58c8a49 (paquets `assistant`, `infra`, `publish`, `code`,
+`scripts/setup`, `src/pack.rs`), en tenant pour hostile toute valeur choisie par le modèle. Aucune faille exploitable
+trouvée. Tenu : les adresses et jetons ne viennent que de l'exploitant (`SAFE_ENV`, redirections refusées) ; les
+arguments du modèle sont bornés par motif ou par `{read}` ; les destinataires de `mail-campaign` ne viennent que des
+listes de l'exploitant, en-têtes sur une ligne ; les règles par projet du paquet `code` ne dépendent d'aucun argument du
+modèle, jetons hors de portée du modèle dans la session ; `open-pr.js` n'envoie le jeton qu'à l'hôte du dépôt ; la sortie
+d'`infra-*` ne peut pas forger une ligne « Proposed action: » (retours à la ligne aplatis). Notes de robustesse, sans
+effet de sécurité : `infra-state` sur un `packages_count` non numérique, `assistant-library` sur une réponse en liste.
+Côté assistant, même revue (1.210.0) : la recherche en mode « demande pour chaque fichier » rendait des extraits sans
+demander (corrigé), l'outil `visibility` n'était pas compté comme source écrite par d'autres (corrigé).
+
 ### Vingt-septième passe (2026-12-17) : revue indépendante des versions 0.32.0 à 0.34.0 (décisions 52 à 54)
 
 Revue indépendante (relecteur qui n'a pas écrit le code, lecture du code et non des conclusions
