@@ -142,6 +142,18 @@ struct Table {
     services: BTreeMap<String, std::sync::Arc<Service>>,
     /// Ce qu'on peut montrer de chaque modèle : jamais la clé, ni où elle est rangée.
     catalog: Vec<ModelInfo>,
+    /// Daily caps and region of each conversation model.
+    limits: BTreeMap<String, Limits>,
+    /// Routes: aliases answered by the first allowed model of a list.
+    routes: BTreeMap<String, crate::config::RouteConfig>,
+}
+
+/// What a model may still take today, and where it is hosted.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Limits {
+    pub calls_per_day: Option<u64>,
+    pub tokens_per_day: Option<u64>,
+    pub europe: bool,
 }
 
 /// Un modèle du maître tel que l'API le montre.
@@ -223,10 +235,17 @@ impl Providers {
                 other => bail!("modèle « {alias} » : fournisseur inconnu « {other} » (anthropic, openai ou claude-code)"),
             })
         };
+        let limits = Limits {
+            calls_per_day: cfg.max_calls_per_day,
+            tokens_per_day: cfg.max_tokens_per_day,
+            // the subscription's `claude` answers from Anthropic, outside Europe
+            europe: cfg.europe.unwrap_or(cfg.provider != "claude-code" && crate::catalog::europe_at(&info.host)),
+        };
         let mut table = self.table.write().unwrap();
-        if table.catalog.iter().any(|m| m.alias == alias) {
+        if table.catalog.iter().any(|m| m.alias == alias) || table.routes.contains_key(alias) {
             bail!("un modèle porte déjà l'alias « {alias} »");
         }
+        table.limits.insert(alias.to_string(), limits);
         match built {
             Built::Chat(provider) => drop(table.by_alias.insert(alias.to_string(), std::sync::Arc::new(provider))),
             Built::Service(service) => drop(table.services.insert(alias.to_string(), std::sync::Arc::new(service))),
@@ -243,6 +262,7 @@ impl Providers {
         table.catalog.retain(|m| m.alias != alias);
         table.by_alias.remove(alias);
         table.services.remove(alias);
+        table.limits.remove(alias);
         known
     }
 
@@ -251,12 +271,56 @@ impl Providers {
     }
 
     pub fn aliases(&self) -> Vec<String> {
-        self.table.read().unwrap().catalog.iter().map(|m| m.alias.clone()).collect()
+        let table = self.table.read().unwrap();
+        table.catalog.iter().map(|m| m.alias.clone()).chain(table.routes.keys().cloned()).collect()
     }
 
     /// La nature de chaque modèle, telle qu'on la dit aux agents (`vision` : un llm qui lit les images).
+    /// A route is a conversation model to the agents.
     pub fn natures(&self) -> BTreeMap<String, String> {
-        self.table.read().unwrap().catalog.iter().map(|m| (m.alias.clone(), if m.vision { "vision".to_string() } else { m.nature.clone() })).collect()
+        let table = self.table.read().unwrap();
+        let mut natures: BTreeMap<String, String> =
+            table.catalog.iter().map(|m| (m.alias.clone(), if m.vision { "vision".to_string() } else { m.nature.clone() })).collect();
+        natures.extend(table.routes.keys().map(|r| (r.clone(), "llm".to_string())));
+        natures
+    }
+
+    /// Sets the routes (from the configuration, checked there). A route's models must exist now.
+    pub fn set_routes(&self, routes: &BTreeMap<String, crate::config::RouteConfig>) -> Result<()> {
+        let mut table = self.table.write().unwrap();
+        for (name, route) in routes {
+            if table.catalog.iter().any(|m| m.alias == *name) {
+                bail!("route « {name} » : a model has this alias");
+            }
+            if let Some(missing) = route.models.iter().find(|a| !table.by_alias.contains_key(*a)) {
+                bail!("route « {name} » : no conversation model « {missing} »");
+            }
+        }
+        table.routes = routes.clone();
+        Ok(())
+    }
+
+    /// The routes, for the API: name, models in order, whether Europe only.
+    pub fn routes(&self) -> BTreeMap<String, crate::config::RouteConfig> {
+        self.table.read().unwrap().routes.clone()
+    }
+
+    /// Who may answer a call to this alias, in order, with each one's limits: the alias itself,
+    /// or a route's models (only the European ones for a route that says so; those removed
+    /// since are left out). `None`: neither a model nor a route.
+    pub fn candidates(&self, alias: &str) -> Option<(bool, Vec<(String, Limits)>)> {
+        let table = self.table.read().unwrap();
+        if let Some(route) = table.routes.get(alias) {
+            let list = route
+                .models
+                .iter()
+                .filter(|a| table.by_alias.contains_key(*a))
+                .filter_map(|a| table.limits.get(a).map(|l| (a.clone(), l.clone())))
+                .filter(|(_, l)| !route.europe_only || l.europe)
+                .collect();
+            return Some((true, list));
+        }
+        table.limits.get(alias).map(|l| (false, vec![(alias.to_string(), l.clone())]))
     }
 
     /// Appelle un modèle de service. La nature demandée doit être celle du modèle.
@@ -278,6 +342,19 @@ impl Providers {
         let provider = provider.ok_or_else(|| anyhow!("modèle inconnu : « {} »", request.model))?;
         provider.complete(origin, request).await
     }
+}
+
+/// Why a model may not take another call today, if it may not: its daily caps against what the
+/// master counted today for it.
+pub fn over_cap(limits: &Limits, today: Option<&crate::store::SpendLine>) -> Option<String> {
+    let (calls, tokens) = today.map_or((0, 0), |l| (l.calls, l.input + l.output));
+    if limits.calls_per_day.is_some_and(|cap| calls >= cap) {
+        return Some(format!("{calls} calls today, cap {}", limits.calls_per_day.unwrap_or(0)));
+    }
+    if limits.tokens_per_day.is_some_and(|cap| tokens >= cap) {
+        return Some(format!("{tokens} tokens today, cap {}", limits.tokens_per_day.unwrap_or(0)));
+    }
+    None
 }
 
 /// Envoi JSON avec nouvelles tentatives sur 429, 5xx et erreurs de connexion.

@@ -1115,6 +1115,36 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Essayé aussi : `a_parent_sums_up_its_subtree_without_a_model` (unitaire) et `/api/audit` dans
       `tests/missions.rs` (maître réel, jeton `read`, refus sans jeton).
 
+56. **Plusieurs fournisseurs : routes, quotas, priorités, règle européenne** (2026-12-18,
+    v0.37.0, PRD Talia/Fleet : Fleet gère plusieurs fournisseurs LLM, routage, quotas,
+    priorités ; règle modèles EU/non-EU par client ou projet, décisions de Fred du 16/12).
+    - Un modèle prend des plafonds par jour (`max_calls_per_day`, `max_tokens_per_day`, jour UTC,
+      comptés sur la dépense du maître) et une région (`europe` ; par défaut, le fournisseur du
+      catalogue qui sert son adresse ; cette machine et le réseau local valent Europe ;
+      l'abonnement `claude` non). Un modèle à son plafond refuse l'appel direct jusqu'au
+      lendemain.
+    - Une route (`[routes.<nom>]`, `models` par ordre de préférence, `europe_only`) s'accorde et
+      s'appelle comme un modèle. Le maître prend le premier modèle permis : il saute ceux à leur
+      plafond, ceux hors d'Europe quand la route le dit, et passe au suivant quand l'un échoue
+      (celui-ci est mis de côté une minute). La dépense est comptée au modèle qui a répondu ; le
+      passage de main est au journal. Un appel routé n'envoie que la conversation, jamais la
+      copie qu'un fournisseur garde d'une réponse (elle peut venir d'une autre API).
+    - La règle européenne par client ou projet : l'exploitant donne aux agents d'un client
+      confidentiel une route `europe_only` (et pas les modèles hors d'Europe) ; l'atténuation des
+      droits fait le reste (un enfant n'a jamais plus de modèles que son parent).
+    - `GET /api/models` montre les routes, avec les plafonds, l'usage du jour et la région de
+      chaque modèle, pour l'assistant qui tient les quotas (décision de Fred : quotas dans
+      l'assistant).
+    - Revue de sécurité : aucune nouvelle portée ; une route ne donne accès qu'aux modèles du
+      maître, à qui l'exploitant l'accorde ; les noms sont vérifiés au chargement (modèles
+      existants, de conversation, sans doublon, une route ne porte pas le nom d'un modèle). Un
+      modèle hors d'Europe n'est jamais appelé par une route `europe_only` (test).
+    - Essayé : `tests/routes.rs` (maître réel, trois faux serveurs : modèle en panne, plafond
+      d'appels, plafond de jetons, Europe seulement, dépense au bon modèle, journal), et refus
+      des routes mal écrites au chargement.
+    - Laissé : priorités par type d'appel (fond de tâche ralenti en premier, R270) côté Fleet ;
+      quotas en euros ; choix d'une route selon la tâche par le modèle lui-même.
+
 ## 5. Architecture
 
 ```

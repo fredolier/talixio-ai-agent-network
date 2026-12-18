@@ -7,6 +7,20 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.37.0"
+date = "2026-12-18"
+title = "Plusieurs fournisseurs : routes, plafonds par jour, règle européenne"
+summary = "Une route répond par le premier de ses modèles permis et sous son plafond du jour ; une route peut n'appeler que des modèles hébergés en Europe."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Routes (`[routes.<nom>]`) : un alias qu'on accorde comme un modèle, servi par le premier de ses modèles permis ; un modèle en panne passe la main (et reste de côté une minute). `europe_only` : jamais un modèle hors d'Europe."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Plafonds par jour d'un modèle (`max_calls_per_day`, `max_tokens_per_day`) et sa région (`europe`). `GET /api/models` montre les routes, les plafonds et l'usage du jour."
+
+[[release]]
 version = "0.36.1"
 date = "2026-12-18"
 title = "Les sessions de code sur liste d'hôtes"

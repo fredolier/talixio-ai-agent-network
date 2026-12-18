@@ -124,6 +124,8 @@ pub struct Node {
     pub approvals: Mutex<BTreeMap<String, tokio::sync::oneshot::Sender<Result<(), String>>>>,
     /// Approval requests waiting, per child they came through.
     pub approval_waits: Mutex<BTreeMap<String, usize>>,
+    /// At the master: until when (ms) a model that just failed is passed over by routes.
+    pub resting: Mutex<BTreeMap<String, u64>>,
 }
 
 /// L'état de la mission en cours d'un agent.
@@ -351,6 +353,9 @@ impl ActivityLog {
     }
 }
 
+/// How long a route passes over a model that just failed.
+const ROUTE_REST_MS: u64 = 60_000;
+
 /// L'origine d'une demande venue d'un enfant : l'enfant reconnu, puis l'empreinte de ce qu'il déclare.
 fn chained(child_id: &str, claimed: &str) -> String {
     use sha2::Digest;
@@ -411,6 +416,7 @@ impl Node {
             mission: Mutex::new(Mission::default()),
             approvals: Mutex::default(),
             approval_waits: Mutex::default(),
+            resting: Mutex::default(),
         };
         Ok((Arc::new(node), rx))
     }
@@ -466,6 +472,7 @@ impl Node {
             mission: Mutex::new(Mission::default()),
             approvals: Mutex::default(),
             approval_waits: Mutex::default(),
+            resting: Mutex::default(),
         };
         Ok((Arc::new(node), rx))
     }
@@ -582,15 +589,57 @@ impl Node {
         self.check_images(&request)?;
         match (&self.providers, &self.uplink) {
             (Some(providers), _) => {
-                let estimate = estimate(&request);
-                self.meter.lock().unwrap().reserve(self.caps.max_tokens, estimate, u32::MAX)?;
-                let result = providers.complete(origin, &request).await;
-                self.meter.lock().unwrap().settle(estimate, result.as_ref().ok().map(|r| r.usage.total()));
-                self.count_spend(providers, &request.model, result.as_ref().ok().map(|r| &r.usage));
-                // le détail d'une erreur de fournisseur reste chez le maître
-                result.map_err(|e| {
-                    self.emit("error", format!("appel du modèle pour {} : {e:#}", crate::clean(origin, 64, false)));
-                    "le modèle n'a pas pu répondre (détail dans le journal du maître)".to_string()
+                // a route, or the model itself: the first one allowed, under its daily caps, answers
+                let Some((routed, candidates)) = providers.candidates(&request.model) else {
+                    return Err(format!("modèle inconnu : « {} »", crate::clean(&request.model, 80, false)));
+                };
+                let today = self.store.spend(crate::now_ms() / 86_400_000);
+                let mut passed = Vec::new();
+                let mut failed = false;
+                for (alias, limits) in candidates {
+                    let rest_until = self.resting.lock().unwrap().get(&alias).copied().unwrap_or(0);
+                    if routed && rest_until > crate::now_ms() {
+                        passed.push(format!("{alias}: failed a moment ago"));
+                        continue;
+                    }
+                    if let Some(why) = crate::model::over_cap(&limits, today.iter().find(|(_, l)| l.alias == alias).map(|(_, l)| l)) {
+                        passed.push(format!("{alias}: {why}"));
+                        continue;
+                    }
+                    let mut call = request.clone();
+                    call.model = alias.clone();
+                    if routed {
+                        // a provider's own copy of an earlier answer may come from another model of
+                        // the route, in another API's format: only the plain content goes
+                        call.messages.iter_mut().for_each(|m| m.raw = None);
+                    }
+                    let estimate = estimate(&call);
+                    self.meter.lock().unwrap().reserve(self.caps.max_tokens, estimate, u32::MAX)?;
+                    let result = providers.complete(origin, &call).await;
+                    self.meter.lock().unwrap().settle(estimate, result.as_ref().ok().map(|r| r.usage.total()));
+                    self.count_spend(providers, &alias, result.as_ref().ok().map(|r| &r.usage));
+                    match result {
+                        Ok(response) => {
+                            if routed && (!passed.is_empty() || failed) {
+                                self.emit("message", format!("route {} answered by {alias} (passed: {})", crate::clean(&request.model, 40, false), passed.join("; ")));
+                            }
+                            return Ok(response);
+                        }
+                        // le détail d'une erreur de fournisseur reste chez le maître
+                        Err(e) => {
+                            self.emit("error", format!("appel du modèle {alias} pour {} : {e:#}", crate::clean(origin, 64, false)));
+                            passed.push(format!("{alias}: failed"));
+                            // a route passes it over for a minute rather than failing on it at each call
+                            self.resting.lock().unwrap().insert(alias.clone(), crate::now_ms() + ROUTE_REST_MS);
+                            failed = true;
+                        }
+                    }
+                }
+                Err(match (routed, failed) {
+                    (_, true) => "le modèle n'a pas pu répondre (détail dans le journal du maître)".to_string(),
+                    (false, false) => format!("daily cap reached for « {} »: {}", crate::clean(&request.model, 80, false), passed.join("; ")),
+                    (true, false) if passed.is_empty() => format!("no model of the route « {} » may answer (Europe only?)", crate::clean(&request.model, 80, false)),
+                    (true, false) => format!("every model of the route « {} » is at its daily cap: {}", crate::clean(&request.model, 80, false), passed.join("; ")),
                 })
             }
             (None, Some(uplink)) => uplink.model_request(origin, request).await,
