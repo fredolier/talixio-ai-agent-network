@@ -100,6 +100,12 @@ const EMBEDDED: &[(&str, Files)] = &[(
         ("run-task", include_bytes!("../packs/task/run-task")),
     ],
 ), (
+    "oversight",
+    &[
+        (MANIFEST, include_bytes!("../packs/oversight/pack.toml")),
+        ("guide.md", include_bytes!("../packs/oversight/guide.md")),
+    ],
+), (
     "workshop",
     &[
         (MANIFEST, include_bytes!("../packs/workshop/pack.toml")),
@@ -843,6 +849,9 @@ mod tests {
         assert!(workshop.manifest.roles.iter().any(|r| r.name == "author" && r.files == ["pack-format.md"] && r.commands == ["check-pack"]));
         assert!(workshop.manifest.roles.iter().any(|r| r.name == "security" && r.commands == ["check-pack"]));
         assert!(packs.iter().any(|p| p.manifest.name == "task" && p.manifest.roles.len() == 2));
+        // auditor agents: one role, no command, so no right over the agents it audits
+        let oversight = packs.iter().find(|p| p.manifest.name == "oversight").expect("oversight pack");
+        assert!(oversight.manifest.commands.is_empty() && oversight.manifest.roles.len() == 1 && oversight.manifest.roles[0].commands.is_empty());
         assert!(packs[0].describe().contains("lire-page * *"));
     }
 

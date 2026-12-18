@@ -1149,6 +1149,25 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Laissé : priorités par type d'appel (fond de tâche ralenti en premier, R270) côté Fleet ;
       quotas en euros ; choix d'une route selon la tâche par le modèle lui-même.
 
+57. **Agents auditeurs et élagage** (2026-12-18, v0.38.0, PRD Talia/Fleet : Fleet
+    auto-améliorant, agents auditeurs, indicateurs, élagage des agents inutiles ; R217–R221).
+    - La synthèse d'`audit_tree` nomme les agents qui « pourraient être arrêtés » : au repos
+      depuis 6 h sans agent sous eux, déconnectés depuis 1 h, ou rien d'accompli avec des
+      missions impossibles. Candidats seulement : le parent décide (un agent gardé pour plus tard
+      a l'air inactif aussi). Un agent au travail, ou qui mène encore des agents, n'est jamais
+      nommé (test unitaire).
+    - Paquet embarqué `oversight`, un rôle `oversight/auditor` sans commande : enfant d'un autre
+      modèle que son parent (R219), il reçoit la synthèse, juge les chiffres et non ce que les
+      agents disent d'eux-mêmes, dépose des propositions (`propose_improvement`) et rend :
+      constats, agents à arrêter, agents à garder, propositions. Il n'arrête, ne crée et ne
+      contacte aucun agent. Le guide donne la tâche planifiée hebdomadaire du maître et la même
+      consigne pour un chef d'équipe (cascade).
+    - Revue de sécurité : aucune surface nouvelle (pas de commande, pas d'outil, pas de route) ;
+      le rôle n'a que les outils que son parent lui accorde ; l'arrêt reste `stop_agent` du
+      parent ; les propositions pour le maître restent décidées par une personne.
+    - Laissé : l'arrêt automatique (non voulu) ; un seuil d'inactivité réglable ; la mesure de la
+      qualité d'une mission au-delà de sa preuve déclarée.
+
 ## 5. Architecture
 
 ```

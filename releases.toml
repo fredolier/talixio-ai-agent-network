@@ -7,6 +7,20 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.38.0"
+date = "2026-12-18"
+title = "Agents auditeurs et élagage"
+summary = "La synthèse d'audit nomme les agents qui pourraient être arrêtés ; le paquet `oversight` donne à chaque étage un auditeur d'un autre modèle, qui ne touche à aucun agent."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet embarqué `oversight` : le rôle `oversight/auditor` juge la synthèse de son parent, dépose des propositions et nomme les agents à arrêter ou à garder. Le guide donne la tâche hebdomadaire du maître."
+
+[[release.changes]]
+kind = "amélioration"
+text = "`audit_tree` (et `GET /api/audit`) : « Could be stopped » liste les agents au repos depuis 6 h sans agent sous eux, déconnectés depuis 1 h, ou sans rien d'accompli avec des missions impossibles. Le parent décide."
+
+[[release]]
 version = "0.37.1"
 date = "2026-12-18"
 title = "Le coût de chaque session de code au tableau de l'assistant"
