@@ -14,7 +14,7 @@ summary = "Les commandes du paquet `code` ne supposent plus la commande `timeout
 
 [[release.changes]]
 kind = "correction"
-text = "Paquet `code` : sans `timeout` (macOS), l'attente de Docker part sans limite de temps au lieu d'échouer en « Docker does not answer » ; la CI macOS repasse au vert (`tests/code_start.rs`)."
+text = "Paquet `code` : sans `timeout` (macOS), l'attente de Docker part sans limite de temps au lieu d'échouer en « Docker does not answer » ; la doublure de docker de `tests/code_start.rs` n'utilise plus `seq` (sur macOS, `seq 0` compte à rebours et inventait deux sessions)."
 
 [[release]]
 version = "0.46.0"
