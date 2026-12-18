@@ -77,6 +77,8 @@ pub async fn start_listener(
             .route("/api/audit", get(audit))
             .route("/api/improvements", get(improvements))
             .route("/api/improvements/{id}", post(improvement_decide))
+            .route("/api/teams", get(teams))
+            .route("/api/teams/proposals/{id}", post(team_decide))
             .route("/api/approvals", get(approvals))
             .route("/api/approvals/{id}", post(approval_answer))
             .route("/api/providers/{id}/connect", post(provider_connect))
@@ -643,6 +645,41 @@ async fn improvement_decide(State(app): State<App>, headers: HeaderMap, Path(id)
     }
     app.node.emit("message", format!("improvement {id} {decision} by {}", caller.name));
     Json(json!({ "id": id, "state": decision })).into_response()
+}
+
+/// The team factory (decision 70): proposals, the team's roles in force with their versions and how
+/// their agents did, and the history of versions.
+async fn teams(State(app): State<App>, headers: HeaderMap) -> Response {
+    if let Err(denied) = authorize(&app, &headers, Scope::Read) {
+        return denied;
+    }
+    Json(crate::staffing::overview(&app.node)).into_response()
+}
+
+/// A person decides on a team proposal: `{"decision": "approve" | "refuse", "note": "…", "force": false}`.
+/// Approved, its roles take effect at once (no restart); unreviewed, only with `force`.
+async fn team_decide(State(app): State<App>, headers: HeaderMap, Path(id): Path<i64>, Json(body): Json<Value>) -> Response {
+    let caller = match authorize(&app, &headers, Scope::Approve) {
+        Ok(caller) => caller,
+        Err(denied) => return denied,
+    };
+    let approve = match body["decision"].as_str().unwrap_or("") {
+        "approve" => true,
+        "refuse" => false,
+        _ => return error(StatusCode::BAD_REQUEST, "decision: approve or refuse"),
+    };
+    let note = crate::clean(body["note"].as_str().unwrap_or(""), 1000, true);
+    let force = body["force"].as_bool().unwrap_or(false);
+    match crate::staffing::decide(&app.node, id, approve, force, &note) {
+        Ok(changed) => {
+            app.node.emit(
+                "message",
+                format!("team proposal {id} {} by {}{}", if approve { "approved" } else { "refused" }, caller.name, if changed.is_empty() { String::new() } else { format!(": {}", changed.join(", ")) }),
+            );
+            Json(json!({ "id": id, "state": if approve { "approved" } else { "refused" }, "changed": changed })).into_response()
+        }
+        Err((code, message)) => error(StatusCode::from_u16(code).unwrap_or(StatusCode::CONFLICT), &message),
+    }
 }
 
 async fn spend(State(app): State<App>, headers: HeaderMap, Query(q): Query<Days>) -> Response {

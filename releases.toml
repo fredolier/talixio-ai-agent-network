@@ -7,6 +7,32 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.51.0"
+date = "2026-12-18"
+title = "La fabrique d'équipe : l'équipe composée par des rôles prédéfinis, validée par la personne"
+summary = "Un architecte compose l'équipe d'un objectif, un relecteur la vérifie, la personne la valide : les rôles « team/… » sont versionnés, proposés aussitôt, retirés de la même façon, sans jamais apporter de commande ni de droit nouveau."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet embarqué `staffing` : rôles `staffing/architect` (compose ou fait évoluer l'équipe d'un objectif, outil `propose_team`) et `staffing/reviewer` (vérifie une proposition, outil `review_team`, jamais la sienne). Le maître lit rôles et propositions avec `team_view`."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`GET /api/teams` (propositions, rôles d'équipe en vigueur et ce qu'ont fait leurs agents, historique des versions) et `POST /api/teams/proposals/<id>` (jeton `approve` : `approve` ou `refuse`, `force` pour une proposition non relue). Un rôle validé est proposé aussitôt, sans redémarrage, dans une nouvelle version."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Un rôle d'équipe ne cite que des commandes de paquets installés, sans dossier, droit ni secret ; seule une commande partagée avec son modèle (`from`) garde les secrets de ce modèle. Seul un enfant direct que le maître a créé comme relecteur rend un avis retenu. Le nom de paquet `team` est réservé."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Paquet `oversight` v2 : l'auditeur propose avec `propose_team` le rôle qui manque, le doublon ou le rôle inutile qu'il relève."
+
+[[release.changes]]
+kind = "attention"
+text = "`fleet-master.sh` installe aussi le paquet `staffing` ; `fleet-check.sh` le vérifie."
+
+[[release]]
 version = "0.50.0"
 date = "2026-12-18"
 title = "La machine des sessions : sa charge mesurée, la clé du maître révocable, l'installation répétée"

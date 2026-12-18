@@ -4,7 +4,7 @@
 //! chez le maître, le journal de la grappe. Les outils de fichiers et de commandes n'y ont
 //! pas accès : le dossier d'état leur est interdit.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::sync::Mutex;
@@ -104,6 +104,18 @@ impl Store {
                  id INTEGER PRIMARY KEY AUTOINCREMENT, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL,
                  target TEXT NOT NULL, proposal TEXT NOT NULL, evidence TEXT NOT NULL, created_ms INTEGER NOT NULL,
                  state TEXT NOT NULL DEFAULT 'proposed', decided_ms INTEGER, note TEXT NOT NULL DEFAULT ''
+             );
+             CREATE TABLE IF NOT EXISTS team_proposals (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL,
+                 body TEXT NOT NULL, problems TEXT NOT NULL DEFAULT '', created_ms INTEGER NOT NULL,
+                 state TEXT NOT NULL DEFAULT 'proposed', review_by TEXT NOT NULL DEFAULT '',
+                 review_verdict TEXT NOT NULL DEFAULT '', review_note TEXT NOT NULL DEFAULT '', reviewed_ms INTEGER,
+                 decided_ms INTEGER, note TEXT NOT NULL DEFAULT ''
+             );
+             CREATE TABLE IF NOT EXISTS team_roles (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, version INTEGER NOT NULL,
+                 body TEXT NOT NULL, proposal_id INTEGER NOT NULL, created_ms INTEGER NOT NULL,
+                 retired INTEGER NOT NULL DEFAULT 0
              );",
         )
         .map_err(err)?;
@@ -417,6 +429,141 @@ impl Store {
         )
         .map(|n| n == 1)
         .unwrap_or(false)
+    }
+
+    /// The team factory (decision 70): a proposal filed at the master; the 200 latest stay.
+    pub fn team_proposal_add(&self, agent_id: &str, agent_name: &str, body: &str, problems: &str) -> i64 {
+        let db = self.db.lock().unwrap();
+        let _ = db.execute(
+            "INSERT INTO team_proposals (agent_id, agent_name, body, problems, created_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![agent_id, agent_name, body, problems, crate::now_ms() as i64],
+        );
+        let id = db.last_insert_rowid();
+        let _ = db.execute("DELETE FROM team_proposals WHERE id <= (SELECT MAX(id) FROM team_proposals) - 200", []);
+        id
+    }
+
+    pub fn team_proposals(&self, limit: usize) -> Vec<serde_json::Value> {
+        let db = self.db.lock().unwrap();
+        let Ok(mut query) = db.prepare(
+            "SELECT id, agent_id, agent_name, body, problems, created_ms, state, review_by, review_verdict, review_note,
+                    reviewed_ms, decided_ms, note FROM team_proposals ORDER BY id DESC LIMIT ?1",
+        ) else {
+            return Vec::new();
+        };
+        let rows = query.query_map(params![limit as i64], |r| {
+            let body: String = r.get(3)?;
+            let problems: String = r.get(4)?;
+            Ok(serde_json::json!({
+                "id": r.get::<_, i64>(0)?, "agent_id": r.get::<_, String>(1)?, "agent": r.get::<_, String>(2)?,
+                "proposal": serde_json::from_str::<serde_json::Value>(&body).unwrap_or_default(),
+                "problems": problems.lines().filter(|l| !l.is_empty()).collect::<Vec<_>>(),
+                "created_ms": r.get::<_, i64>(5)?, "state": r.get::<_, String>(6)?,
+                "review": { "by": r.get::<_, String>(7)?, "verdict": r.get::<_, String>(8)?, "note": r.get::<_, String>(9)?, "at_ms": r.get::<_, Option<i64>>(10)? },
+                "decided_ms": r.get::<_, Option<i64>>(11)?, "note": r.get::<_, String>(12)?,
+            }))
+        });
+        rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    /// One proposal: its author's id, its body, its problems, its state and whether it was reviewed.
+    pub fn team_proposal(&self, id: i64) -> Option<(String, String, String, String, String)> {
+        let db = self.db.lock().unwrap();
+        db.query_row("SELECT agent_id, body, problems, state, review_verdict FROM team_proposals WHERE id = ?1", params![id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })
+        .ok()
+    }
+
+    /// A review of an open proposal, once: `false` if there is no open, unreviewed proposal by that number.
+    pub fn team_review(&self, id: i64, by: &str, verdict: &str, note: &str) -> bool {
+        let db = self.db.lock().unwrap();
+        db.execute(
+            "UPDATE team_proposals SET review_by = ?2, review_verdict = ?3, review_note = ?4, reviewed_ms = ?5
+             WHERE id = ?1 AND state = 'proposed' AND review_verdict = ''",
+            params![id, by, verdict, note, crate::now_ms() as i64],
+        )
+        .map(|n| n == 1)
+        .unwrap_or(false)
+    }
+
+    /// A person's decision on an open proposal. Approved: each role it creates or changes takes one more
+    /// version, each role it retires gets a retired row; all in one transaction, or nothing.
+    pub fn team_decide(&self, id: i64, approve: bool, note: &str, roles: &[(String, String)], retire: &[String]) -> Result<(), String> {
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction().map_err(|e| e.to_string())?;
+        let now = crate::now_ms() as i64;
+        let changed = tx
+            .execute(
+                "UPDATE team_proposals SET state = ?2, note = ?3, decided_ms = ?4 WHERE id = ?1 AND state = 'proposed'",
+                params![id, if approve { "approved" } else { "refused" }, note, now],
+            )
+            .map_err(|e| e.to_string())?;
+        if changed != 1 {
+            return Err("no open proposal by that number".into());
+        }
+        if approve {
+            let next = |tx: &rusqlite::Transaction, name: &str| -> i64 {
+                tx.query_row("SELECT COALESCE(MAX(version), 0) + 1 FROM team_roles WHERE name = ?1", params![name], |r| r.get(0)).unwrap_or(1)
+            };
+            for (name, body) in roles {
+                let version = next(&tx, name);
+                tx.execute(
+                    "INSERT INTO team_roles (name, version, body, proposal_id, created_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![name, version, body, id, now],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+            for name in retire {
+                let version = next(&tx, name);
+                tx.execute(
+                    "INSERT INTO team_roles (name, version, body, proposal_id, created_ms, retired) VALUES (?1, ?2, '{}', ?3, ?4, 1)",
+                    params![name, version, id, now],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    /// The team's roles in force: the latest version of each name, unless that version retired it.
+    pub fn team_roles(&self) -> Vec<(String, i64, String, i64)> {
+        let db = self.db.lock().unwrap();
+        let Ok(mut query) = db.prepare(
+            "SELECT name, version, body, proposal_id FROM team_roles t
+             WHERE version = (SELECT MAX(version) FROM team_roles WHERE name = t.name) AND retired = 0 ORDER BY name",
+        ) else {
+            return Vec::new();
+        };
+        let rows = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)));
+        rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    /// Every version of the team's roles, newest first: what changed, when, by which proposal.
+    pub fn team_role_history(&self, limit: usize) -> Vec<serde_json::Value> {
+        let db = self.db.lock().unwrap();
+        let Ok(mut query) = db.prepare("SELECT name, version, proposal_id, created_ms, retired FROM team_roles ORDER BY id DESC LIMIT ?1") else {
+            return Vec::new();
+        };
+        let rows = query.query_map(params![limit as i64], |r| {
+            Ok(serde_json::json!({ "name": r.get::<_, String>(0)?, "version": r.get::<_, i64>(1)?, "proposal": r.get::<_, i64>(2)?,
+                "at_ms": r.get::<_, i64>(3)?, "retired": r.get::<_, i64>(4)? == 1 }))
+        });
+        rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    /// How the agents of each role did (the team's dashboard): agents seen, by their last status.
+    pub fn role_outcomes(&self, prefix: &str) -> BTreeMap<String, BTreeMap<String, i64>> {
+        let db = self.db.lock().unwrap();
+        let mut out: BTreeMap<String, BTreeMap<String, i64>> = BTreeMap::new();
+        let Ok(mut query) = db.prepare("SELECT role, status, COUNT(*) FROM roles WHERE substr(role, 1, length(?1)) = ?1 GROUP BY role, status") else {
+            return out;
+        };
+        let rows = query.query_map(params![prefix], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)));
+        for (role, status, n) in rows.map(|rows| rows.flatten().collect::<Vec<_>>()).unwrap_or_default() {
+            out.entry(role).or_default().insert(if status.is_empty() { "unknown".into() } else { status }, n);
+        }
+        out
     }
 
     pub fn mission(&self, id: &str) -> Option<String> {
