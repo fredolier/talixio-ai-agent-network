@@ -86,7 +86,8 @@ fs_write = ["{work}"]
 '''
 open(path, "w").write(text)
 PY
-/opt/talixio/talixio-agent check --config "$cfg"
+# checked as the service runs it: as root, packs owned by root would read as the master's own
+runuser -u talixio-agent -- /opt/talixio/talixio-agent check --config "$cfg"
 systemctl restart talixio-agent
 for _ in $(seq 30); do curl -fsk https://127.0.0.1:7700/api/health >/dev/null 2>&1 && break; sleep 2; done
 
