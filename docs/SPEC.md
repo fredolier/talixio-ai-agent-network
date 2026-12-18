@@ -1346,7 +1346,23 @@ Demandé le 2026-11-20. Rien n'est codé.
       caractères (jamais moins que les graphèmes). Tests : `tests/publish_pack.rs` (faux serveurs
       Mastodon, Bluesky et SMTP local).
 
-68. **Mesure de charge et comptes révocables sur la machine des sessions** (2026-12-18, v0.49.0, PRD S-14 et S-15 ;
+68. **Chercher des prospects dans l'annuaire public** (2026-12-18, v0.49.0, pilote Business du PRD ; côté assistant
+    1.210.0 : `prospect_save`, `prospects`, échéances administratives).
+    - Paquet embarqué `prospect` : `company-search <mots> [département ou code postal] [code NAF]` lit l'API Recherche
+      d'entreprises de l'État (`recherche-entreprises.api.gouv.fr/search`, données ouvertes, sans clé), entreprises
+      actives seulement, 25 au plus. Rôle `prospect/finder` : du profil de client donné par son parent, quelques
+      recherches (10 au plus), un fichier `prospects-<date>.md` de 5 à 20 entreprises avec la raison de chacune ; il ne
+      contacte personne. La personne décide qui devient prospect dans l'assistant, qui écrit les courriels, chacun approuvé.
+    - Revue de sécurité (nouvelle surface : une commande sortante en lecture). Hôte fixe dans le script (la doublure
+      `PROSPECT_TEST_BASE` n'accepte que 127.0.0.1, et le maître ne transmet aucune variable non déclarée) ; ce que
+      l'agent choisit (mots, zone, code NAF) est vérifié par motif avant toute requête et encodé ; une requête par
+      lancement, aucune redirection suivie, réponse lue jusqu'à 2 Mio ; seuls des faits d'entreprise sortent, chaque
+      texte rendu imprimable et tronqué, SIREN vérifié à 9 chiffres, doublons écartés ; les dirigeants (noms de
+      personnes) et l'adresse postale ne sont jamais lus en sortie (minimisation des données personnelles) ; sortie
+      présentée comme matière et jamais comme consigne. Limites dites : France seulement ; le registre ne donne ni site
+      ni courriel (c'est voulu : aucune adresse n'est devinée) ; plafond de 7 requêtes par seconde du registre, tenu
+      par la consigne du rôle et non par la commande. Tests : `tests/prospect_pack.rs` (doublure du registre).
+69. **Mesure de charge et comptes révocables sur la machine des sessions** (2026-12-18, v0.50.0, PRD S-14 et S-15 ;
     S-4, plafond dur des tours `claude` en parallèle, est fait depuis v0.32.0 (`claude_max_parallel`, refus au-delà),
     et S-12, demande d'un enfant au parent sur un autre enfant, depuis v0.36.0 (décision 55)).
     - S-14 : `scripts/setup/fleet-measure.sh [minutes]` (root, sur la machine des sessions, pendant que des sessions

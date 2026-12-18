@@ -7,7 +7,7 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
-version = "0.49.0"
+version = "0.50.0"
 date = "2026-12-18"
 title = "La machine des sessions : sa charge mesurée, la clé du maître révocable, l'installation répétée"
 summary = "Mesurer ce que pèsent les sessions avant d'en fixer le nombre, retirer l'accès du maître en une commande ; l'installation du week-end répétée dans la CI, avec trois défauts corrigés."
@@ -22,7 +22,21 @@ text = "`fleet-sessions-host.sh --revoke` retire la clé du maître de la machin
 
 [[release.changes]]
 kind = "correction"
-text = "Installation : `fleet-sessions-host.sh` ne s'arrête plus à sa dernière étape (SIGPIPE sous `pipefail`) ; `fleet-master.sh` installe le paquet `infra` (oublié depuis 0.48.0) et dit d'emblée si `/` ou `/opt` sont modifiables par un autre compte que root ; `fleet-secrets.sh` lit `INFRA_MONIT_URL` et `INFRA_MONIT_TOKEN`."
+text = "Installation : `fleet-sessions-host.sh` ne s'arrête plus à sa dernière étape (SIGPIPE sous `pipefail`) ; `fleet-master.sh` installe les paquets `infra` et `prospect` (oubliés depuis 0.48.0 et 0.49.0) et dit d'emblée si `/` ou `/opt` sont modifiables par un autre compte que root ; `fleet-secrets.sh` lit `INFRA_MONIT_URL` et `INFRA_MONIT_TOKEN`."
+
+[[release]]
+version = "0.49.0"
+date = "2026-12-18"
+title = "Chercher des prospects"
+summary = "Un rôle qui cherche dans l'annuaire public des entreprises celles qui correspondent au profil de client donné, et les propose sans contacter personne."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet embarqué `prospect` : commande `company-search <mots> [département ou code postal] [code NAF]` (API Recherche d'entreprises de l'État, données ouvertes, sans compte), rôle `prospect/finder` qui écrit un fichier de 5 à 20 entreprises avec la raison de chacune."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Lecture seule, hôte fixe, une requête par lancement, aucune redirection suivie ; seuls des faits d'entreprise sortent (pas de nom de personne, pas d'adresse postale) ; le rôle ne contacte personne et ne devine aucune adresse."
 
 [[release]]
 version = "0.48.1"
