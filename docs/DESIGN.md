@@ -84,6 +84,9 @@ The person's Talixio assistant is the team's long memory: the `assistant` pack's
 team (`GET /api/team/library`, a token the assistant holds and the operator gives to that command
 alone). The assistant decides what is open: one folder, Internal content only, as stored (masked
 when it pseudonymises names), read only, each read counted on its side. Role `assistant/archivist`.
+Since assistant 1.201.0 (Decision 63), each role can have its own token with its own folders, and a
+mode where each file it has not read yet waits for the person's yes (the command says so and does not
+retry in a loop); every request is journaled on the assistant's side and a token is revoked in one click.
 
 The Business pilot publishes through the `publish` pack: `linkedin-post` (LinkedIn's Posts API, as
 the member or company page the operator chose) and `site-publish` (WordPress, or a signed webhook for
@@ -761,6 +764,7 @@ Scopes (section 3.7): every read route except `/api/secrets` needs `read`; `/api
 | 51 | The interface lists machines, agents, roles, commands, packs and proposals separately, each linking to the others; one read-only route feeds the catalogue pages; the shelf is read as untrusted text. | One page per thing stays readable as the cluster grows; seeing a proposal must never be a way to put it in service. |
 | 52 | The assistant drives the master through the API with scoped tokens; missions are API objects closed by the master; the master counts spend but holds no price; `claude` turns have a hard cap (4 at once by default); gated commands wait for a person's approval relayed up the tree. | The client that a person talks to must never hold the keys, and no autonomous chain should reach a mail, a publication or a payment without a person's yes. Quotas and prices are kept by the assistant. |
 | 62 | A code session may open its branch's pull request (`CODE_OPEN_PR`), from the root script with the git token Claude Code never sees; it never merges. `code/lead` follows a development objective over several sessions on one branch and reports in a few sentences that can be read aloud. | A development objective given by voice ends in a pull request a person reviews, without giving the model the token or the merge. |
+| 63 | The assistant's library is read with one token per role, its folders, and optionally the person's yes for each new file; the assistant journals each request. | The team's memory follows the least privilege per agent, and the person sees and decides what is read. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews

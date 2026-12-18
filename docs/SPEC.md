@@ -1259,6 +1259,18 @@ Demandé le 2026-11-20. Rien n'est codé.
       réduit à de l'ASCII imprimable et tronqué. Le jeton doit avoir « pull requests: write » : la
       protection de la branche principale reste la vraie barrière. Test : `tests/code_pr.rs`.
 
+63. **Porte de lecture de l'assistant, rôle par rôle** (2026-12-18, v0.43.0, PRD J3-4 ; côté
+    assistant 1.201.0).
+    - L'assistant tient une table d'autorisations : un jeton par agent ou rôle, ses dossiers, son mode
+      (« lit directement » ou « demande pour chaque fichier », l'accord valant 7 jours), un journal de
+      chaque demande, la révocation en un clic. Contenu Interne seulement, même si un dossier nommé
+      contient un espace Confidentiel (testé côté assistant).
+    - Paquet `assistant` v2 : `assistant-library` traite la réponse 202 (en attente de la personne)
+      et 403 (refusé) ; il ne relance pas en boucle.
+    - Revue de sécurité : aucune nouvelle surface côté Fleet (même commande, même secret, lié au rôle) ;
+      le jeton d'un rôle ne sert qu'à ce rôle (secret lié à la commande et au rôle) ; côté assistant, le
+      jeton n'est gardé que haché, affiché une fois, comparé par son empreinte.
+
 ## 5. Architecture
 
 ```

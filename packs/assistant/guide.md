@@ -14,6 +14,16 @@ the team reads one folder of it, by keywords and one file at a time, and writes 
    https address). Give the command to the role `assistant/archivist`, or to any role that needs
    the library.
 
+## One token per role (assistant 1.201.0 or later)
+
+In the assistant, To handle → My agent team → *Your library, as the team's memory*: **Make its token**
+for each role that reads the library, with its own folders and its mode: *Reads at once*, or
+*Asks for each file* (each file that role has not read yet waits for the person's yes, which holds
+seven days; meanwhile the command answers `waiting for the person's answer`, and a refusal answers
+`the person refused this file to this agent`). Give each token to its role only, on the master's
+"Secrets" page (`ASSISTANT_LIBRARY_TOKEN` bound to that role). Every request is journaled there
+with the role's name, and one click revokes a token.
+
 ## What holds it
 
 - The assistant decides what is open: one folder and its subfolders, **Internal content only**

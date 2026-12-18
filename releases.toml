@@ -7,6 +7,16 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.43.0"
+date = "2026-12-18"
+title = "La bibliothèque de l'assistant, rôle par rôle"
+summary = "Chaque rôle peut lire la bibliothèque de l'assistant avec son propre jeton, ses dossiers, et l'accord de la personne fichier par fichier s'il le faut."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Paquet `assistant` v2 : `assistant-library` comprend le mode « demande pour chaque fichier » de l'assistant (1.201.0) : il dit qu'il attend l'accord de la personne, ou qu'elle a refusé ce fichier à ce rôle. Guide : un jeton par rôle."
+
+[[release]]
 version = "0.42.0"
 date = "2026-12-18"
 title = "Un objectif de développement jusqu'à la pull request"
