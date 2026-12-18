@@ -2,7 +2,8 @@
 //! Run against a stand-in `ssh` that records its arguments and runs the remote command on this machine, so that the
 //! scripts the pack sends to the admin machine run for real (journal, refusals, dry runs).
 // the packs' commands are Python scripts run by their shebang, on the Linux hosts and images that run agents
-#![cfg(unix)]
+// the scripts sent to the admin machine use GNU tools (stat -c, realpath -e, base64 -w0): the admin machine is Debian
+#![cfg(target_os = "linux")]
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
