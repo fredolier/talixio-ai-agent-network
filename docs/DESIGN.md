@@ -91,6 +91,11 @@ any other CMS). Publishing needs no approval, by the owner's rule for LinkedIn a
 held by what the operator fixes: who posts and where (secrets of these commands alone), a cap a day
 per channel, never the same text twice, a journal, and a dry run. Role `publish/publisher`.
 
+New resources are watched by the `watch` pack: `new-models` compares the public lists of models
+(OpenRouter, models.dev) with its last snapshot, without a model, and prints new models, models gone
+and prices moved by 20 % or more. The weekly `watch/lookout` role keeps what matters to the team's
+routes and files proposals that a person decides.
+
 Tools are offered only when the matching capability exists (for example `run_command` requires
 an exec rule, `spawn_agent` the spawn right); `memory_write` and `memory_read` are always there.
 
@@ -490,7 +495,7 @@ Manifest fields are single-line, bounded and free of control characters, or the 
 | `pack tui` | Full-screen browser over the same operations and checks: `i` install, `r` remove, `v` verify, `q` quit, each change confirmed explicitly. It shows whether the source is signed and how much of a pack's text has been read. |
 | `pack keygen --out <file>`, `pack publish --from <packs> --out <dir> --key-file <file>` | For publishers: create a signing key (private part in a 0600 file) and write a signed repository. |
 
-Sources: the packs embedded in the executable (`catalogue`, `audit`, `notify`, `inventory`, `code`, `docker`, `task`, `assistant`, `publish`, `oversight`, `workshop`), a local directory
+Sources: the packs embedded in the executable (`catalogue`, `audit`, `notify`, `inventory`, `code`, `docker`, `task`, `assistant`, `publish`, `watch`, `oversight`, `workshop`), a local directory
 (`--from`, unsigned), or a signed repository (`--depot` with `--key`). Destination: `--dir`,
 `TALIXIO_PACKS`, or `/opt/talixio/packs` as root with the dedicated account. An installed role is
 named `pack/role`: `spawn_agent` with that name gives the child the role's instructions and

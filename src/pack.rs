@@ -117,6 +117,14 @@ const EMBEDDED: &[(&str, Files)] = &[(
         ("Dockerfile", include_bytes!("../packs/publish/Dockerfile")),
     ],
 ), (
+    "watch",
+    &[
+        (MANIFEST, include_bytes!("../packs/watch/pack.toml")),
+        ("guide.md", include_bytes!("../packs/watch/guide.md")),
+        ("new-models", include_bytes!("../packs/watch/new-models")),
+        ("Dockerfile", include_bytes!("../packs/watch/Dockerfile")),
+    ],
+), (
     "oversight",
     &[
         (MANIFEST, include_bytes!("../packs/oversight/pack.toml")),
@@ -873,6 +881,10 @@ mod tests {
         let publish = packs.iter().find(|p| p.manifest.name == "publish").expect("publish pack");
         assert!(publish.manifest.commands.iter().all(|c| !c.approval && c.secrets.len() == 1 && c.args[0] == "{read}"));
         assert!(publish.manifest.roles.iter().any(|r| r.name == "publisher" && r.commands == ["linkedin-post", "site-publish"]));
+        // watching for new resources: one command without secret, one role that only proposes
+        let watch = packs.iter().find(|p| p.manifest.name == "watch").expect("watch pack");
+        assert!(watch.manifest.commands.iter().all(|c| c.program == "new-models" && c.secrets.is_empty() && !c.approval));
+        assert!(watch.manifest.roles.len() == 1 && watch.manifest.roles[0].commands == ["new-models"]);
         // auditor agents: one role, no command, so no right over the agents it audits
         let oversight = packs.iter().find(|p| p.manifest.name == "oversight").expect("oversight pack");
         assert!(oversight.manifest.commands.is_empty() && oversight.manifest.roles.len() == 1 && oversight.manifest.roles[0].commands.is_empty());

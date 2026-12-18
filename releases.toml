@@ -7,6 +7,16 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.41.0"
+date = "2026-12-18"
+title = "La veille de nouvelles ressources"
+summary = "Le paquet `watch` dit, sans modèle, ce qui a changé dans les listes publiques de modèles, et son rôle propose chaque semaine ce qui vaut d'être essayé."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet embarqué `watch` : commande `new-models` (nouveaux modèles, modèles disparus, prix qui bougent, depuis OpenRouter et models.dev) et rôle `watch/lookout`, qui dépose des propositions de routes au carnet."
+
+[[release]]
 version = "0.40.0"
 date = "2026-12-18"
 title = "Les publications du pilote Business"
