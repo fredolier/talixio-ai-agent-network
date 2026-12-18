@@ -129,7 +129,8 @@ class Model(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         tools = tool_names(body)
-        who = "lead" if "code-start" in tools.get("run_command", "") else "master" if "finish_api_mission" in tools else "other"
+        # the master has finish_api_mission (and every pack command); the lead has code-start but no API missions
+        who = "master" if "finish_api_mission" in tools else "lead" if "code-start" in tools.get("run_command", "") else "other"
         try:
             message = lead(body, tools) if who == "lead" else master(body, tools) if who == "master" else say("Nothing for me.")
         except Exception as e:      # the rehearsal says what broke rather than hanging
