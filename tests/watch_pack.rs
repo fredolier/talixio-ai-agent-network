@@ -1,5 +1,7 @@
 //! The "watch" pack: `new-models` says what changed in the public lists of models since the last
 //! run, without any model. Run against a stand-in for OpenRouter's list and models.dev.
+// the packs' commands are Python scripts run by their shebang, on the Linux hosts and images that run agents
+#![cfg(unix)]
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;

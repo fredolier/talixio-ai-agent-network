@@ -1,6 +1,8 @@
 //! The "assistant" pack: `assistant-library` reads the person's assistant library with the
 //! token the operator gave it, and prints what comes back as material. Run against a stand-in
 //! for the assistant's `/api/team/library`.
+// the packs' commands are Python scripts run by their shebang, on the Linux hosts and images that run agents
+#![cfg(unix)]
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
