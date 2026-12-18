@@ -1,0 +1,189 @@
+#!/usr/bin/python3 -I
+"""Sends one newsletter, a plain-text mail, to each person on the list the operator keeps.
+Who receives it is never the caller's to decide: the list of people who asked for these mails, the
+list of those who asked to stop, the account and the server all come from the operator. The caller
+gives the text. One campaign a day at most, never the same text twice, one mail per person (no
+one sees another's address), an unsubscribe line and header in each, journaled.
+Usage: mail-campaign <text file>     (first line "# Subject", then the plain text)"""
+import fcntl, hashlib, json, os, re, signal, smtplib, ssl, stat, sys, time
+from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
+
+NAME = "mail-campaign"
+MAX_FILE, MAX_TEXT, MAX_LIST = 64 * 1024, 20000, 1024 * 1024
+ADDRESS = re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63}){1,8}")
+LOCAL = ("127.0.0.1", "localhost", "::1")
+
+
+def stop(why):
+    sys.exit(f"{NAME}: {why}")
+
+
+def one_line(text, limit):
+    return "".join(c if c.isprintable() else " " for c in text).strip()[:limit]
+
+
+def read_file(path, limit, what, operator):
+    """One descriptor, never a link. The operator's lists must not be writable by anyone else: an
+    agent that could add a line would choose who receives the mail."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        if operator == "optional":
+            return ""
+        stop(f"{what} cannot be opened")
+    except OSError:
+        stop(f"{what} cannot be opened (a link is refused)")
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode):
+        stop(f"{what} is not a plain file")
+    if operator and (info.st_mode & 0o022 or info.st_uid not in (0, os.getuid())):
+        stop(f"{what} may be changed by someone other than its owner: the operator keeps it closed (chmod go-w)")
+    with os.fdopen(fd, "rb") as f:
+        data = f.read(limit + 1)
+    if len(data) > limit:
+        stop(f"{what} is too long")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        stop(f"{what} is not a text file")
+
+
+def addresses(text):
+    out = []
+    for line in text.splitlines():
+        line = line.split(",", 1)[0].strip()
+        if line and not line.startswith("#") and ADDRESS.fullmatch(line):
+            out.append(line.lower())
+    return out
+
+
+def journal(digest):
+    folder = os.environ.get("PUBLISH_STATE_DIR") or os.path.join(os.path.expanduser("~"), ".talixio-publish")
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    f = open(os.path.join(folder, "journal.jsonl"), "a+", encoding="utf-8")
+    fcntl.flock(f, fcntl.LOCK_EX)
+    f.seek(0)
+    lines = []
+    for line in f.read().splitlines()[-2000:]:
+        try:
+            lines.append(json.loads(line))
+        except ValueError:
+            pass
+    if any(e.get("sha256") == digest for e in lines):
+        stop("this very text was already sent: nothing is sent twice")
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    if any(e.get("kind") == "mail" and str(e.get("at", "")).startswith(day) for e in lines):
+        stop("a campaign already went out today, the cap is one a day: try tomorrow")
+    return f
+
+
+if len(sys.argv) != 2:
+    stop("usage: mail-campaign <text file>")
+env = os.environ.get
+password = env("PUBLISH_MAIL_PASSWORD", "")
+host, port, user, sender = env("PUBLISH_MAIL_HOST", ""), env("PUBLISH_MAIL_PORT", "465"), env("PUBLISH_MAIL_USER", ""), env("PUBLISH_MAIL_FROM", "")
+roster, suppress = env("PUBLISH_MAIL_LIST", ""), env("PUBLISH_MAIL_SUPPRESS", "")
+if not roster or not suppress:
+    stop("no list was given to this command (the operator sets PUBLISH_MAIL_LIST, the people who asked for these mails, and PUBLISH_MAIL_SUPPRESS, those who asked to stop)")
+if not password and host not in LOCAL:
+    stop("no mail account was given to this command (the operator adds PUBLISH_MAIL_PASSWORD as a secret)")
+if not ADDRESS.fullmatch(sender):
+    stop("PUBLISH_MAIL_FROM must be a plain address: replies and unsubscriptions go there")
+if not re.fullmatch(r"(?=.{1,253}$)[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})*|127\.0\.0\.1|::1", host) or not re.fullmatch(r"[0-9]{1,5}", port) or not 0 < int(port) < 65536:
+    stop("PUBLISH_MAIL_HOST and PUBLISH_MAIL_PORT must name the mail server")
+try:
+    most = int(env("PUBLISH_MAIL_MAX", "200"))
+except ValueError:
+    stop("PUBLISH_MAIL_MAX is a number")
+
+text = read_file(sys.argv[1], MAX_FILE, "the text", None)
+text = "".join(c if c.isprintable() or c == "\n" else " " for c in text.replace("\r\n", "\n").replace("\t", " ")).strip()
+m = re.match(r"# +([^\n]+)\n", text)
+if not m:
+    stop("the first line must be \"# Subject\"")
+# "=?" would start an encoded word, which a mail client decodes into characters one_line never saw
+subject, body = one_line(m.group(1), 150).replace("=?", "= ?"), text[m.end():].strip()
+if len(body) < 200:
+    stop("the mail says too little (200 characters at least after the subject)")
+if len(body) > MAX_TEXT:
+    stop(f"the mail is {len(body)} characters, {MAX_TEXT} at most")
+
+stopped = set(addresses(read_file(suppress, MAX_LIST, "the unsubscribe list", "optional")))
+people = []
+for a in addresses(read_file(roster, MAX_LIST, "the list", "yes")):
+    if a not in stopped and a not in people:
+        people.append(a)
+if not people:
+    stop("nobody on the list (or everyone asked to stop): nothing sent")
+if len(people) > most:
+    stop(f"{len(people)} people on the list, more than the {most} the operator allows a campaign (PUBLISH_MAIL_MAX): nothing sent")
+
+digest = hashlib.sha256(f"mail\n{subject}\n{body}".encode()).hexdigest()
+f = journal(digest)
+if env("PUBLISH_DRY_RUN") == "1":
+    f.close()
+    print(f"not sent (PUBLISH_DRY_RUN=1): \"{subject}\", {len(body)} characters, to {len(people)} person(s) on the list ({len(stopped)} unsubscribed left out)")
+    sys.exit(0)
+
+footer = (f"\n\n--\nYou receive this mail because you asked for it. To stop, reply with the word \"unsubscribe\" or write to {sender}.\n"
+          f"Vous recevez ce courriel parce que vous l'avez demandé. Pour ne plus le recevoir, répondez « désinscription » ou écrivez à {sender}.\n")
+domain = sender.rsplit("@", 1)[1]
+
+
+def message(to):
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = sender, to, subject
+    msg["Date"], msg["Message-ID"] = formatdate(localtime=False), make_msgid(domain=domain)
+    msg["List-Unsubscribe"] = f"<mailto:{sender}?subject=unsubscribe>"
+    msg["Precedence"] = "bulk"
+    msg.set_content(body + footer)
+    return msg
+
+
+def too_long(*_):
+    raise TimeoutError()
+
+
+signal.signal(signal.SIGALRM, too_long)        # a server that answers one line a minute does not hold this command
+sent, refused, why = 0, 0, ""
+try:
+    signal.alarm(100)
+    if int(port) == 465:
+        server = smtplib.SMTP_SSL(host, int(port), timeout=60, context=ssl.create_default_context())
+    else:
+        server = smtplib.SMTP(host, int(port), timeout=60)
+        server.ehlo()
+        if server.has_extn("starttls"):
+            server.starttls(context=ssl.create_default_context())
+            server.ehlo()
+        elif host not in LOCAL:
+            stop("not sent: the server offers no encryption, and the password never travels in clear")
+    with server:
+        if password or host not in LOCAL:
+            server.login(user or sender, password)
+        for to in people:
+            signal.alarm(100)
+            try:
+                server.send_message(message(to), from_addr=sender, to_addrs=[to])
+                sent += 1
+            except smtplib.SMTPRecipientsRefused:
+                refused += 1
+            if host not in LOCAL:
+                time.sleep(1)                  # a remote server takes a list one mail a second, not as a burst
+    signal.alarm(0)
+except smtplib.SMTPResponseException as e:
+    why = f"the server answered {e.smtp_code}"
+# the kind of failure only: a server's words could repeat the password in another form
+except Exception as e:
+    why = type(e).__name__
+# what went out is journaled even after a failure: the same text is never sent again to anyone
+if sent:
+    f.write(json.dumps({"kind": "mail", "sha256": digest, "title": subject, "sent": sent, "refused": refused,
+                        "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, ensure_ascii=False) + "\n")
+    f.flush()
+f.close()
+if why and not sent:
+    stop("not sent: " + why)
+print(f"sent \"{subject}\" to {sent} of {len(people)} person(s) on the list" + (f", {refused} refused by the server" if refused else "")
+      + (f"; stopped early: {why}" if why else "") + (f"; {len(stopped)} unsubscribed left out" if stopped else ""))

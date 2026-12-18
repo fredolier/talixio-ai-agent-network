@@ -216,3 +216,189 @@ fn site_stats_reads_the_figures_with_its_token_alone() {
     let far = vec![("PUBLISH_SITE_STATS_URL", "http://site.example/_stats".to_string()), env[1].clone()];
     assert!(run("site-stats", &far, &[]).1.contains("must be an https address"));
 }
+
+#[test]
+fn mastodon_and_bluesky_posts_go_out_on_their_own_within_the_cap() {
+    if !python() {
+        return;
+    }
+    let dir = scratch("networks");
+    let (port, seen) = serve(vec![
+        (200, "", r#"{"id":"1","url":"https://piaille.example/@talixio/1"}"#),
+        (200, "", r#"{"did":"did:plc:abc123","accessJwt":"jwt-1"}"#),
+        (200, "", r#"{"uri":"at://did:plc:abc123/app.bsky.feed.post/3kxyz","cid":"c"}"#),
+    ]);
+    std::fs::write(dir.join("post.md"), "Nos agents publient seuls, voyez https://talixio.example/agents. #IA\n").unwrap();
+    std::fs::write(dir.join("long.md"), "x".repeat(301)).unwrap();
+    let post = dir.join("post.md").display().to_string();
+    let long = dir.join("long.md").display().to_string();
+    let mastodon = |url: String| {
+        vec![
+            ("PUBLISH_MASTODON_TOKEN", "m-token".to_string()),
+            ("PUBLISH_MASTODON_URL", url),
+            ("PUBLISH_STATE_DIR", dir.join("state").display().to_string()),
+        ]
+    };
+    let (ok, out) = run("mastodon-post", &mastodon(format!("http://127.0.0.1:{port}")), &[&post]);
+    assert!(ok && out.contains("published on Mastodon") && out.contains("https://piaille.example/@talixio/1"), "{out}");
+    let (ok, out) = run("mastodon-post", &mastodon(format!("http://127.0.0.1:{port}")), &[&post]);
+    assert!(!ok && out.contains("already published"), "{out}");
+    // the server is the operator's: an address with a path, or plain http elsewhere, is refused
+    assert!(run("mastodon-post", &mastodon("https://evil.example/steal".into()), &[&long]).1.contains("must be the server's https address"));
+    assert!(run("mastodon-post", &mastodon("http://evil.example".into()), &[&long]).1.contains("must be the server's https address"));
+    let bluesky = |handle: &str| {
+        vec![
+            ("PUBLISH_BLUESKY_PASSWORD", "app-pass".to_string()),
+            ("PUBLISH_BLUESKY_HANDLE", handle.to_string()),
+            ("PUBLISH_BLUESKY_SERVICE", format!("http://127.0.0.1:{port}")),
+            ("PUBLISH_STATE_DIR", dir.join("state").display().to_string()),
+        ]
+    };
+    // the same text on another network is another publication
+    let (ok, out) = run("bluesky-post", &bluesky("talixio.bsky.social"), &[&post]);
+    assert!(ok && out.contains("https://bsky.app/profile/talixio.bsky.social/post/3kxyz"), "{out}");
+    assert!(run("bluesky-post", &bluesky("talixio.bsky.social"), &[&long]).1.contains("Bluesky takes 300"));
+    assert!(run("bluesky-post", &bluesky("not a handle"), &[&long]).1.contains("PUBLISH_BLUESKY_HANDLE is a handle"));
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 3, "{seen:#?}");
+    let (head, body) = &seen[0];
+    assert!(head.starts_with("POST /api/v1/statuses ") && head.contains("Authorization: Bearer m-token") && head.contains("Idempotency-Key: "), "{head}");
+    let v: serde_json::Value = serde_json::from_str(body).unwrap();
+    assert!(v["status"].as_str().unwrap().starts_with("Nos agents") && v["visibility"] == "public");
+    assert!(seen[1].0.starts_with("POST /xrpc/com.atproto.server.createSession "));
+    let v: serde_json::Value = serde_json::from_str(&seen[1].1).unwrap();
+    assert!(v["identifier"] == "talixio.bsky.social" && v["password"] == "app-pass");
+    let (head, body) = &seen[2];
+    assert!(head.starts_with("POST /xrpc/com.atproto.repo.createRecord ") && head.contains("Authorization: Bearer jwt-1"), "{head}");
+    let v: serde_json::Value = serde_json::from_str(body).unwrap();
+    let record = &v["record"];
+    assert!(v["repo"] == "did:plc:abc123" && record["$type"] == "app.bsky.feed.post" && record["langs"][0] == "fr", "{v}");
+    // the link (without the final dot) and the hashtag are clickable, by their byte positions
+    let text = record["text"].as_str().unwrap();
+    let facets = record["facets"].as_array().unwrap();
+    let link = &facets[0];
+    let (start, end) = (link["index"]["byteStart"].as_u64().unwrap() as usize, link["index"]["byteEnd"].as_u64().unwrap() as usize);
+    assert_eq!(&text.as_bytes()[start..end], b"https://talixio.example/agents");
+    assert_eq!(link["features"][0]["uri"], "https://talixio.example/agents");
+    assert_eq!(facets[1]["features"][0]["tag"], "IA");
+    let journal = std::fs::read_to_string(dir.join("state/journal.jsonl")).unwrap();
+    assert_eq!(journal.lines().count(), 2, "{journal}");
+}
+
+/// A mail server on the loopback, without encryption (a local relay): it takes every mail and keeps
+/// each one's envelope recipients and data.
+fn smtp() -> (u16, Seen) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen: Seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut s = stream;
+            let _ = write!(s, "220 test ESMTP\r\n");
+            let mut to = String::new();
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                    break;
+                }
+                let upper = line.to_ascii_uppercase();
+                if upper.starts_with("EHLO") {
+                    let _ = write!(s, "250-test\r\n250 8BITMIME\r\n");
+                } else if upper.starts_with("RCPT TO:") {
+                    to.push_str(line.trim());
+                    let _ = write!(s, "250 ok\r\n");
+                } else if upper.starts_with("DATA") {
+                    let _ = write!(s, "354 go\r\n");
+                    let mut data = String::new();
+                    loop {
+                        let mut l = String::new();
+                        if reader.read_line(&mut l).unwrap_or(0) == 0 || l == ".\r\n" {
+                            break;
+                        }
+                        data.push_str(&l);
+                    }
+                    log.lock().unwrap().push((std::mem::take(&mut to), data));
+                    let _ = write!(s, "250 queued\r\n");
+                } else if upper.starts_with("QUIT") {
+                    let _ = write!(s, "221 bye\r\n");
+                    break;
+                } else {
+                    let _ = write!(s, "250 ok\r\n");
+                }
+            }
+        }
+    });
+    (port, seen)
+}
+
+#[test]
+fn mail_campaigns_go_only_to_the_operators_list_minus_those_who_stopped() {
+    if !python() {
+        return;
+    }
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("mail");
+    let (port, seen) = smtp();
+    std::fs::write(dir.join("list.csv"), "# people who asked\nann@example.org,Ann\nBob@Example.org\nbob@example.org\ncarl@example.org\nnot an address\n").unwrap();
+    std::fs::write(dir.join("stop.txt"), "carl@example.org\n").unwrap();
+    for f in ["list.csv", "stop.txt"] {
+        std::fs::set_permissions(dir.join(f), std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let letter = format!("# Les nouvelles de décembre\r\nBcc: victim@example.org\n\n{}\n", "Ce mois-ci, nos agents ont publié seuls. ".repeat(8));
+    std::fs::write(dir.join("letter.md"), &letter).unwrap();
+    std::fs::write(dir.join("short.md"), "# Court\nTrop court.\n").unwrap();
+    std::fs::write(dir.join("nosubject.md"), "Pas de sujet. ".repeat(30)).unwrap();
+    let env = |state: &str, list: &str| {
+        vec![
+            ("PUBLISH_MAIL_HOST", "127.0.0.1".to_string()),
+            ("PUBLISH_MAIL_PORT", port.to_string()),
+            ("PUBLISH_MAIL_FROM", "news@talixio.example".to_string()),
+            ("PUBLISH_MAIL_LIST", dir.join(list).display().to_string()),
+            ("PUBLISH_MAIL_SUPPRESS", dir.join("stop.txt").display().to_string()),
+            ("PUBLISH_STATE_DIR", dir.join(state).display().to_string()),
+        ]
+    };
+    let letter_path = dir.join("letter.md").display().to_string();
+    let mut dry = env("dry", "list.csv");
+    dry.push(("PUBLISH_DRY_RUN", "1".into()));
+    let (ok, out) = run("mail-campaign", &dry, &[&letter_path]);
+    assert!(ok && out.contains("not sent (PUBLISH_DRY_RUN=1)") && out.contains("to 2 person(s)") && out.contains("1 unsubscribed left out"), "{out}");
+    let (ok, out) = run("mail-campaign", &env("state", "list.csv"), &[&letter_path]);
+    assert!(ok && out.contains("sent \"Les nouvelles de décembre\" to 2 of 2"), "{out}");
+    // never twice, and one campaign a day
+    let (ok, out) = run("mail-campaign", &env("state", "list.csv"), &[&letter_path]);
+    assert!(!ok && out.contains("already sent"), "{out}");
+    let seen_now = seen.lock().unwrap().clone();
+    assert_eq!(seen_now.len(), 2, "{seen_now:#?}");
+    // one mail per person, to that person alone; the text's own "Bcc:" line is body, not a header
+    assert!(seen_now[0].0.contains("<ann@example.org>") && !seen_now[0].0.contains("bob") && seen_now[1].0.contains("<bob@example.org>"), "{seen_now:#?}");
+    let data = &seen_now[0].1;
+    let headers = data.split("\r\n\r\n").next().unwrap();
+    assert!(headers.contains("To: ann@example.org") && headers.contains("List-Unsubscribe: <mailto:news@talixio.example?subject=unsubscribe>"), "{headers}");
+    assert!(!headers.to_ascii_lowercase().contains("bcc") && !data.contains("victim@example.org\r\nTo"), "{data}");
+    assert!(data.contains("unsubscribe") && !seen_now.iter().any(|(to, _)| to.contains("carl")));
+    // the text's checks
+    let short = dir.join("short.md").display().to_string();
+    assert!(run("mail-campaign", &env("s2", "list.csv"), &[&short]).1.contains("says too little"));
+    let nosubject = dir.join("nosubject.md").display().to_string();
+    assert!(run("mail-campaign", &env("s2", "list.csv"), &[&nosubject]).1.contains("\"# Subject\""));
+    // a list anyone else may change is refused, so is a link in its place
+    std::fs::set_permissions(dir.join("list.csv"), std::fs::Permissions::from_mode(0o666)).unwrap();
+    assert!(run("mail-campaign", &env("s2", "list.csv"), &[&letter_path]).1.contains("someone other than its owner"));
+    std::os::unix::fs::symlink(dir.join("list.csv"), dir.join("link.csv")).unwrap();
+    assert!(run("mail-campaign", &env("s2", "link.csv"), &[&letter_path]).1.contains("a link is refused"));
+    // the operator's cap on a campaign's size, and a remote server without encryption gets no password
+    std::fs::set_permissions(dir.join("list.csv"), std::fs::Permissions::from_mode(0o600)).unwrap();
+    let mut small = env("s2", "list.csv");
+    small.push(("PUBLISH_MAIL_MAX", "1".into()));
+    assert!(run("mail-campaign", &small, &[&letter_path]).1.contains("more than the 1 the operator allows"));
+    let mut remote = env("s2", "list.csv");
+    remote[0].1 = "mail.example.org".into();
+    assert!(run("mail-campaign", &remote, &[&letter_path]).1.contains("no mail account was given"));
+    let mut nolist = env("s2", "list.csv");
+    nolist.retain(|(k, _)| *k != "PUBLISH_MAIL_SUPPRESS");
+    assert!(run("mail-campaign", &nolist, &[&letter_path]).1.contains("no list was given"));
+    assert_eq!(seen.lock().unwrap().len(), 2);
+}

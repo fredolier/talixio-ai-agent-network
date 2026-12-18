@@ -95,6 +95,12 @@ held by what the operator fixes: who posts and where (secrets of these commands 
 per channel, never the same text twice, a journal, and a dry run. Role `publish/publisher`. Its
 `site-stats` reads the site's own visit figures (counted on the site's machine from its access log, no cookie,
 no address kept) at `GET <site>/_stats` with a read-only token, without argument and without following a redirect.
+`mastodon-post` and `bluesky-post` publish on these networks under the same rules (the server's https address
+and the account are the operator's; Bluesky signs in with an app password). `mail-campaign` sends a plain-text
+newsletter, one mail per person, to a list the operator keeps of people who asked for it, minus a list of those
+who asked to stop: both files must be the runner's or root's and closed to others, an agent never names a
+recipient; one campaign a day, a size cap (`PUBLISH_MAIL_MAX`), an unsubscribe line and `List-Unsubscribe`
+header in each mail, and no password over an unencrypted connection except to a relay on the machine itself.
 
 New resources are watched by the `watch` pack: `new-models` compares the public lists of models
 (OpenRouter, models.dev) with its last snapshot, without a model, and prints new models, models gone
