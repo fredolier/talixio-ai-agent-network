@@ -14,7 +14,7 @@ set -euo pipefail
 NEED="0.49.0"                       # the first version with every pack this setup installs
 REPO="fredolier/talixio-ai-agent-network"
 BRANCH="${FLEET_BRANCH:-claude/festive-einstein-nmuytx}"   # for --from-source
-PACKS=(code assistant watch oversight publish infra prospect)
+PACKS=(code assistant watch oversight publish infra prospect staffing)
 SETUP=/root/fleet-setup
 EXE=/opt/talixio/talixio-agent
 CONFIG=/etc/talixio/talixio.toml

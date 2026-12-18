@@ -530,7 +530,9 @@ fn record_child_event(node: &Arc<Node>, name: String, mut event: crate::protocol
     if !crate::protocol::EVENT_KINDS.contains(&event.kind.as_str()) {
         event.kind = "autre".into();
     }
-    event.text = crate::clean(&event.text, 4000, true);
+    // a team proposal (decision 70) is longer than the usual line, and filed whole at the master
+    let max = if event.kind == "proposal" { crate::staffing::MAX_EVENT } else { 4000 };
+    event.text = crate::clean(&event.text, max, true);
     node.record(event);
 }
 

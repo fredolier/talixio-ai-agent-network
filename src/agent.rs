@@ -301,10 +301,14 @@ fn system_prompt(node: &Node) -> String {
              fin de tour lui est affiché.\n",
         ),
     }
-    if !node.pack_roles.is_empty() {
-        prompt.push_str("\n# Rôles installés\nInstallés par la personne qui exploite la grappe ; toi, tu ne peux ni en ajouter ni les modifier. Pour créer un agent d'un de ces rôles : spawn_agent avec `role` égal à son nom complet (« paquet/rôle »). Ses consignes et ses commandes viennent alors du rôle : ne les recopie pas (`instructions` devient facultatif, pour un complément) ; donne-lui seulement ses dossiers, son budget, sa mission.\n");
-        for (name, role) in &node.pack_roles {
+    let all_roles = node.all_roles();
+    if !all_roles.is_empty() {
+        prompt.push_str("\n# Rôles installés\nInstallés par la personne qui exploite la grappe (les paquets), ou proposés par l'équipe et validés par la personne (« team/… ») ; toi, tu ne peux ni en ajouter ni les modifier directement : pour une équipe ou un rôle qui manque, propose_team. Pour créer un agent d'un de ces rôles : spawn_agent avec `role` égal à son nom complet (« paquet/rôle »). Ses consignes et ses commandes viennent alors du rôle : ne les recopie pas (`instructions` devient facultatif, pour un complément) ; donne-lui seulement ses dossiers, son budget, sa mission.\n");
+        for (name, role) in &all_roles {
             let mut hints = Vec::new();
+            if role.pack == crate::staffing::PREFIX {
+                hints.push(format!("rôle de l'équipe, version {}", role.version));
+            }
             if let Some(model) = &role.role.model {
                 hints.push(format!("modèle conseillé : {model}"));
             }

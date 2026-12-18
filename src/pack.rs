@@ -154,6 +154,12 @@ const EMBEDDED: &[(&str, Files)] = &[(
         ("guide.md", include_bytes!("../packs/oversight/guide.md")),
     ],
 ), (
+    "staffing",
+    &[
+        (MANIFEST, include_bytes!("../packs/staffing/pack.toml")),
+        ("guide.md", include_bytes!("../packs/staffing/guide.md")),
+    ],
+), (
     "workshop",
     &[
         (MANIFEST, include_bytes!("../packs/workshop/pack.toml")),
@@ -415,6 +421,10 @@ impl Pack {
         let manifest: Manifest = toml::from_str(&text).map_err(|e| anyhow::anyhow!("pack.toml invalide : {}", crate::clean(&e.to_string(), 600, true)))?;
         if !plain_name(&manifest.name) {
             bail!("nom de paquet invalide : « {} »", crate::clean(&manifest.name, 80, false));
+        }
+        // "team/<role>" names the roles the person approved (decision 70): no pack takes that name
+        if manifest.name.eq_ignore_ascii_case(crate::staffing::PREFIX) {
+            bail!("the pack name \"{}\" is reserved for the team's roles", crate::staffing::PREFIX);
         }
         if !plain_name(&manifest.version) {
             bail!("version invalide (lettres, chiffres, points, tirets)");

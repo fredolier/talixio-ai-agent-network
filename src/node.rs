@@ -105,6 +105,8 @@ pub struct Node {
     pub targets: BTreeMap<String, Target>,
     /// Rôles des paquets installés. Seul le maître en a.
     pub pack_roles: BTreeMap<String, crate::pack::InstalledRole>,
+    /// The team's roles approved by the person (decision 70), offered beside the packs' ones. The master only.
+    pub team_roles: std::sync::RwLock<crate::staffing::TeamRoles>,
     /// The installed packs and the shelf, for the interface. The master only.
     pub packs: Vec<crate::pack::PackInfo>,
     pub shelf_dir: Option<PathBuf>,
@@ -406,6 +408,7 @@ impl Node {
             advertise: cfg.advertise.clone(),
             targets: cfg.targets.clone(),
             pack_roles: cfg.pack_roles.clone(),
+            team_roles: Default::default(),
             packs: cfg.pack_infos.clone(),
             shelf_dir: cfg.shelf_dir.clone(),
             role_files: Vec::new(),
@@ -418,7 +421,9 @@ impl Node {
             approval_waits: Mutex::default(),
             resting: Mutex::default(),
         };
-        Ok((Arc::new(node), rx))
+        let node = Arc::new(node);
+        crate::staffing::reload(&node);
+        Ok((node, rx))
     }
 
     pub fn new_child(boot: &Bootstrap, state_dir: PathBuf) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Input>), String> {
@@ -462,6 +467,7 @@ impl Node {
             advertise: None,
             targets: BTreeMap::new(),
             pack_roles: boot.pack_roles.clone(),
+            team_roles: Default::default(),
             packs: Vec::new(),
             shelf_dir: None,
             role_files: boot.role_files.clone(),
@@ -557,6 +563,7 @@ impl Node {
     pub fn record(&self, event: ActivityEvent) {
         if let Some(log) = &self.activity {
             crate::audit::notebook(&self.store, &event);
+            crate::staffing::file(self, &event);
             log.push(event);
         } else if let Some(uplink) = &self.uplink {
             uplink.send_reliable(Msg::Activity { event });
@@ -820,12 +827,26 @@ impl Node {
         result
     }
 
+    /// The roles this agent may create agents of: the packs' ones, and at the master the team's (decision 70).
+    pub fn all_roles(&self) -> BTreeMap<String, crate::pack::InstalledRole> {
+        let mut roles = self.pack_roles.clone();
+        roles.extend(self.team_roles.read().unwrap().roles.iter().map(|(k, v)| (k.clone(), v.clone())));
+        roles
+    }
+
     /// Answers a request for secrets: the master from its vault, sealed for the asker; any
     /// other agent by passing it up.
     pub async fn secret(&self, ask: crate::secrets::SecretAsk) -> Result<String, String> {
         match (&self.vault, &self.uplink) {
             (Some(vault), _) => {
-                let asker = crate::secrets::Asker { agent: &ask.origin, role: Some(ask.role.as_deref().ok_or("no role")?), remote: ask.remote };
+                let role = ask.role.as_deref().ok_or("no role")?;
+                // a team role (decision 70) asks as the installed role it starts from, for the commands it shares with it
+                let template = self.team_roles.read().unwrap().from.get(role).cloned();
+                let role = match template {
+                    Some(from) if self.pack_roles.get(&from).is_some_and(|t| t.exec.iter().any(|r| r.program == ask.program)) => from,
+                    _ => role.to_string(),
+                };
+                let asker = crate::secrets::Asker { agent: &ask.origin, role: Some(&role), remote: ask.remote };
                 let (given, notes) = vault.resolve(&asker, &ask.program, &ask.variables);
                 notes.into_iter().for_each(|note| self.emit("secret", note));
                 crate::secrets::seal(&ask.binding(), &ask.key, &given)
@@ -873,7 +894,7 @@ impl Node {
                 // relayed: the child must be able to have created that agent, with that role
                 let role = ask.role.as_deref().ok_or("request refused")?;
                 // (its tree is what it reports, and arrives later than its agents: not a proof either way)
-                if child.caps.spawn.is_none() || !crate::pack::roles_for_child(&self.pack_roles, &child.caps).contains_key(role) {
+                if child.caps.spawn.is_none() || !crate::pack::roles_for_child(&self.all_roles(), &child.caps).contains_key(role) {
                     return Err("request refused: not an agent this child could have created with that role".into());
                 }
             }

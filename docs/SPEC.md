@@ -1378,6 +1378,48 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Revue de sécurité : `--revoke` et la mesure ne prennent aucune entrée hors de leurs arguments (motif strict
       pour les minutes) ; `code-status` n'affiche que des noms de session et des chiffres, filtrés par `plain`.
 
+70. **La fabrique d'équipe : l'équipe composée par des rôles prédéfinis, validée par la personne** (2026-12-18,
+    v0.51.0 et suivantes ; demande de Fred du 18/12 au soir : « des agents prédéfinis […] qui seront sollicités pour
+    créer les équipes », l'équipe qui évolue (« il manque une ressource, ou une ressource est redondante »), et tout
+    soumis à l'audit, audits compris, en optimisant temps, ressources, objectifs, difficulté et complexité).
+    - **Rôles racines, prédéfinis et versionnés** : paquet embarqué `staffing`, rôles `staffing/architect` (reçoit un
+      objectif, compose l'équipe) et `staffing/reviewer` (vérifie une proposition). Ce sont des rôles de paquet :
+      modifiés seulement par une nouvelle version de Fleet ou du paquet, donc par la personne (la « constitution »).
+      Les rôles déjà codés (`publish/publisher`, `prospect/finder`, `code/lead`, `infra/watcher`…) deviennent des
+      modèles de départ que l'architecte cite et adapte.
+    - **Une proposition d'équipe** (outil `propose_team`, tout agent ; journal → maître, comme le carnet) : l'objectif,
+      les rôles à créer ou à modifier (nom, description, consignes, commandes, modèle et budget conseillés, à partir
+      de quel modèle de départ) et ceux à retirer, avec la raison. Les rôles d'équipe s'appellent `team/<nom>`.
+      **Aucune nouvelle commande** : un rôle d'équipe ne cite que des commandes de paquets installés (un nouveau
+      programme reste un paquet, donc une revue et un geste de l'exploitant) ; il n'apporte ni secret ni dossier ni
+      droit : à sa création, son parent lui donne dossiers et budget, bornés par ses propres droits comme tout enfant.
+    - **Le maître lit** (outil `team_view`, maître seul, lecture) les rôles installés en entier et les propositions
+      ouvertes, pour les donner dans les missions de l'architecte et du relecteur, qui ne les lisent pas autrement.
+    - **Revue** (outil `review_team`, rôle `staffing/reviewer`, un enfant que le maître a créé lui-même avec ce rôle,
+      jamais l'auteur de la proposition) : avis `ok` ou
+      `concerns`, avec les points relevés (droits, coût, recouvrement de rôles, complexité inutile, critère de
+      réussite mesurable).
+    - **Validation par la personne seule** (`POST /api/teams/proposals/<id>`, jeton à portée `approve`, depuis
+      l'assistant : À traiter → Mon équipe d'agents) : une proposition non revue n'est appliquée que si la personne le
+      dit expressément. Appliquée, chaque rôle prend une version de plus (l'ancienne reste lisible) ; un rôle retiré
+      n'est plus proposé aux créations. Le maître et ses agents les reçoivent sans redémarrage.
+    - **Évolution** : même chemin pour un rôle manquant, redondant ou à retirer ; les auditeurs (`oversight/auditor`)
+      et l'architecte proposent, la personne valide. Rien ne change une équipe sans elle.
+    - **Arrêter « l'audit de l'audit » sur du mesurable** : (1) la constitution ci-dessus, validée par la personne
+      seule ; (2) un tableau de bord par rôle d'équipe : missions, part atteinte, jetons, durée (`GET /api/teams`) ;
+      (3) les relecteurs jugés sur des cas pièges à réponse connue (propositions avec un défaut planté : commande en
+      trop, rôle en double, critère flou), qui donnent un taux de détection et un taux de fausses alertes, sans modèle
+      de plus ; (4) un changement de consignes passe par l'essai A/B du carnet (J7-2) avant d'être adopté.
+    - Livré par étapes : v0.51.0 = rôles racines, propositions, revue, validation, rôles d'équipe appliqués et
+      versionnés, tableau de bord ; ensuite : cas pièges des relecteurs, A/B branché sur les rôles d'équipe, côté
+      assistant (À traiter).
+    - Revue de sécurité (nouvelles surfaces : trois outils, deux routes, des rôles créés à chaud) : vingt-neuvième
+      passe, section 7.
+    - Premier cas réel attendu (Fred, 18/12 22 h 30) : « fais-moi un inventaire du parc Talixio et mets en place la
+      gestion depuis talixio-debian », dit à Talia, sans nous. Les capacités (shell en bac à sable sur talixio-debian,
+      découverte des machines) doivent donc arriver comme commandes d'un paquet installé, avec un rôle modèle qui
+      accepte leurs secrets : c'est le seul moyen pour un rôle d'équipe de les recevoir.
+
 ## 5. Architecture
 
 ```
@@ -1591,6 +1633,23 @@ les seules options passées à `claude`, sans contrôle de ce qu'il fait réelle
 | K10 | Basse | Filtre des secrets de l'environnement sensible à la casse (Windows ne l'est pas). | ✅ Comparaison sans casse. Ce que `claude_env` laisse passer reste à la charge de l'exploitant (noté). |
 | K11 | Basse | `<état>/claude` pouvait être un lien symbolique posé avant le démarrage. | ✅ Refusé au démarrage. |
 | K12 | Basse | Une invite commençant par « / » pouvait être prise pour une commande de `claude`. | ✅ Jamais en tête d'invite (et `--disable-slash-commands`). |
+
+### Vingt-neuvième passe (2026-12-18) : la fabrique d'équipe (décision 70)
+
+Passe faite par l'auteur du code (pas un relecteur indépendant : une revue indépendante reste à faire, comme pour les
+passes 27 et 28), en tenant pour hostiles le modèle de n'importe quel agent, le contenu d'une proposition et une
+branche entière de l'arbre.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| F1 | Haute | Le rôle d'un agent profond est décrit par l'arbre que sa branche envoie : une branche compromise pouvait se dire `staffing/reviewer` et rendre un avis. | ✅ Seul un enfant direct que le maître a créé avec ce rôle (rôle tenu par le maître) rend un avis retenu ; jamais le maître, jamais l'auteur. Test `tests/teams.rs`. |
+| F2 | Haute | Un rôle d'équipe aurait pu apporter une commande arbitraire ou des droits. | ✅ Champs fermés (`deny_unknown_fields`) ; commandes = noms de commandes de paquets installés, résolues sur les règles du maître ; ni dossier, ni droit, ni secret ; un enfant reçoit un rôle d'équipe par `roles_for_child`, borné par ses propres commandes et secrets. |
+| F3 | Moyenne | Un secret attaché à un rôle de paquet pouvait passer à un rôle d'équipe. | ✅ Seulement pour une commande partagée avec son modèle (`from`), et seulement après validation par la personne, qui voit `from` ; toute autre commande sans secret ni variables. Test. |
+| F4 | Moyenne | Une proposition approuvée sans relecture. | ✅ Refusée (409) sauf `force` dit par la personne ; une proposition avec problèmes (commande, modèle ou rôle à retirer inconnus) n'est jamais appliquée. |
+| F5 | Moyenne | Décider sans jeton `approve`. | ✅ `POST /api/teams/proposals/<id>` exige `approve` ; `read` et `message` refusés (test). Une décision ne se prend qu'une fois. |
+| F6 | Basse | Un paquet nommé `team` aurait masqué ou imité les rôles d'équipe. | ✅ Nom réservé à l'installation. |
+| F7 | Basse | Une proposition lue comme une consigne par le maître ou le relecteur. | ✅ `team_view` l'encadre comme matière, pas consigne ; journal borné à 20 000 caractères pour ce seul genre, 200 propositions gardées. |
+| F8 | Info | Un enfant reçoit les rôles d'équipe à sa création ; un rôle retiré ensuite reste chez les enfants déjà créés jusqu'à leur arrêt. | Noté comme limite. |
 
 ### Vingt-huitième passe (2026-12-18) : revue indépendante des versions 0.42.0 à 0.48.1 (décisions 62 à 67)
 
