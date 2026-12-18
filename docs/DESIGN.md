@@ -92,7 +92,9 @@ The Business pilot publishes through the `publish` pack: `linkedin-post` (Linked
 the member or company page the operator chose) and `site-publish` (WordPress, or a signed webhook for
 any other CMS). Publishing needs no approval, by the owner's rule for LinkedIn and the sites; it is
 held by what the operator fixes: who posts and where (secrets of these commands alone), a cap a day
-per channel, never the same text twice, a journal, and a dry run. Role `publish/publisher`.
+per channel, never the same text twice, a journal, and a dry run. Role `publish/publisher`. Its
+`site-stats` reads the site's own visit figures (counted on the site's machine from its access log, no cookie,
+no address kept) at `GET <site>/_stats` with a read-only token, without argument and without following a redirect.
 
 New resources are watched by the `watch` pack: `new-models` compares the public lists of models
 (OpenRouter, models.dev) with its last snapshot, without a model, and prints new models, models gone

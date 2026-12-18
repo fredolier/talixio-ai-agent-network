@@ -42,3 +42,12 @@ hashtag stays a hashtag. With a link, LinkedIn shows a card titled by the file's
 
 The Markdown is turned into plain HTML: headings, paragraphs, lists, bold, italic, code and
 https links. Raw HTML, images and other links are written as text.
+
+## The site's figures
+
+`site-stats` (no argument) reads this month's visits: visitors (each counted once a day), page views, the last
+seven days, the most read pages and where visitors came from. The site's machine counts them from its own access
+log, without cookie and without keeping any address, and serves them at `GET <site>/_stats` behind a read-only token.
+On the master, for `publish/site-stats`: the secret `PUBLISH_SITE_STATS_TOKEN` (that read-only token, never the
+publishing secret) and the setting `PUBLISH_SITE_STATS_URL` (`https://example.org/_stats`). Read the figures before
+writing the week's posts, and say in the report which pages were read.

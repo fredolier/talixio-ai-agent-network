@@ -1289,6 +1289,18 @@ Demandé le 2026-11-20. Rien n'est codé.
       barrière ; la barrière reste l'isolement de la session (conteneur, réseau limité par
       `CODE_EGRESS_HOSTS`, jeton hors de portée). Tests : `tests/code_start.rs`, `tests/code_pr.rs`.
 
+65. **Chiffres du site pour l'équipe** (2026-12-18, v0.45.0, PRD J5-4c ; côté assistant 1.202.0 ; kit du
+    site : `stats.py` compte les visites dans le journal de Caddy, sans cookie ni adresse gardée).
+    - Paquet `publish` v2 : `site-stats` (aucun argument) lit `GET <site>/_stats` avec un jeton de
+      lecture seule (`PUBLISH_SITE_STATS_TOKEN`, réglage `PUBLISH_SITE_STATS_URL`) et affiche les
+      visiteurs, les pages vues, les sept derniers jours, les pages les plus lues et les provenances.
+      Le rôle `publish/publisher` l'a pour mesurer ce qui a marché avant d'écrire la suite.
+    - Revue de sécurité : commande en lecture seule, sans argument (l'agent ne choisit ni l'adresse ni
+      le jeton) ; https seulement, ou http sur la machine même ; aucune redirection suivie (le jeton
+      ne part que vers l'adresse dite) ; réponse lue jusqu'à 256 Kio, chaque texte rendu imprimable et
+      tronqué, présentée comme matière et jamais comme consigne ; le jeton de lecture est distinct du
+      secret de publication. Tests : `tests/publish_pack.rs`.
+
 ## 5. Architecture
 
 ```

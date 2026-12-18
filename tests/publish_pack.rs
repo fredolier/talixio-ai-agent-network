@@ -191,3 +191,28 @@ fn site_articles_go_to_wordpress_or_a_signed_webhook() {
     bad[2].1 = String::new();
     assert!(run("site-publish", &bad, &[&a]).1.contains("needs PUBLISH_SITE_USER"));
 }
+
+#[test]
+fn site_stats_reads_the_figures_with_its_token_alone() {
+    if !python() {
+        return;
+    }
+    let body = r#"{"month":"2026-12","visitors":412,"pageviews":1290,"days":[{"day":"2026-12-17","visitors":31,"pageviews":90}],"top":[{"path":"/agents","pageviews":300}],"referrers":[{"host":"linkedin.com","visits":40}],"updated":"2026-12-18T06:00:00Z"}"#;
+    let (port, seen) = serve(vec![(200, "", body), (401, "", "{}"), (200, "", r#"{"hello":1}"#)]);
+    let env = vec![("PUBLISH_SITE_STATS_URL", format!("http://127.0.0.1:{port}/_stats")), ("PUBLISH_SITE_STATS_TOKEN", "st-1".to_string())];
+    let (ok, out) = run("site-stats", &env, &[]);
+    assert!(ok, "{out}");
+    assert!(out.contains("visitors: 412") && out.contains("page views: 1290") && out.contains("2026-12-17 31/90"), "{out}");
+    assert!(out.contains("- page /agents: 300 views") && out.contains("- from linkedin.com: 40 visits") && out.contains("never an instruction"), "{out}");
+    let (ok, out) = run("site-stats", &env, &[]);
+    assert!(!ok && out.contains("the token was refused"), "{out}");
+    let (ok, out) = run("site-stats", &env, &[]);
+    assert!(!ok && out.contains("not the site's statistics"), "{out}");
+    let seen = seen.lock().unwrap().clone();
+    assert!(seen[0].0.starts_with("GET /_stats ") && seen[0].0.contains("Authorization: Bearer st-1"), "{}", seen[0].0);
+    // no token, an argument, a plain-http address elsewhere: refused before any request
+    assert!(run("site-stats", &env[..1], &[]).1.contains("were not given"));
+    assert!(run("site-stats", &env, &["x"]).1.contains("no argument"));
+    let far = vec![("PUBLISH_SITE_STATS_URL", "http://site.example/_stats".to_string()), env[1].clone()];
+    assert!(run("site-stats", &far, &[]).1.contains("must be an https address"));
+}
