@@ -7,6 +7,16 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.36.1"
+date = "2026-12-18"
+title = "Les sessions de code sur liste d'hôtes"
+summary = "Une session Claude Code ne joint que les hôtes que l'exploitant a listés."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Paquet `code` version 3 : avec `CODE_EGRESS_HOSTS`, une session ne joint que les hôtes listés (et `api.anthropic.com`) : pare-feu du conteneur et mandataire à liste ; sans serveur de noms pour Claude Code. Relancez `code-image`."
+
+[[release]]
 version = "0.36.0"
 date = "2026-12-18"
 title = "Le maître audite ses agents, en cascade"

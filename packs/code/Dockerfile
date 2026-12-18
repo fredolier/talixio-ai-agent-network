@@ -3,7 +3,7 @@
 FROM node:22-bookworm-slim
 ARG CLAUDE_CODE_VERSION=2.1.352
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates git python3 ripgrep util-linux \
+ && apt-get install -y --no-install-recommends ca-certificates git iptables python3 ripgrep util-linux \
  && rm -rf /var/lib/apt/lists/* \
  && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
  && npm cache clean --force \
@@ -13,7 +13,8 @@ RUN apt-get update \
  && chown 65532:65532 /work
 COPY managed-settings.json /etc/claude-code/managed-settings.json
 COPY session.sh /usr/local/bin/talixio-code-session
-RUN chmod 0644 /etc/claude-code/managed-settings.json && chmod 0755 /usr/local/bin/talixio-code-session
+COPY egress.js /usr/local/lib/talixio/egress.js
+RUN chmod 0644 /etc/claude-code/managed-settings.json && chmod 0755 /usr/local/bin/talixio-code-session && chmod 0644 /usr/local/lib/talixio/egress.js
 USER 0:0
 WORKDIR /work
 ENTRYPOINT ["/usr/local/bin/talixio-code-session"]

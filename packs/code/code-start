@@ -42,6 +42,18 @@ if [ -n "${CODE_BOARD_URL:-}" ] && [ -n "${CODE_BOARD_TOKEN:-}" ]; then
     [[ "$CODE_BOARD_TOKEN" =~ ^[A-Za-z0-9._-]{16,200}$ ]] || die "CODE_BOARD_TOKEN is not a board token: this is for the operator"
     board_url="${CODE_BOARD_URL%/}"
 fi
+# the session's way out (optional): only these hosts, through a proxy in the container, which
+# then needs NET_ADMIN to set its own firewall (its network namespace only, never the host's)
+egress=""; netcap=()
+if [ -n "${CODE_EGRESS_HOSTS:-}" ]; then
+    IFS=', ' read -r -a hosts <<< "$CODE_EGRESS_HOSTS"
+    for h in "${hosts[@]}"; do
+        [ -n "$h" ] || continue
+        [[ "$h" =~ ^\.?[a-z0-9]([a-z0-9-]{0,62}\.)*[a-z0-9-]{1,63}(:[0-9]{1,5})?$ ]] || die "CODE_EGRESS_HOSTS: \"$h\" is not a host name: this is for the operator"
+        egress="${egress:+$egress,}$h"
+    done
+    netcap=(--cap-add=NET_ADMIN)
+fi
 
 [ "$(docker image inspect --format '{{index .Config.Labels "talixio.code-image"}}' "$image" 2>/dev/null)" = "$version" ] || die "no image $image on $where: run code-image first"
 # a hard cap on sessions at once, on that Docker: each one spends the subscription
@@ -61,10 +73,11 @@ if [ "$continue" = 1 ]; then branch="$topic"; else branch="fleet/$topic-$(date -
       "$url" "$branch" "$minutes" "$CODE_GIT_TOKEN" "$CODE_CLAUDE_TOKEN" "$id" "$project" "$continue" > "$work/session.env"
   # the assistant's agent board, when given: the session shows there and on its burndown
   if [ -n "$board_url" ]; then printf 'CODE_BOARD_URL=%s\nCODE_BOARD_TOKEN=%s\n' "$board_url" "$CODE_BOARD_TOKEN" >> "$work/session.env"; fi
+  if [ -n "$egress" ]; then printf 'CODE_EGRESS_HOSTS=%s\n' "$egress" >> "$work/session.env"; fi
   mkdir "$work/in"; cp "$work/session.env" "$work/in/session.env"; cp "$brief" "$work/in/brief.md" )
 unset CODE_GIT_TOKEN CODE_CLAUDE_TOKEN CODE_BOARD_TOKEN
 
-container="$(docker create --init --cap-drop=ALL --cap-add=CHOWN --cap-add=SETUID --cap-add=SETGID --cap-add=FOWNER --cap-add=DAC_OVERRIDE \
+container="$(docker create --init --cap-drop=ALL --cap-add=CHOWN --cap-add=SETUID --cap-add=SETGID --cap-add=FOWNER --cap-add=DAC_OVERRIDE "${netcap[@]}" \
     --security-opt=no-new-privileges --pids-limit=1024 --memory="$memory" --memory-swap="$memory" --cpus=2 \
     --name "talixio-code-$id" --label talixio.code="$id" --label talixio.code-project="$project" --label talixio.code-branch="$branch" \
     --label talixio.code-started="$(date +%s)" --tmpfs=/tmp --pull=never "$image" 2>"$work/err")" || {

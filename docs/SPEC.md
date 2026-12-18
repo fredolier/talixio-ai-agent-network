@@ -1042,6 +1042,19 @@ Demandé le 2026-11-20. Rien n'est codé.
       branche, la session continue et la repousse en avance rapide, jamais en force ; une seule
       session par branche à la fois (test). Mise en route pas à pas :
       `docs/GETTING-STARTED.md`.
+    - Sorties sur liste (2026-12-18, v0.36.1, paquet version 3, limite K5 de la revue) :
+      `CODE_EGRESS_HOSTS` (hôtes, `hôte:port` ou `.domaine` ; `api.anthropic.com` toujours ajouté).
+      Le conteneur reçoit `NET_ADMIN`, pour son seul espace réseau ; le script (root) pose
+      `iptables`/`ip6tables` : le compte de Claude Code ne joint que la boucle locale, et pas le
+      port 53 (pas de fuite par le serveur de noms de Docker) ; un mandataire (`egress.js`, root,
+      `127.0.0.1:3128`) n'ouvre de tunnel `CONNECT` que vers la liste, jamais vers un nom qui
+      résout en adresse privée, locale ou de lien (sous-domaine d'un joker). Si le mandataire ou le
+      pare-feu manque, la session ne part pas. Les refus sont dans le résultat. Sans la liste, le
+      réseau reste ouvert (défaut : beaucoup de projets installent des dépendances). Testé dans un
+      espace réseau à part (`unshare -n`) : tunnel vers l'hôte listé, refus ailleurs, refus d'un
+      nom qui résout en local, serveur de noms injoignable, pare-feu intact après un essai du
+      modèle de le vider ; `code-start` essayé à la main avec un faux `docker` (`NET_ADMIN`
+      seulement avec la liste, liste mal formée refusée). Pas encore dans un vrai Docker (S-10).
 
 55. **Le maître audite ses agents ; ce qu'un agent apprend d'un autre passe par le parent**
     (2026-12-18, v0.36.0, PRD jalon J7 : S-7 = R222 « le maître peut auditer ses agents (lire leurs
@@ -1332,7 +1345,7 @@ commande et de `docker inspect`.
 | K2 | Moyenne | Ce que la personne approuve n'est pas forcément ce qui tourne : arguments au-delà de 64 ou de 500 caractères coupés, caractères de contrôle ôtés à l'affichage, mais lancés tels quels. | ✅ Une demande qui ne se montre pas telle quelle est refusée sans être posée ; arguments affichés en JSON au journal ; test unitaire. |
 | K3 | Moyenne | Une seule branche pouvait occuper les 50 places d'attente pendant une heure. | ✅ 5 demandes en attente au plus par enfant, à chaque niveau de l'arbre. |
 | K4 | Moyenne | Un parent intermédiaire compromis peut répondre « oui » à son enfant sans que le maître l'ait dit. | 📌 Limite dite : un parent a déjà autorité sur sa branche (D4). Signature du maître sur `(id, empreinte de la commande, décision)` : à faire. Le chemin `via` est maintenant au journal. |
-| K5 | Moyenne | Paquet `code` : le jeton de Claude Code est dans l'environnement du modèle, réseau ouvert ; les refus de `managed-settings.json` se contournent (`env git push`). | 📌 Dit dans le guide et `DESIGN.md` : ces refus sont une aide, pas une barrière. Sorties réseau sur liste : à faire. |
+| K5 | Moyenne | Paquet `code` : le jeton de Claude Code est dans l'environnement du modèle, réseau ouvert ; les refus de `managed-settings.json` se contournent (`env git push`). | 📌 Dit dans le guide et `DESIGN.md` : ces refus sont une aide, pas une barrière. ✅ Sorties réseau sur liste (v0.36.1, `CODE_EGRESS_HOSTS`, en option) : pare-feu du conteneur (compte de Claude Code limité à la boucle locale, sans serveur de noms) et mandataire qui n'ouvre de tunnel que vers les hôtes listés. Test qui rejoue (`a_restricted_session_reaches_only_its_listed_hosts`, échoue sans le pare-feu). Le jeton de Claude Code reste dans le conteneur, et `api.anthropic.com` reste joignable. |
 | K6 | Basse | Un jeton retiré continuait de recevoir le flux SSE ; un ajout puis un retrait dans le même tic d'horloge passait inaperçu. | ✅ Le flux s'arrête au prochain évènement ; le cache suit aussi la taille et l'inode. |
 | K7 | Basse | Un jeton pouvait s'appeler `owner` et passer pour le jeton du maître. | ✅ Nom réservé ; test unitaire. |
 | K8 | Basse | Deux `code-start` simultanés passaient tous deux le plafond ; les conteneurs créés non démarrés n'étaient pas comptés. | ✅ Verrou, et décompte des conteneurs créés, en marche ou en redémarrage. |
