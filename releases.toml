@@ -7,6 +7,24 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.44.0"
+date = "2026-12-18"
+title = "Le code des clients, projet par projet"
+summary = "Chaque projet de code porte ses règles : code d'un client, code qui reste en Europe, plafond de sessions, pull request ou non ; et les merge requests GitLab."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `code` v6 : règles par projet dans `CODE_PROJECTS` (`|client`, `|europe`, `|max=N`, `|pr=draft|ready|off`, `|gitlab`). Un projet `europe` n'est jamais confié à Claude Code ; un projet `client` reçoit la règle de garder son code dans le dépôt avant la consigne de l'agent."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Merge requests GitLab (gitlab.com ou GitLab auto-hébergé) ouvertes par la session, comme les pull requests GitHub ; `code-status` sans identifiant liste les projets et leurs règles."
+
+[[release.changes]]
+kind = "attention"
+text = "Refaire l'image des sessions (`code-image`). Pour GitLab, le jeton git doit pouvoir créer des merge requests (portée `api`)."
+
+[[release]]
 version = "0.43.0"
 date = "2026-12-18"
 title = "La bibliothèque de l'assistant, rôle par rôle"

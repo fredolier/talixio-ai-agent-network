@@ -40,6 +40,15 @@ objective into sessions, follows them and reports the branches to review.
    - `CODE_GIT_TOKEN`, `CODE_CLAUDE_TOKEN`.
    - Settings: `CODE_PROJECTS` (`name=https://github.com/owner/repo;other=https://…`),
      `CODE_MAX_PARALLEL`, `CODE_MAX_MINUTES`. Each session has 4 GiB of memory and 2 CPUs.
+     Each project may carry rules after its address, separated by `|`:
+     `client` (a client's repository: the session's brief starts with the rule to keep its code and
+     data inside it, which the agent's brief cannot remove; `code/lead` keeps it out of other
+     projects' briefs), `europe` (the owner's rule that this code stays in Europe: `code-start`
+     refuses it, since Claude Code runs at Anthropic, outside Europe), `max=N` (sessions at once on
+     this project), `pr=draft|ready|off` (overrides `CODE_OPEN_PR`), `gitlab` (a self-hosted
+     GitLab: merge requests instead of pull requests; `gitlab.com` is recognised alone). Example:
+     `site=https://github.com/me/site;acme=https://gitlab.com/me/acme|client|max=1|pr=draft`.
+     `code-status` without an id lists the projects and their rules.
    - Optional: `CODE_BOARD_URL` (the assistant's https address) and `CODE_BOARD_TOKEN` (a token
      of its agent board, from Pilotage → Agents → Connect a machine): each session then shows on
      the assistant's board and burndown, with its brief, its result and its branch. The script

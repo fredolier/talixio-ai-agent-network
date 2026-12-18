@@ -652,7 +652,9 @@ secrets and settings (was 8). With `CODE_OPEN_PR` (`draft` or `ready`, GitHub ad
 script also opens the branch's pull request after the push, from root, with the same token
 (`open-pr.js`: one read of the branch's open pull requests, reused when there is one, one read of the
 default branch, one request that opens it; nothing that merges, closes or edits). The token then needs
-"pull requests: write"; merging stays a person's (Decision 62). First setup, in order: `docs/GETTING-STARTED.md`. Tested with a fake `claude` and a local repository; not yet with a real Docker and
+"pull requests: write"; merging stays a person's (Decision 62). GitLab projects get a merge request the
+same way. Each project may carry rules after its address (Decision 64): `client`, `europe` (refused:
+Claude Code runs outside Europe), `max=N`, `pr=…`, `gitlab`; `code-status` lists them. First setup, in order: `docs/GETTING-STARTED.md`. Tested with a fake `claude` and a local repository; not yet with a real Docker and
 subscription.
 
 ## 5. Operating modes
@@ -765,6 +767,7 @@ Scopes (section 3.7): every read route except `/api/secrets` needs `read`; `/api
 | 52 | The assistant drives the master through the API with scoped tokens; missions are API objects closed by the master; the master counts spend but holds no price; `claude` turns have a hard cap (4 at once by default); gated commands wait for a person's approval relayed up the tree. | The client that a person talks to must never hold the keys, and no autonomous chain should reach a mail, a publication or a payment without a person's yes. Quotas and prices are kept by the assistant. |
 | 62 | A code session may open its branch's pull request (`CODE_OPEN_PR`), from the root script with the git token Claude Code never sees; it never merges. `code/lead` follows a development objective over several sessions on one branch and reports in a few sentences that can be read aloud. | A development objective given by voice ends in a pull request a person reviews, without giving the model the token or the merge. |
 | 63 | The assistant's library is read with one token per role, its folders, and optionally the person's yes for each new file; the assistant journals each request. | The team's memory follows the least privilege per agent, and the person sees and decides what is read. |
+| 64 | Each code project carries the operator's rules (`client`, `europe`, `max=N`, `pr=`, `gitlab`); a Europe-only project is never given to Claude Code; a client's repository gets its rule before the agent's brief; GitLab merge requests as well as GitHub pull requests. | Client work goes through the same sessions under per-project limits the owner sets, without a separate system. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews

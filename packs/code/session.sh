@@ -24,7 +24,7 @@ result() {
     [ -n "${2:-}" ] && echo "$2"
 }
 
-url=""; branch=""; minutes=120; gittoken=""; claudetoken=""; session=""; project=""; boardurl=""; boardtoken=""; continue=0; egress=""; openpr=""
+url=""; branch=""; minutes=120; gittoken=""; claudetoken=""; session=""; project=""; boardurl=""; boardtoken=""; continue=0; egress=""; openpr=""; forge="github"
 while IFS='=' read -r key value; do
     case "$key" in
         CODE_REPO_URL) url="$value" ;;
@@ -39,6 +39,7 @@ while IFS='=' read -r key value; do
         CODE_BOARD_TOKEN) boardtoken="$value" ;;
         CODE_EGRESS_HOSTS) egress="$value" ;;
         CODE_OPEN_PR) [[ "$value" =~ ^(draft|ready)$ ]] && openpr="$value" ;;
+        CODE_FORGE) [ "$value" = gitlab ] && forge=gitlab ;;
     esac
 done < "$S/session.env"
 rm -f "$S/session.env"
@@ -193,10 +194,15 @@ if [ -n "$commits" ]; then
     # from root's copy, to an explicit address, one refspec: this branch, never forced, never another
     if git_root -C "$R" push --quiet --no-verify "$url" "refs/heads/$branch:refs/heads/$branch" 2>"$S/push.err"; then
         pushed="pushed to $branch"
-        # the pull request (CODE_OPEN_PR, GitHub only): root's token, from this script, never Claude Code's
-        if [ -n "$openpr" ] && [[ "$url" =~ ^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$ ]]; then
-            pr="$(OWNER="${BASH_REMATCH[1]}" REPO="${BASH_REMATCH[2]%.git}" BRANCH="$branch" DRAFT="$openpr" TOKEN_FILE="$S/git-token" \
-                BRIEF="$S/brief.md" ANSWER="$S/claude.json" API="${TALIXIO_CODE_GITHUB_API:-https://api.github.com}" \
+        # the pull request (CODE_OPEN_PR; GitHub, or a GitLab merge request): root's token, from this script, never Claude Code's
+        pr=""; prenv=()
+        if [ -n "$openpr" ] && [ "$forge" = github ] && [[ "$url" =~ ^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$ ]]; then
+            prenv=(FORGE=github OWNER="${BASH_REMATCH[1]}" REPO="${BASH_REMATCH[2]%.git}" API="${TALIXIO_CODE_GITHUB_API:-https://api.github.com}")
+        elif [ -n "$openpr" ] && [ "$forge" = gitlab ] && [[ "$url" =~ ^https://([a-z0-9.-]+(:[0-9]{1,5})?)/([A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+)$ ]]; then
+            prenv=(FORGE=gitlab PROJECT="${BASH_REMATCH[3]%.git}" API="${TALIXIO_CODE_GITLAB_API:-https://${BASH_REMATCH[1]}/api/v4}")
+        fi
+        if [ ${#prenv[@]} -gt 0 ]; then
+            pr="$(env "${prenv[@]}" BRANCH="$branch" DRAFT="$openpr" TOKEN_FILE="$S/git-token" BRIEF="$S/brief.md" ANSWER="$S/claude.json" \
                 node "${TALIXIO_CODE_OPEN_PR:-/usr/local/lib/talixio/open-pr.js}" 2>/dev/null | tr -c '\12\40-\176' '?' | head -n 1)"
             [ -n "$pr" ] && pushed="$pushed; $pr"
         fi

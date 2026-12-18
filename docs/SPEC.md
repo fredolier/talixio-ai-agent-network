@@ -1271,6 +1271,24 @@ Demandé le 2026-11-20. Rien n'est codé.
       le jeton d'un rôle ne sert qu'à ce rôle (secret lié à la commande et au rôle) ; côté assistant, le
       jeton n'est gardé que haché, affiché une fois, comparé par son empreinte.
 
+64. **Code des clients, projet par projet** (2026-12-18, v0.44.0, PRD J5-3 ; R281 et R307 restent
+    à trancher par le propriétaire : ces règles lui permettent de le faire projet par projet).
+    - `CODE_PROJECTS` : règles après l'adresse (`|client`, `|europe`, `|max=N`, `|pr=draft|ready|off`,
+      `|gitlab`). `europe` : `code-start` refuse (Claude Code tourne chez Anthropic, hors d'Europe).
+      `client` : la consigne de la session commence par la règle de garder le code et les données dans
+      le dépôt (écrite par `code-start`, l'agent ne peut pas l'enlever), étiquette
+      `talixio.code-client`, et `code/lead` ne mêle pas ce code aux consignes d'autres projets.
+      `max=N` : plafond de sessions par projet, sous le même verrou que le plafond global.
+    - Merge requests GitLab par `open-pr.js` (FORGE=gitlab, API `https://<hôte>/api/v4`).
+    - `code-status` sans identifiant liste les projets et leurs règles (jamais le jeton).
+    - Revue de sécurité : une règle inconnue est refusée (pas d'option silencieuse) ; le chemin
+      GitLab est vérifié segment par segment (`.`/`..` refusés) avant tout appel ; le jeton ne part
+      que vers l'hôte du projet ; `TALIXIO_CODE_DOCKER` (doublure de docker pour les tests) ne peut
+      venir ni d'un agent ni d'un modèle, le maître vidant l'environnement des commandes
+      (`spawn::SAFE_ENV`). Limite dite : la règle `client` est une consigne pour le modèle, pas une
+      barrière ; la barrière reste l'isolement de la session (conteneur, réseau limité par
+      `CODE_EGRESS_HOSTS`, jeton hors de portée). Tests : `tests/code_start.rs`, `tests/code_pr.rs`.
+
 ## 5. Architecture
 
 ```
