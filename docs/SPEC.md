@@ -1240,6 +1240,25 @@ Demandé le 2026-11-20. Rien n'est codé.
       publication (ou `--from-source`). Test : `tests/setup_scripts.rs` ; essai de
       `fleet-secrets.sh` et `fleet-check.sh` contre un vrai maître local.
 
+62. **Objectif de développement de bout en bout** (2026-12-18, v0.42.0, demande du coordinateur :
+    « lance un objectif de dev sur le projet X » à la voix → sessions Fleet → suivi → PR → compte
+    rendu parlé).
+    - Paquet `code` v5 : `CODE_OPEN_PR` (`draft`, `ready` ou `off`, réglage de l'opérateur) ; après la
+      poussée, le script de session (root) ouvre la pull request de la branche sur GitHub avec le jeton
+      git (`open-pr.js` : lecture des PR ouvertes de la branche, réutilisée s'il y en a une ; lecture
+      de la branche par défaut ; une création). La ligne `pull request: <adresse>` s'ajoute au
+      résultat de la session.
+    - Rôle `code/lead` : un objectif de développement se suit sur une seule branche, session après
+      session, jusqu'au critère de fin, au plus le nombre de sessions donné (3 par défaut) ; le compte
+      rendu finit par trois phrases courtes à lire à voix haute, adresse de la PR comprise.
+    - Revue de sécurité : le jeton reste dans le fichier de root, n'est lu que par `open-pr.js` (lancé
+      par root, jamais par Claude Code) et n'est envoyé qu'à l'API GitHub (`TALIXIO_CODE_GITHUB_API`
+      ne sert qu'aux tests, posé par l'opérateur) ; propriétaire, dépôt et branche vérifiés par motif
+      avant tout appel (une branche ne peut pas détourner l'adresse) ; aucune fusion, fermeture ni
+      modification de PR ; la branche par défaut n'est jamais la tête ; ce que renvoie GitHub est
+      réduit à de l'ASCII imprimable et tronqué. Le jeton doit avoir « pull requests: write » : la
+      protection de la branche principale reste la vraie barrière. Test : `tests/code_pr.rs`.
+
 ## 5. Architecture
 
 ```

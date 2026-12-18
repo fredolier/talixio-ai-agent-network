@@ -44,6 +44,9 @@ objective into sessions, follows them and reports the branches to review.
      of its agent board, from Pilotage → Agents → Connect a machine): each session then shows on
      the assistant's board and burndown, with its brief, its result and its branch. The script
      posts these as root; Claude Code never sees that token.
+   - Optional: `CODE_OPEN_PR` (`draft` or `ready`, GitHub addresses only): after the push, the script
+     opens the branch's pull request, or finds the one already open, with the same git token (which
+     then needs "pull requests: write"). It never merges. The result ends with `pull request: <url>`.
    - Optional: `CODE_EGRESS_HOSTS` restricts where a session may connect: a comma-separated list of
      `host`, `host:port` or `.domain` (every name under it), port 443 unless written, for example
      `registry.npmjs.org,.pypi.org,files.pythonhosted.org`. `api.anthropic.com` is always added.

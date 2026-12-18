@@ -24,7 +24,7 @@ result() {
     [ -n "${2:-}" ] && echo "$2"
 }
 
-url=""; branch=""; minutes=120; gittoken=""; claudetoken=""; session=""; project=""; boardurl=""; boardtoken=""; continue=0; egress=""
+url=""; branch=""; minutes=120; gittoken=""; claudetoken=""; session=""; project=""; boardurl=""; boardtoken=""; continue=0; egress=""; openpr=""
 while IFS='=' read -r key value; do
     case "$key" in
         CODE_REPO_URL) url="$value" ;;
@@ -38,6 +38,7 @@ while IFS='=' read -r key value; do
         CODE_BOARD_URL) boardurl="$value" ;;
         CODE_BOARD_TOKEN) boardtoken="$value" ;;
         CODE_EGRESS_HOSTS) egress="$value" ;;
+        CODE_OPEN_PR) [[ "$value" =~ ^(draft|ready)$ ]] && openpr="$value" ;;
     esac
 done < "$S/session.env"
 rm -f "$S/session.env"
@@ -192,6 +193,13 @@ if [ -n "$commits" ]; then
     # from root's copy, to an explicit address, one refspec: this branch, never forced, never another
     if git_root -C "$R" push --quiet --no-verify "$url" "refs/heads/$branch:refs/heads/$branch" 2>"$S/push.err"; then
         pushed="pushed to $branch"
+        # the pull request (CODE_OPEN_PR, GitHub only): root's token, from this script, never Claude Code's
+        if [ -n "$openpr" ] && [[ "$url" =~ ^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$ ]]; then
+            pr="$(OWNER="${BASH_REMATCH[1]}" REPO="${BASH_REMATCH[2]%.git}" BRANCH="$branch" DRAFT="$openpr" TOKEN_FILE="$S/git-token" \
+                BRIEF="$S/brief.md" ANSWER="$S/claude.json" API="${TALIXIO_CODE_GITHUB_API:-https://api.github.com}" \
+                node "${TALIXIO_CODE_OPEN_PR:-/usr/local/lib/talixio/open-pr.js}" 2>/dev/null | tr -c '\12\40-\176' '?' | head -n 1)"
+            [ -n "$pr" ] && pushed="$pushed; $pr"
+        fi
     else
         pushed="push refused: $(tail -n 3 "$S/push.err" | tr -c '\12\40-\176' '?')"
     fi
