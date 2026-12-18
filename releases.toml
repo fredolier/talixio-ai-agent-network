@@ -7,7 +7,7 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
-version = "0.46.1"
+version = "0.48.1"
 date = "2026-12-18"
 title = "Le paquet code sur une machine sans GNU timeout"
 summary = "Les commandes du paquet `code` ne supposent plus la commande `timeout` de GNU (absente de macOS)."
@@ -17,7 +17,7 @@ kind = "correction"
 text = "Paquet `code` : sans `timeout` (macOS), l'attente de Docker part sans limite de temps au lieu d'échouer en « Docker does not answer » ; la doublure de docker de `tests/code_start.rs` n'utilise plus `seq` (sur macOS, `seq 0` compte à rebours et inventait deux sessions). `code-start` et `code-status` tournent aussi avec le bash 3.2 de macOS (un tableau vide n'y est plus « non défini »)."
 
 [[release]]
-version = "0.46.0"
+version = "0.48.0"
 date = "2026-12-18"
 title = "Le pilote infra"
 summary = "L'équipe lit les machines du parc (santé, mises à jour, services, sauvegardes, CVE) et propose les actions ; la personne les approuve dans l'assistant."
@@ -29,6 +29,28 @@ text = "Paquet embarqué `infra` : `infra-state` et `infra-cve` lisent le collec
 [[release.changes]]
 kind = "attention"
 text = "Sur le maître : secret `INFRA_MONIT_TOKEN` (un jeton de lecture du collecteur, jamais celui d'opérateur de talixio-cli) et réglage `INFRA_MONIT_URL`."
+
+[[release]]
+version = "0.47.0"
+date = "2026-12-18"
+title = "Mastodon, Bluesky et la lettre d'information"
+summary = "Le rôle qui publie poste aussi sur Mastodon et Bluesky, et envoie la lettre d'information aux seules personnes qui l'ont demandée."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `publish` v3 : commandes `mastodon-post` et `bluesky-post` (mêmes règles que LinkedIn : plafond par jour, jamais deux fois le même texte, journal, essai à blanc ; liens et mots-dièse cliquables sur Bluesky)."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Commande `mail-campaign` : une lettre en texte brut, un courriel par personne, vers la liste d'inscrits tenue par l'opérateur moins les désinscrits ; une campagne par jour, plafond de taille, ligne et en-tête de désinscription."
+
+[[release.changes]]
+kind = "sécurité"
+text = "La liste des destinataires et celle des désinscrits ne viennent jamais d'un agent : fichiers de l'opérateur, refusés s'ils sont des liens ou modifiables par d'autres. Aucun mot de passe sur une connexion non chiffrée, sauf vers un relais sur la machine même."
+
+[[release.changes]]
+kind = "attention"
+text = "Sur le maître : secrets `PUBLISH_MASTODON_TOKEN`, `PUBLISH_BLUESKY_PASSWORD` (mot de passe d'application), `PUBLISH_MAIL_PASSWORD` et leurs réglages (voir le guide du paquet). Le rôle `publish/publisher` reçoit les trois commandes."
 
 [[release]]
 version = "0.45.0"

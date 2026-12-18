@@ -1301,7 +1301,7 @@ Demandé le 2026-11-20. Rien n'est codé.
       tronqué, présentée comme matière et jamais comme consigne ; le jeton de lecture est distinct du
       secret de publication. Tests : `tests/publish_pack.rs`.
 
-66. **Pilote infra : le parc lu par l'équipe** (2026-12-18, v0.46.0, PRD J5-1 ; côté assistant 1.209.0 ; voie debian :
+66. **Pilote infra : le parc lu par l'équipe** (2026-12-18, v0.48.0, PRD J5-1 ; côté assistant 1.209.0 ; voie debian :
     collecteur talixio-monit, actions par talixio-cli).
     - Paquet embarqué `infra` : `infra-state [machine]` (santé, mises à jour, services en échec, redémarrage,
       sauvegarde) et `infra-cve [machine]` lisent le collecteur avec un jeton de lecture (`INFRA_MONIT_TOKEN`,
@@ -1315,6 +1315,36 @@ Demandé le 2026-11-20. Rien n'est codé.
       textes rendus imprimables et tronqués, présentés comme matière ; un nom de machine ou un motif écrit dans le
       collecteur ne peut pas devenir une action sans passer par la simulation et l'accord de la personne.
       Tests : `tests/infra_pack.rs`.
+
+67. **Mastodon, Bluesky et la lettre d'information** (2026-12-18, v0.47.0, PRD J5-4d ; J5-4a, la publication
+    différée et annulable, est faite côté assistant 1.206.0 sans nouvelle surface de Fleet).
+    - Paquet `publish` v3 : `mastodon-post <fichier>` (`POST /api/v1/statuses`, jeton de l'opérateur,
+      `Idempotency-Key`), `bluesky-post <fichier>` (session par mot de passe d'application, puis
+      `com.atproto.repo.createRecord` ; liens et mots-dièse en facettes, positions en octets),
+      `mail-campaign <fichier>` (lettre en texte brut, sujet = première ligne « # … »). Le rôle
+      `publish/publisher` reçoit les trois, avec la consigne de ne publier que sur les canaux nommés
+      par son parent et de ne jamais ajouter, demander ni deviner une adresse.
+    - Revue de sécurité (nouvelle surface : trois commandes sortantes). Ce que l'agent choisit : le
+      texte seul ; serveur, compte, liste et plafonds sont de l'opérateur (secrets et réglages de ces
+      commandes). Adresses des serveurs : https sans chemin, ou http sur 127.0.0.1 seulement ; aucune
+      redirection suivie (le jeton ne part que vers l'adresse dite) ; réponses lues jusqu'à 256 Kio,
+      lien rendu vérifié avant d'être affiché. Courriel : destinataires lus dans
+      `PUBLISH_MAIL_LIST` moins `PUBLISH_MAIL_SUPPRESS`, fichiers ouverts sans suivre de lien,
+      refusés s'ils sont modifiables par le groupe ou les autres ou n'appartiennent ni à l'utilisateur
+      qui lance la commande ni à root (un agent qui écrirait une ligne choisirait les destinataires) ;
+      un courriel par personne (aucune adresse vue par une autre) ; en-têtes posés par
+      `EmailMessage`, sujet ramené à une ligne imprimable, `=?` neutralisé, le texte ne peut pas
+      ajouter d'en-tête (testé avec une ligne `Bcc:` dans le corps) ; texte brut seulement, pas de
+      HTML ni de pièce jointe ; une campagne par jour, jamais deux fois le même texte (journal sous
+      verrou, écrit même après un envoi interrompu), plafond `PUBLISH_MAIL_MAX` (200) au-delà duquel
+      rien ne part, un courriel par seconde vers un serveur distant ; STARTTLS exigé, mot de passe
+      jamais en clair, sauf relais local sans mot de passe ; erreurs du serveur réduites à leur code
+      ou leur type (une réponse pourrait répéter le secret). Limites dites : le consentement des
+      inscrits est la responsabilité de l'opérateur (la commande ne le prouve pas) ; la désinscription
+      se fait par réponse au courriel (pas de lien en un clic, RFC 8058) et c'est l'assistant ou la
+      personne qui l'inscrit dans la liste des désinscrits ; la limite de Bluesky est comptée en
+      caractères (jamais moins que les graphèmes). Tests : `tests/publish_pack.rs` (faux serveurs
+      Mastodon, Bluesky et SMTP local).
 
 ## 5. Architecture
 
