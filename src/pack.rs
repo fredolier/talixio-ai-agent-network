@@ -140,6 +140,14 @@ const EMBEDDED: &[(&str, Files)] = &[(
         ("Dockerfile", include_bytes!("../packs/infra/Dockerfile")),
     ],
 ), (
+    "prospect",
+    &[
+        (MANIFEST, include_bytes!("../packs/prospect/pack.toml")),
+        ("guide.md", include_bytes!("../packs/prospect/guide.md")),
+        ("company-search", include_bytes!("../packs/prospect/company-search")),
+        ("Dockerfile", include_bytes!("../packs/prospect/Dockerfile")),
+    ],
+), (
     "oversight",
     &[
         (MANIFEST, include_bytes!("../packs/oversight/pack.toml")),
@@ -904,6 +912,10 @@ mod tests {
         let infra = packs.iter().find(|p| p.manifest.name == "infra").expect("infra pack");
         assert!(infra.manifest.commands.iter().all(|c| ["infra-state", "infra-cve"].contains(&c.program.as_str()) && c.secrets == ["INFRA_MONIT_TOKEN"] && !c.approval));
         assert!(infra.manifest.roles.len() == 1 && infra.manifest.roles[0].commands == ["infra-state", "infra-cve"]);
+        // looking for prospects: one read-only command without secret, one role that only proposes
+        let prospect = packs.iter().find(|p| p.manifest.name == "prospect").expect("prospect pack");
+        assert!(prospect.manifest.commands.iter().all(|c| c.program == "company-search" && c.secrets.is_empty() && c.env.is_empty() && !c.approval));
+        assert!(prospect.manifest.roles.len() == 1 && prospect.manifest.roles[0].commands == ["company-search"]);
         // auditor agents: one role, no command, so no right over the agents it audits
         let oversight = packs.iter().find(|p| p.manifest.name == "oversight").expect("oversight pack");
         assert!(oversight.manifest.commands.is_empty() && oversight.manifest.roles.len() == 1 && oversight.manifest.roles[0].commands.is_empty());

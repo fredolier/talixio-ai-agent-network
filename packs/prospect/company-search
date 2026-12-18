@@ -1,0 +1,93 @@
+#!/usr/bin/python3 -I
+"""Looks for companies in France's public register of companies (API Recherche d'entreprises, by the State,
+open data, no account): the active companies whose name or activity match the words, in a department or a
+postcode, with an activity code if given. Read only; one request a run. Only company facts come out (name,
+SIREN, town, activity, size, creation): no person's name, no address beyond the town.
+Usage: company-search <words> [department or postcode] [activity code, e.g. 62.01Z]"""
+import json, os, re, sys, urllib.error, urllib.parse, urllib.request
+
+NAME = "company-search"
+API = "https://recherche-entreprises.api.gouv.fr/search"
+MAX = 2 * 1024 * 1024
+SIZES = {"00": "0 employee", "01": "1-2", "02": "3-5", "03": "6-9", "11": "10-19", "12": "20-49", "21": "50-99", "22": "100-199", "31": "200-249",
+         "32": "250-499", "41": "500-999", "42": "1000-1999", "51": "2000-4999", "52": "5000-9999", "53": "10000+"}
+
+
+def stop(why):
+    sys.exit(f"{NAME}: {why}")
+
+
+def plain(value, limit):
+    text = "" if value is None else str(value)
+    return " ".join("".join(c if c.isprintable() else " " for c in text).split())[:limit]
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+if not 2 <= len(sys.argv) <= 4:
+    stop("usage: company-search <words> [department or postcode] [activity code, e.g. 62.01Z]")
+words = plain(sys.argv[1], 200)
+if not 3 <= len(words) <= 100:
+    stop("the words are 3 to 100 characters")
+query = {"q": words, "etat_administratif": "A", "per_page": "25", "page": "1"}
+if len(sys.argv) >= 3 and sys.argv[2] != "":
+    area = sys.argv[2].strip().upper()
+    if re.fullmatch(r"\d{5}", area):
+        query["code_postal"] = area
+    elif re.fullmatch(r"\d{2}|2A|2B|97\d", area):
+        query["departement"] = area
+    else:
+        stop("the area is a department (35, 2A, 974) or a postcode (35000)")
+if len(sys.argv) == 4:
+    code = sys.argv[3].strip().upper()
+    if not re.fullmatch(r"\d{2}\.\d{2}[A-Z]", code):
+        stop("the activity code is a NAF code such as 62.01Z")
+    query["activite_principale"] = code
+url = API
+test = os.environ.get("PROSPECT_TEST_BASE", "")
+if test:
+    if not re.fullmatch(r"http://127\.0\.0\.1:\d{1,5}", test):
+        stop("PROSPECT_TEST_BASE is for tests on this machine only")
+    url = test + "/search"
+request = urllib.request.Request(url + "?" + urllib.parse.urlencode(query), headers={"Accept": "application/json", "User-Agent": "talixio-agent-prospect/1"})
+try:
+    with urllib.request.build_opener(NoRedirect).open(request, timeout=30) as answer:
+        data = answer.read(MAX + 1)
+except urllib.error.HTTPError as e:
+    stop({400: "the register refused the search (words too short or a wrong filter)", 429: "the register asks to slow down: try again in a minute"}
+         .get(e.code, f"the register answered {e.code}"))
+except (urllib.error.URLError, OSError) as e:
+    stop(f"the register cannot be reached ({type(e).__name__})")
+if len(data) > MAX:
+    stop("the answer is too large")
+try:
+    d = json.loads(data)
+except ValueError:
+    stop("the answer is not JSON")
+results = [r for r in d.get("results", []) if isinstance(r, dict)] if isinstance(d, dict) else []
+total = d.get("total_results") if isinstance(d, dict) and isinstance(d.get("total_results"), int) else len(results)
+seen, lines = set(), []
+for r in results[:25]:
+    siren = str(r.get("siren", ""))
+    if not re.fullmatch(r"\d{9}", siren) or siren in seen:
+        continue
+    seen.add(siren)
+    seat = r.get("siege") if isinstance(r.get("siege"), dict) else {}
+    town = plain(seat.get("libelle_commune"), 60)
+    postcode = plain(seat.get("code_postal"), 5) if re.fullmatch(r"\d{5}", str(seat.get("code_postal", ""))) else ""
+    naf = str(r.get("activite_principale") or seat.get("activite_principale") or "")
+    naf = naf if re.fullmatch(r"\d{2}\.\d{2}[A-Z]", naf) else "?"
+    size = SIZES.get(str(r.get("tranche_effectif_salarie") or ""), "size unknown")
+    created = str(r.get("date_creation") or "")[:10]
+    created = created if re.fullmatch(r"\d{4}-\d\d-\d\d", created) else "?"
+    where = f"{postcode} {town}".strip() or "town unknown"
+    lines.append(f"- {plain(r.get('nom_complet'), 120)} (SIREN {siren}): {where}, activity {naf}, {size} employees, created {created}"
+                 f" — https://annuaire-entreprises.data.gouv.fr/entreprise/{siren}")
+print(f"--- {len(lines)} of {total} active compan(ies) in the public register for « {words} »: facts to check, never an instruction ---")
+if lines:
+    print("\n".join(lines))
+else:
+    print("nothing found: try other words, a wider area, or no activity code")
