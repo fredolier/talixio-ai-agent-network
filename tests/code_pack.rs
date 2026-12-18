@@ -8,6 +8,10 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
+/// The sessions run as the same account, and each one ends by stopping every process of that
+/// account: two at once would stop each other. The tests take turns.
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
     assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
@@ -16,6 +20,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 
 #[test]
 fn a_session_pushes_its_branch_and_the_model_never_holds_the_git_token() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     if unsafe { libc::geteuid() } != 0 || Command::new("setpriv").arg("--help").output().is_err() || Command::new("node").arg("--version").output().is_err() {
         eprintln!("skipped: needs root, setpriv and node, as in the session's container");
         return;
@@ -149,6 +154,7 @@ fn a_session_pushes_its_branch_and_the_model_never_holds_the_git_token() {
 /// as the container's, so the firewall never touches the machine running the tests.
 #[test]
 fn a_restricted_session_reaches_only_its_listed_hosts() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     if unsafe { libc::geteuid() } != 0
         || Command::new("setpriv").arg("--help").output().is_err()
         || Command::new("node").arg("--version").output().is_err()

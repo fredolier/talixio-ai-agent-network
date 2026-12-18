@@ -56,6 +56,9 @@ pub struct RootConfig {
     /// Peut être vide : les modèles s'activent alors depuis l'interface.
     #[serde(default)]
     pub models: BTreeMap<String, ModelConfig>,
+    /// Routes over several models: `[routes.smart] models = ["claude", "mistral-large"]`.
+    #[serde(default)]
+    pub routes: BTreeMap<String, RouteConfig>,
     #[serde(default)]
     pub capabilities: Capabilities,
     /// Cibles de déploiement : d'autres machines (SSH) ou des conteneurs (Docker).
@@ -371,6 +374,27 @@ pub struct ModelConfig {
     pub vision: bool,
     /// `speech` : la voix employée quand l'agent n'en demande pas.
     pub voice: Option<String>,
+    /// Daily cap (UTC) on calls to this model; past it, a route goes to its next model and a
+    /// direct call is refused until the next day.
+    pub max_calls_per_day: Option<u64>,
+    /// Daily cap (UTC) on tokens (input and output) sent through this model.
+    pub max_tokens_per_day: Option<u64>,
+    /// Hosted and governed in Europe. Default: what the catalogue says of the provider that serves
+    /// its address (a model on this machine or the local network counts as European).
+    pub europe: Option<bool>,
+}
+
+/// A route (PRD: several providers, quotas, priorities, the EU rule): an alias that agents
+/// call like a model, answered by the first of its models that is allowed, under its daily cap
+/// and up; a model that fails hands over to the next.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RouteConfig {
+    /// Models (aliases of `[models]`, conversation models), in order of preference.
+    pub models: Vec<String>,
+    /// Only models hosted and governed in Europe answer (for a confidential client or project).
+    #[serde(default)]
+    pub europe_only: bool,
 }
 
 impl ModelConfig {
@@ -513,13 +537,33 @@ impl RootConfig {
                 bail!("le modèle du maître, « {} », doit tenir une conversation (nature llm)", cfg.model);
             }
         }
+        for (name, route) in &cfg.routes {
+            if name.is_empty() || name.len() > 40 || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.') {
+                bail!("[routes] : invalid route name « {name} » (letters, digits, - _ .)");
+            }
+            if cfg.models.contains_key(name) {
+                bail!("[routes.{name}] : a model already has this alias");
+            }
+            if route.models.is_empty() || route.models.len() > 8 {
+                bail!("[routes.{name}] : one to eight models");
+            }
+            for (i, alias) in route.models.iter().enumerate() {
+                let Some(model) = cfg.models.get(alias) else { bail!("[routes.{name}] : no model « {alias} » in [models]") };
+                if model.nature.as_deref().is_some_and(|n| n != "llm") {
+                    bail!("[routes.{name}] : « {alias} » does not hold a conversation (nature llm)");
+                }
+                if route.models[..i].contains(alias) {
+                    bail!("[routes.{name}] : « {alias} » is listed twice");
+                }
+            }
+        }
         if cfg.capabilities.models.is_empty() {
-            cfg.capabilities.models = cfg.models.keys().cloned().collect();
+            cfg.capabilities.models = cfg.models.keys().chain(cfg.routes.keys()).cloned().collect();
         }
         if cfg.models.contains_key("") {
             bail!("[models] : un modèle a besoin d'un alias");
         }
-        if let Some(unknown) = cfg.capabilities.models.iter().find(|m| !cfg.models.contains_key(*m)) {
+        if let Some(unknown) = cfg.capabilities.models.iter().find(|m| !cfg.models.contains_key(*m) && !cfg.routes.contains_key(*m)) {
             bail!("capabilities.models cite un modèle non défini : « {unknown} »");
         }
         // les dossiers accordés sont figés sur leur chemin réel, une fois pour toutes

@@ -157,6 +157,29 @@ async fn models(State(app): State<App>, headers: HeaderMap) -> Response {
     body["models"] = json!(catalog);
     // les alias activés depuis l'interface : eux seuls se désactivent d'ici
     body["activated"] = json!(crate::connect::activated());
+    // routes over several models, with each model's daily caps, what it took today and its region
+    if let Some(providers) = app.node.providers.as_ref() {
+        let today = app.node.store.spend(crate::now_ms() / 86_400_000);
+        let routes: Vec<Value> = providers
+            .routes()
+            .into_iter()
+            .map(|(name, route)| {
+                let models: Vec<Value> = route
+                    .models
+                    .iter()
+                    .map(|alias| {
+                        let limits = providers.candidates(alias).and_then(|(_, l)| l.into_iter().next()).map(|(_, l)| l).unwrap_or_default();
+                        let used = today.iter().find(|(_, l)| l.alias == *alias).map(|(_, l)| l.clone()).unwrap_or_default();
+                        json!({ "alias": alias, "europe": limits.europe, "calls_per_day": limits.calls_per_day, "tokens_per_day": limits.tokens_per_day,
+                                "calls_today": used.calls, "tokens_today": used.input + used.output,
+                                "at_cap": crate::model::over_cap(&limits, Some(&used)).is_some() })
+                    })
+                    .collect();
+                json!({ "name": name, "europe_only": route.europe_only, "models": models })
+            })
+            .collect();
+        body["routes"] = json!(routes);
+    }
     Json(body).into_response()
 }
 

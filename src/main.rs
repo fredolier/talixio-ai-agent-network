@@ -750,6 +750,7 @@ async fn run_root(config: &Path) -> Result<()> {
         max_per_day: cfg.claude_max_per_day,
     });
     let providers = Providers::from_config(&cfg.models)?;
+    providers.set_routes(&cfg.routes)?;
     let token = api_token(&cfg.state_dir)?;
     let (node, inbox) = Node::new_root(&cfg, providers).map_err(anyhow::Error::msg)?;
     talixio_agent::connect::restore(&node, &restored);

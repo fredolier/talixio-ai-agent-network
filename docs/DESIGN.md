@@ -195,6 +195,17 @@ sequenceDiagram
   nature (`capabilities.max_calls`); an absent nature means zero calls. A call that left for the
   provider is counted whether or not it succeeded, and is never retried. Inputs and outputs are
   bounded and checked (a returned image must be PNG, JPEG or WebP).
+- **Routes, daily caps and the EU rule.** A model may carry daily caps (`max_calls_per_day`,
+  `max_tokens_per_day`, UTC, counted from the master's spend) and a region (`europe`, by default
+  from the catalogue's provider for its address; this machine and the local network count as
+  Europe; the `claude` subscription does not). A route (`[routes.<name>]`, `models` in order of
+  preference, `europe_only`) is an alias granted and called like a model: the master tries its
+  models in order, passes over those at their cap or outside Europe when the route says Europe
+  only, hands over to the next when one fails (which then rests a minute), and counts the spend
+  under the model that answered. A routed call sends the plain conversation, never a provider's
+  own copy of an earlier answer (it may come from another API). `GET /api/models` shows each
+  route with its models' caps, use today and region. A direct call to a model past its cap is
+  refused until the next day.
 - **Provider errors stay in the master's journal**; children receive a neutral message
   (Decision 13). The master follows no redirect from any provider. Connectors: `anthropic`,
   `openai` (any OpenAI-compatible server), `elevenlabs`, `timesfm`, `systemone`, `claude-code`.
