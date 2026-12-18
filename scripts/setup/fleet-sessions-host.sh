@@ -76,7 +76,7 @@ echo "ok: $ACCOUNT runs containers"
 sessions=$(( (mem_gb - 2) / 4 )); [ $(( cpus / 2 )) -lt "$sessions" ] && sessions=$(( cpus / 2 ))
 [ "$sessions" -lt 1 ] && sessions=1
 [ "$sessions" -gt 4 ] && sessions=4
-port="$(sshd -T 2>/dev/null | awk '/^port / { print $2; exit }')"
+port="$(sshd -T 2>/dev/null | awk '/^port / && !p { print $2; p = 1 }')"   # no early exit: sshd would die of SIGPIPE under pipefail
 ip4="$(hostname -I | awk '{ print $1 }')"
 hostkey="$(awk '{ print $1" "$2 }' /etc/ssh/ssh_host_ed25519_key.pub)"
 cat <<DONE
