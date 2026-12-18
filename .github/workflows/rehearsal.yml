@@ -1,0 +1,36 @@
+# Rehearsal of the weekend's installation on a disposable runner: the setup scripts as Fred runs them, a real Docker,
+# a real code session in a real container, through to a draft merge request on a stand-in forge
+# (scripts/ci/rehearsal/rehearse.sh). Slow (it builds the master from source, then the session image): run when the
+# setup scripts or the code pack change, and on demand.
+name: rehearsal
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "scripts/setup/**"
+      - "scripts/ci/rehearsal/**"
+      - "packs/code/**"
+      - ".github/workflows/rehearsal.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  weekend-install:
+    name: installation du week-end, de bout en bout
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: rehearse
+        env:
+          FLEET_BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: sudo --preserve-env=FLEET_BRANCH bash scripts/ci/rehearsal/rehearse.sh
+      - name: keep what the stand-ins saw
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rehearsal
+          path: /tmp/rehearsal/*.jsonl
+          if-no-files-found: ignore
