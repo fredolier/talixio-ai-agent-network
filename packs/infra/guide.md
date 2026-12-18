@@ -18,7 +18,7 @@ second fleet (a client's), install the pack a second time under another name wit
 
 ## Actions stay with the person
 
-The pack has no command that acts. The assistant (Talixio AI assistant 1.208.0 and later) gives the team a mission for
+The pack has no command that acts. The assistant (Talixio AI assistant 1.209.0 and later) gives the team a mission for
 `infra/watcher` when a machine turns CRITICAL, reads the `Proposed action:` lines of its result, and offers each one to
 the person: « prépare l'action 1 » simulates it on the machines with talixio-cli (`infra_plan`), and carrying it out
 always asks the person (`infra_execute`). talixio-cli's operator token never reaches the team.
