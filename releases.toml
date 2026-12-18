@@ -7,6 +7,20 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.40.0"
+date = "2026-12-18"
+title = "Les publications du pilote Business"
+summary = "Le paquet `publish` publie seul sur LinkedIn et sur le site, dans un plafond par jour, jamais deux fois le même texte."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet embarqué `publish` : `linkedin-post` (un post LinkedIn, avec un lien en option), `site-publish` (un article WordPress ou par webhook signé) et rôle `publish/publisher`. Sans accord humain, selon la règle du propriétaire ; plafond `PUBLISH_MAX_PER_DAY` (2), journal, essai à blanc `PUBLISH_DRY_RUN=1`."
+
+[[release.changes]]
+kind = "attention"
+text = "Placer `PUBLISH_STATE_DIR` (le journal qui compte les publications) hors des dossiers qu'un agent peut écrire."
+
+[[release]]
 version = "0.39.0"
 date = "2026-12-18"
 title = "La bibliothèque de l'assistant comme mémoire de l'équipe"

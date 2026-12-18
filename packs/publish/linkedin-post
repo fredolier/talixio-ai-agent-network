@@ -1,0 +1,147 @@
+#!/usr/bin/python3 -I
+"""Publishes one post on LinkedIn, as the member or the company page the operator chose.
+The text is the caller's (a file it may read); who posts, and with which token, is the operator's.
+Publishing is autonomous (the person's rule for LinkedIn and the site), within a cap a day; the
+same text is never posted twice. Each post is written to the journal.
+Usage: linkedin-post <text file> [https link]
+A first line "# Title" with a link makes a link post titled so; the rest is the post's text."""
+import fcntl, hashlib, json, os, re, stat, sys, time, urllib.error, urllib.request
+
+NAME = "linkedin-post"
+MAX_FILE = 64 * 1024
+MAX_TEXT = 3000            # LinkedIn's limit for a post's commentary
+VERSION = os.environ.get("PUBLISH_LINKEDIN_VERSION", "202611")
+
+
+def stop(why):
+    sys.exit(f"{NAME}: {why}")
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def read_text(path):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        stop("the file cannot be opened (a link is refused)")
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        stop("not a plain file")
+    with os.fdopen(fd, "rb") as f:
+        data = f.read(MAX_FILE + 1)
+    if len(data) > MAX_FILE:
+        stop("the file is too long for a post")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        stop("not a text file")
+    return "".join(c if c.isprintable() or c in "\n" else " " for c in text.replace("\r\n", "\n").replace("\t", " ")).strip()
+
+
+def little_text(text):
+    """LinkedIn reads its "little text" markup in a post: mentions, links and templates are escaped,
+    a hashtag (#word) stays a hashtag."""
+    out = []
+    for i, c in enumerate(text):
+        if c == "#" and i + 1 < len(text) and (text[i + 1].isalnum() or text[i + 1] == "_") and (i == 0 or not text[i - 1].isalnum()):
+            out.append(c)
+        elif c in "\\|{}@[]()<>#*_~":
+            out.append("\\" + c)
+        else:
+            out.append(c)
+    return "".join(out)
+
+
+def journal(kind, digest):
+    """The day's posts of this kind, and a lock held until the end: two runs cannot both pass the cap."""
+    folder = os.environ.get("PUBLISH_STATE_DIR") or os.path.join(os.environ.get("HOME") or "/tmp", ".talixio-publish")
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    path = os.path.join(folder, "journal.jsonl")
+    f = open(path, "a+", encoding="utf-8")
+    fcntl.flock(f, fcntl.LOCK_EX)
+    f.seek(0)
+    lines = []
+    for line in f.read().splitlines()[-2000:]:
+        try:
+            lines.append(json.loads(line))
+        except ValueError:
+            pass
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    if any(e.get("sha256") == digest for e in lines):
+        stop("this very text was already published: nothing is posted twice")
+    today = sum(1 for e in lines if e.get("kind") == kind and str(e.get("at", "")).startswith(day))
+    try:
+        cap = int(os.environ.get("PUBLISH_MAX_PER_DAY", "2"))
+    except ValueError:
+        cap = 2
+    if today >= cap:
+        stop(f"{today} {kind} post(s) already today, the cap the operator set (PUBLISH_MAX_PER_DAY={cap}): try tomorrow")
+    return f
+
+
+def record(f, entry):
+    entry["at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    f.flush()
+    f.close()
+
+
+if len(sys.argv) not in (2, 3):
+    stop("usage: linkedin-post <text file> [https link]")
+token, author = os.environ.get("PUBLISH_LINKEDIN_TOKEN", ""), os.environ.get("PUBLISH_LINKEDIN_AUTHOR", "")
+if not token or not author:
+    stop("LinkedIn was not given to this command (the operator adds PUBLISH_LINKEDIN_TOKEN as a secret and PUBLISH_LINKEDIN_AUTHOR on the master)")
+if not re.fullmatch(r"urn:li:(person|organization):[A-Za-z0-9_-]{1,64}", author):
+    stop("PUBLISH_LINKEDIN_AUTHOR must be urn:li:person:<id> or urn:li:organization:<id>")
+api = os.environ.get("PUBLISH_LINKEDIN_API", "https://api.linkedin.com").rstrip("/")
+if not re.fullmatch(r"https://api\.linkedin\.com|http://127\.0\.0\.1:\d{1,5}", api):
+    stop("PUBLISH_LINKEDIN_API can only be LinkedIn's own address")
+if not re.fullmatch(r"20\d{4}", VERSION):
+    stop("PUBLISH_LINKEDIN_VERSION is YYYYMM")
+text = read_text(sys.argv[1])
+link = sys.argv[2].strip() if len(sys.argv) == 3 else ""
+title = ""
+if link:
+    if not re.fullmatch(r"https://[a-z0-9.-]+\.[a-z]{2,}(:\d{1,5})?(/[\x21-\x7e]*)?", link) or len(link) > 1000:
+        stop("the link must be an https address")
+    m = re.match(r"# +([^\n]+)\n?", text)
+    if m:
+        title, text = m.group(1).strip()[:200], text[m.end():].strip()
+    title = title or re.sub(r"^https://([^/:]+).*$", r"\1", link)
+if not text:
+    stop("the post has no text")
+if len(text) > MAX_TEXT:
+    stop(f"the post is {len(text)} characters, LinkedIn takes {MAX_TEXT}: shorten it")
+digest = hashlib.sha256(f"linkedin\n{link}\n{text}".encode()).hexdigest()
+f = journal("linkedin", digest)
+body = {"author": author, "commentary": little_text(text), "visibility": "PUBLIC",
+        "distribution": {"feedDistribution": "MAIN_FEED", "targetEntities": [], "thirdPartyDistributionChannels": []},
+        "lifecycleState": "PUBLISHED", "isReshareDisabledByAuthor": False}
+if link:
+    body["content"] = {"article": {"source": link, "title": title}}
+if os.environ.get("PUBLISH_DRY_RUN") == "1":
+    f.close()
+    print(f"not published (PUBLISH_DRY_RUN=1): {len(text)} characters as {author}" + (f", link {link}" if link else ""))
+    sys.exit(0)
+request = urllib.request.Request(api + "/rest/posts", data=json.dumps(body, ensure_ascii=False).encode(), method="POST",
+                                 headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json", "LinkedIn-Version": VERSION,
+                                          "X-Restli-Protocol-Version": "2.0.0", "User-Agent": "talixio-publish/1"})
+try:
+    with urllib.request.build_opener(NoRedirect, urllib.request.ProxyHandler({}) if api.startswith("http://") else urllib.request.ProxyHandler()).open(request, timeout=30) as answer:
+        post = answer.headers.get("x-restli-id", "")
+except urllib.error.HTTPError as e:
+    f.close()
+    try:
+        why = str(json.loads(e.read(4096)).get("message", ""))[:200]
+    except ValueError:
+        why = ""
+    stop({401: "LinkedIn refused the token (expired? a member token lasts 60 days)", 403: "the token may not post as this author (w_member_social or w_organization_social)",
+          422: f"LinkedIn refused the post: {why}", 429: "LinkedIn says too many posts: try later"}.get(e.code, f"not published: LinkedIn answered {e.code}"))
+except Exception as e:
+    f.close()
+    stop("not published: " + type(getattr(e, "reason", e)).__name__)
+post = post if re.fullmatch(r"urn:li:(share|ugcPost):\d{1,30}", post) else ""
+record(f, {"kind": "linkedin", "sha256": digest, "id": post, "author": author, "chars": len(text), "link": link})
+print(f"published on LinkedIn as {author}: {len(text)} characters" + (f", link {link}" if link else "") + (f" (https://www.linkedin.com/feed/update/{post}/)" if post else ""))

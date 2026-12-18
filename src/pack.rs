@@ -108,6 +108,15 @@ const EMBEDDED: &[(&str, Files)] = &[(
         ("Dockerfile", include_bytes!("../packs/assistant/Dockerfile")),
     ],
 ), (
+    "publish",
+    &[
+        (MANIFEST, include_bytes!("../packs/publish/pack.toml")),
+        ("guide.md", include_bytes!("../packs/publish/guide.md")),
+        ("linkedin-post", include_bytes!("../packs/publish/linkedin-post")),
+        ("site-publish", include_bytes!("../packs/publish/site-publish")),
+        ("Dockerfile", include_bytes!("../packs/publish/Dockerfile")),
+    ],
+), (
     "oversight",
     &[
         (MANIFEST, include_bytes!("../packs/oversight/pack.toml")),
@@ -860,6 +869,10 @@ mod tests {
         // the assistant's library: one read-only command, its token given to that command alone
         let assistant = packs.iter().find(|p| p.manifest.name == "assistant").expect("assistant pack");
         assert!(assistant.manifest.commands.iter().all(|c| c.program == "assistant-library" && c.secrets == ["ASSISTANT_LIBRARY_TOKEN"]));
+        // the Business pilot's publications: no approval (the person's rule), each secret given to its command alone
+        let publish = packs.iter().find(|p| p.manifest.name == "publish").expect("publish pack");
+        assert!(publish.manifest.commands.iter().all(|c| !c.approval && c.secrets.len() == 1 && c.args[0] == "{read}"));
+        assert!(publish.manifest.roles.iter().any(|r| r.name == "publisher" && r.commands == ["linkedin-post", "site-publish"]));
         // auditor agents: one role, no command, so no right over the agents it audits
         let oversight = packs.iter().find(|p| p.manifest.name == "oversight").expect("oversight pack");
         assert!(oversight.manifest.commands.is_empty() && oversight.manifest.roles.len() == 1 && oversight.manifest.roles[0].commands.is_empty());
