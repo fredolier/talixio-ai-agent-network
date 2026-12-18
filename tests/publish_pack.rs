@@ -1,6 +1,8 @@
 //! The "publish" pack: `linkedin-post` and `site-publish` publish on their own (the person's rule
 //! for LinkedIn and the sites), within a cap a day, never the same text twice, journaled. Run
 //! against stand-ins for LinkedIn's `/rest/posts`, a WordPress site and a signed webhook.
+// the packs' commands are Python scripts run by their shebang, on the Linux hosts and images that run agents
+#![cfg(unix)]
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};

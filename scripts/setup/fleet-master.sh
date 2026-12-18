@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# Sets up the master of a Talixio Agent Network on a Debian or Ubuntu machine (a small VM is enough),
+# as a service under its dedicated account, with the packs for code sessions, the assistant's
+# library, publishing, watching and auditing. Run as root; running it again is safe.
+#
+#   sudo bash fleet-master.sh                  # the release that matches this script, or newer
+#   sudo bash fleet-master.sh --from-source    # build it here when no such release is published yet
+#
+# At the end it prints what to copy into the assistant (address, token, certificate fingerprint)
+# and the ssh public key to give the machine that runs the code sessions (fleet-sessions-host.sh).
+# Nothing secret leaves this machine: the token and the private key stay in /root/fleet-setup.
+set -euo pipefail
+
+NEED="0.41.0"                       # the first version with every pack this setup installs
+REPO="fredolier/talixio-ai-agent-network"
+BRANCH="${FLEET_BRANCH:-claude/festive-einstein-nmuytx}"   # for --from-source
+PACKS=(code assistant watch oversight publish)
+SETUP=/root/fleet-setup
+EXE=/opt/talixio/talixio-agent
+CONFIG=/etc/talixio/talixio.toml
+STATE=/var/lib/talixio/.talixio
+ACCOUNT=talixio-agent
+PORT=7700
+
+from_source=0
+for a in "$@"; do
+    case "$a" in
+        --from-source) from_source=1 ;;
+        -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+        *) echo "unknown option: $a" >&2; exit 2 ;;
+    esac
+done
+
+say() { printf '\n== %s\n' "$*"; }
+die() { printf 'STOP: %s\n' "$*" >&2; exit 1; }
+newer_or_same() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n1)" = "$2" ]; }   # $1 >= $2
+
+say "Checks"
+[ "$(id -u)" = 0 ] || die "run as root (sudo bash $0)"
+[ "$(uname -s)" = Linux ] || die "Linux only"
+command -v systemctl >/dev/null || die "systemd is needed (the master runs as a service)"
+command -v apt-get >/dev/null || die "this script uses apt-get (Debian or Ubuntu)"
+mem_mb=$(awk '/MemTotal/ { print int($2 / 1024) }' /proc/meminfo)
+[ "$mem_mb" -ge 900 ] || die "at least 1 GB of memory is needed (found ${mem_mb} MB)"
+if ss -ltn 2>/dev/null | awk '{ print $4 }' | grep -q ":$PORT\$" && ! systemctl is-active -q "$ACCOUNT" 2>/dev/null; then
+    die "port $PORT is already taken by another program"
+fi
+echo "ok: Linux $(uname -m), ${mem_mb} MB, systemd, apt"
+
+say "Tools the packs use (curl, ssh, python3)"
+DEBIAN_FRONTEND=noninteractive apt-get update -qq
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates openssh-client python3 >/dev/null
+install -d -m 700 "$SETUP" "$SETUP/bin"
+
+say "The talixio-agent executable (version $NEED or newer)"
+have=""
+[ -x "$EXE" ] && have="$("$EXE" --version | awk '{ print $2 }')"
+if [ -n "$have" ] && newer_or_same "$have" "$NEED"; then
+    echo "ok: installed $have"
+    bin="$EXE"
+else
+    latest="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))' 2>/dev/null || true)"
+    if [ -n "$latest" ] && newer_or_same "$latest" "$NEED"; then
+        curl -fsSL "https://github.com/$REPO/releases/download/v$latest/install.sh" -o "$SETUP/install.sh"
+        TALIXIO_VERSION="$latest" TALIXIO_INSTALL_DIR="$SETUP/bin" sh "$SETUP/install.sh"
+    elif [ "$from_source" = 1 ]; then
+        echo "no release $NEED yet (latest: ${latest:-none}): building from $BRANCH, about 15 minutes"
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq build-essential git pkg-config >/dev/null
+        [ -x /root/.cargo/bin/cargo ] || curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal >/dev/null
+        rm -rf "$SETUP/src"
+        git clone -q --depth 1 --branch "$BRANCH" "https://github.com/$REPO.git" "$SETUP/src"
+        (cd "$SETUP/src" && /root/.cargo/bin/cargo build --release --locked -q)
+        install -m 755 "$SETUP/src/target/release/talixio-agent" "$SETUP/bin/talixio-agent"
+    else
+        die "the latest published release is ${latest:-none}, older than $NEED. Publish one (Actions → release → Run workflow, after scripts/publier-main.sh), or run again with --from-source"
+    fi
+    bin="$SETUP/bin/talixio-agent"
+    got="$("$bin" --version | awk '{ print $2 }')"
+    newer_or_same "$got" "$NEED" || die "got version $got, $NEED is needed"
+    echo "ok: $got"
+fi
+
+say "Configuration"
+if [ -f "$CONFIG" ]; then
+    echo "kept: $CONFIG (already there)"
+    cfg="$CONFIG"
+else
+    cfg="$SETUP/talixio.toml"
+    cat > "$cfg" <<'TOML'
+# The master of the person's agent team, set up by fleet-master.sh. Models and providers are
+# connected from the master's web interface (Models), keys stay in its state directory.
+name = "fleet"
+role = "orchestrator"
+instructions = """
+You lead the person's agent team. Give each mission to a specialised agent with the fewest rights it needs,
+follow it, and report what was done with its evidence. Code goes through the code pack's sessions,
+never through you.
+"""
+# reachable by the assistant on the local network; never open this port to the internet
+listen = "0.0.0.0:7700"
+state_dir = ".talixio"
+
+[capabilities.spawn]
+max_children = 6
+max_depth = 2
+TOML
+    "$bin" check --config "$cfg" >/dev/null
+    echo "written and checked: $cfg"
+fi
+
+say "Service"
+if systemctl is-enabled -q "$ACCOUNT" 2>/dev/null && [ "$bin" = "$EXE" ]; then
+    echo "ok: already installed"
+else
+    "$bin" service install --config "$cfg"
+fi
+for p in "${PACKS[@]}"; do
+    "$EXE" pack install "$p" --replace >/dev/null
+done
+"$EXE" pack verify >/dev/null
+echo "packs: ${PACKS[*]}"
+systemctl restart "$ACCOUNT"
+for _ in $(seq 1 30); do
+    curl -fsk "https://127.0.0.1:$PORT/api/health" >/dev/null 2>&1 && break
+    sleep 2
+done
+curl -fsk "https://127.0.0.1:$PORT/api/health" >/dev/null || die "the master does not answer on port $PORT: journalctl -u $ACCOUNT -n 50"
+echo "ok: the master answers on port $PORT"
+
+say "Key for the code sessions' machine"
+[ -f "$SETUP/fleet-code" ] || ssh-keygen -q -t ed25519 -N '' -C "fleet-master@$(hostname)" -f "$SETUP/fleet-code"
+echo "ok: $SETUP/fleet-code (private, stays here)"
+
+say "Token for the assistant"
+if [ ! -s "$SETUP/assistant-token" ]; then
+    runuser -u "$ACCOUNT" -- "$EXE" token add assistant --scope approve --state-dir "$STATE" > "$SETUP/assistant-token.new"
+    mv "$SETUP/assistant-token.new" "$SETUP/assistant-token"
+    chmod 600 "$SETUP/assistant-token"
+fi
+echo "ok: $SETUP/assistant-token"
+
+ip4="$(hostname -I 2>/dev/null | awk '{ print $1 }')"
+fp="$(tr -d ' \n' < "$STATE/tls-fingerprint")"
+cat <<DONE
+
+==================================================================================
+ The master is up. Next:
+
+ 1. In the assistant: Settings → Connected accounts → My agent team
+      Agent team address           https://${ip4:-<this machine>}:$PORT
+      Agent team token             $(cat "$SETUP/assistant-token")
+      Master certificate fingerprint  $fp
+
+ 2. On the code sessions' machine (as root), with this line:
+      sudo bash fleet-sessions-host.sh '$(cat "$SETUP/fleet-code.pub")'
+
+ 3. Back here: fill $SETUP/fleet.env (model: fleet.env.example), then
+      sudo bash fleet-secrets.sh && sudo bash fleet-check.sh
+
+ The master's web interface: https://${ip4:-<this machine>}:$PORT  (its sign-in token:
+ sudo cat $STATE/api-token). Connect a model provider there (Models) before giving missions.
+==================================================================================
+DONE

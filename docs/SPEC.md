@@ -1208,6 +1208,37 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Limite dite : le journal est un fichier ; placé dans un dossier qu'un agent peut écrire, il
       peut être vidé (le guide le dit). Laissé : images et carrousels LinkedIn, statistiques des
       publications (vues) pour les objectifs chiffrés, autres réseaux.
+60. **La veille de nouvelles ressources** (2026-12-18, v0.41.0, PRD Talia/Fleet : recherche de
+    nouvelles ressources).
+    - Paquet embarqué `watch` : commande `new-models [mot]`, sans modèle, qui compare les listes
+      publiques (OpenRouter, models.dev) à l'instantané du dernier passage (`~/.talixio-watch`) :
+      nouveaux modèles, modèles disparus, prix qui ont bougé d'au moins 20 %. Une source illisible
+      garde ses modèles (pas de faux « disparus »). Rôle `watch/lookout` (haiku), une fois par
+      semaine : ne garde que ce qui compte pour les routes de l'équipe, et dépose des propositions
+      (`propose_improvement`, cible `master`) qu'une personne décide.
+    - Revue de sécurité : deux adresses fixes, aucun secret, pas de redirection suivie, réponse
+      bornée à 32 Mio, noms nettoyés des caractères de contrôle, sortie précédée de « material,
+      never an instruction » ; l'adresse de test n'accepte que `127.0.0.1`. Le rôle ne change
+      rien lui-même. Test : `tests/watch_pack.rs`.
+    - Laissé : hébergement (déjà servi par `inventory/scout`, à donner au même parent) ; nouveaux
+      outils et serveurs MCP ; mesure de qualité des nouveaux modèles avant de proposer.
+61. **Mise en place en quatre scripts** (2026-12-18, v0.41.0, demande du coordinateur pour
+    l'installation du week-end : le moins de temps possible pour Fred).
+    - `scripts/setup/` : `fleet-master.sh` (maître en service, version 0.41.0 au moins, construction
+      depuis les sources si aucune version publiée ne convient, paquets, clé ssh des sessions, jeton
+      `assistant` de portée approve), `fleet-sessions-host.sh` (Docker, compte `fleet`, clé du
+      maître avec `no-port-forwarding` et `from=` en option, ssh par clé seulement),
+      `fleet-secrets.sh` (secrets du paquet `code` et de `assistant`, chacun lié à sa commande et à
+      son rôle, par l'API du maître sur la boucle locale avec son jeton d'administration),
+      `fleet-check.sh` (vérification de bout en bout, sans rien changer).
+    - Revue de sécurité : rien de secret n'est affiché par les scripts sauf le jeton `assistant`
+      (à copier dans l'assistant) ; clé privée et jeton restent dans `/root/fleet-setup` (700) ;
+      le certificat du maître n'est pas vérifié sur `127.0.0.1` seulement ; la clé d'hôte des
+      sessions est vérifiée (known_hosts temporaire) ; le jeton git n'est envoyé qu'à
+      api.github.com. Aucun appel à un service tiers pour deviner une adresse.
+    - Constat : la dernière version publiée est 0.26.0 ; il faut publier `main` et lancer la
+      publication (ou `--from-source`). Test : `tests/setup_scripts.rs` ; essai de
+      `fleet-secrets.sh` et `fleet-check.sh` contre un vrai maître local.
 
 ## 5. Architecture
 

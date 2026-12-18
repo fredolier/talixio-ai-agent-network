@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Gives the master the secrets and settings of the code sessions (and, if filled, of the assistant's
+# library), from /root/fleet-setup/fleet.env and the ssh key fleet-master.sh made. Each secret is
+# tied to one command and one role, as the master's "Secrets" page does it. Run as root on the
+# master; running it again updates the values.
+set -euo pipefail
+SETUP="${FLEET_SETUP:-/root/fleet-setup}"
+STATE="${FLEET_STATE:-/var/lib/talixio/.talixio}"
+URL="${FLEET_URL:-https://127.0.0.1:7700}"
+[ -r "$SETUP/fleet.env" ] || { echo "STOP: fill $SETUP/fleet.env first (model: fleet.env.example)" >&2; exit 1; }
+[ -r "$SETUP/fleet-code" ] || { echo "STOP: no ssh key $SETUP/fleet-code (run fleet-master.sh)" >&2; exit 1; }
+[ -r "$STATE/api-token" ] || { echo "STOP: no $STATE/api-token: is the master installed and started?" >&2; exit 1; }
+chmod 600 "$SETUP/fleet.env"
+exec python3 -I - "$SETUP" "$STATE" "$URL" <<'PY'
+import base64, json, ssl, sys, urllib.error, urllib.request
+
+setup, state, url = sys.argv[1:4]
+env = {}
+for line in open(f"{setup}/fleet.env", encoding="utf-8"):
+    line = line.strip()
+    if line and not line.startswith("#") and "=" in line:
+        k, v = line.split("=", 1)
+        env[k.strip()] = v.strip()
+token = open(f"{state}/api-token").read().strip()
+key = base64.b64encode(open(f"{setup}/fleet-code", "rb").read()).decode()
+ctx = ssl.create_default_context()
+ctx.check_hostname = False            # the master's own certificate, on this machine's loopback
+ctx.verify_mode = ssl.CERT_NONE
+
+
+def call(method, path, body=None):
+    req = urllib.request.Request(url + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, context=ctx, timeout=20) as r:
+            return r.status, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read() or b"{}")
+        except ValueError:
+            return e.code, {}
+
+
+def need(*names):
+    missing = [n for n in names if not env.get(n) or "…" in env[n]]
+    if missing:
+        sys.exit("STOP: fill in fleet.env: " + ", ".join(missing))
+
+
+need("CODE_SSH_HOST", "CODE_SSH_HOSTKEY", "CODE_GIT_TOKEN", "CODE_CLAUDE_TOKEN", "CODE_PROJECTS")
+ssh_env = {k: env[k] for k in ("CODE_SSH_HOST", "CODE_SSH_HOSTKEY")}
+start_env = dict(ssh_env, **{k: env[k] for k in ("CODE_PROJECTS", "CODE_MAX_PARALLEL", "CODE_MAX_MINUTES", "CODE_BOARD_URL", "CODE_EGRESS_HOSTS") if env.get(k)})
+lead = {"roles": ["code/lead"], "master": False}
+plan = [
+    # name, command, variable, value, who, settings
+    ("code-image-ssh", "code/code-image", "CODE_SSH_KEY", key, {"roles": [], "master": True}, ssh_env),
+    ("code-start-ssh", "code/code-start", "CODE_SSH_KEY", key, lead, start_env),
+    ("code-start-git", "code/code-start", "CODE_GIT_TOKEN", env["CODE_GIT_TOKEN"], lead, {}),
+    ("code-start-claude", "code/code-start", "CODE_CLAUDE_TOKEN", env["CODE_CLAUDE_TOKEN"], lead, {}),
+    ("code-status-ssh", "code/code-status", "CODE_SSH_KEY", key, lead, ssh_env),
+    ("code-result-ssh", "code/code-result", "CODE_SSH_KEY", key, lead, ssh_env),
+]
+if env.get("CODE_BOARD_TOKEN"):
+    plan.append(("code-start-board", "code/code-start", "CODE_BOARD_TOKEN", env["CODE_BOARD_TOKEN"], lead, {}))
+if env.get("ASSISTANT_LIBRARY_TOKEN") and env.get("ASSISTANT_URL"):
+    plan.append(("assistant-library", "assistant/assistant-library", "ASSISTANT_LIBRARY_TOKEN", env["ASSISTANT_LIBRARY_TOKEN"],
+                 {"roles": ["assistant/archivist"], "master": True}, {"ASSISTANT_URL": env["ASSISTANT_URL"]}))
+
+code, have = call("GET", "/api/secrets")
+if code != 200:
+    sys.exit(f"STOP: the master answered {code} to GET /api/secrets: {have.get('error', '')}")
+known = {s.get("name") for s in (have.get("secrets") if isinstance(have, dict) else have) or []}
+failed = 0
+for name, command, variable, value, who, settings in plan:
+    body = dict(who, value=value, env=settings, enabled=True)
+    if name in known:
+        code, out = call("POST", f"/api/secrets/{name}", body)
+        verb = "updated"
+    else:
+        code, out = call("POST", "/api/secrets", dict(body, name=name, command=command, variable=variable))
+        verb = "added"
+    if code == 200:
+        print(f"ok   {name}: {verb} ({command}, {variable})")
+    else:
+        failed += 1
+        print(f"FAIL {name}: {out.get('error', code)}")
+if failed:
+    sys.exit(f"{failed} secret(s) not saved")
+print("\nNext: sudo bash fleet-check.sh, then ask the master once: « run code-image » (builds the sessions' image).")
+PY

@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# Checks a Fleet setup end to end, from the master, and says what is wrong: the service, the
+# version, the packs, the assistant's token, the secrets, the code sessions' machine over ssh,
+# Docker there, and each project on the forge (the token may push branches, main is protected).
+# Run as root on the master. Changes nothing; sends nothing to a model.
+set -uo pipefail
+SETUP="${FLEET_SETUP:-/root/fleet-setup}"
+STATE="${FLEET_STATE:-/var/lib/talixio/.talixio}"
+URL="${FLEET_URL:-https://127.0.0.1:7700}"
+EXE="${FLEET_EXE:-/opt/talixio/talixio-agent}"
+exec python3 -I - "$SETUP" "$STATE" "$URL" "$EXE" <<'PY'
+import base64, json, os, re, shutil, ssl, subprocess, sys, tempfile, urllib.error, urllib.request
+
+setup, state, url, exe = sys.argv[1:5]
+NEED = (0, 41, 0)
+bad = 0
+
+
+def report(ok, what, fix=""):
+    global bad
+    bad += 0 if ok else 1
+    print(("ok   " if ok else "FAIL ") + what + ("" if ok or not fix else f"\n     → {fix}"))
+    return ok
+
+
+def run(*cmd, env=None, timeout=60):
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+        return p.returncode, (p.stdout + p.stderr).strip()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, str(e)
+
+
+def call(path, token, base=url, insecure=True):
+    ctx = ssl.create_default_context()
+    if insecure:
+        ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+    req = urllib.request.Request(base + path, headers={"Authorization": f"Bearer {token}", "Accept": "application/json", "User-Agent": "fleet-check"})
+    try:
+        with urllib.request.urlopen(req, context=ctx, timeout=20) as r:
+            return r.status, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        return e.code, {}
+    except Exception as e:
+        return 0, {"error": str(e)}
+
+
+env = {}
+if os.path.exists(f"{setup}/fleet.env"):
+    for line in open(f"{setup}/fleet.env", encoding="utf-8"):
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            env[k.strip()] = v.strip()
+
+print("== The master")
+if shutil.which("systemctl") and url.startswith("https://127.0.0.1"):
+    code, _ = run("systemctl", "is-active", "talixio-agent")
+    report(code == 0, "service talixio-agent active", "journalctl -u talixio-agent -n 50")
+code, out = run(exe, "--version")
+m = re.search(r"(\d+)\.(\d+)\.(\d+)", out)
+report(bool(m) and tuple(map(int, m.groups())) >= NEED, f"version {out}", "run fleet-master.sh again (it installs %d.%d.%d or newer)" % NEED)
+token = open(f"{state}/api-token").read().strip() if os.path.exists(f"{state}/api-token") else ""
+code, _ = call("/api/health", token)
+report(code == 200, f"answers on {url}", "the service is not listening: journalctl -u talixio-agent -n 50")
+code, out = run(exe, "pack", "verify")
+for p in ("code", "assistant", "watch", "oversight", "publish"):
+    report(code == 0 and re.search(rf"\b{p}\b", out) is not None, f"pack {p} installed and intact", f"sudo {exe} pack install {p} --replace && sudo systemctl restart talixio-agent")
+as_master = ["runuser", "-u", "talixio-agent", "--"] if os.geteuid() == 0 and run("id", "talixio-agent")[0] == 0 else []
+code, out = run(*as_master, exe, "token", "list", "--state-dir", state)
+report(code == 0 and re.search(r"^assistant\tapprove", out, re.M) is not None, "token « assistant » (scope approve) for the assistant", "fleet-master.sh makes it")
+code, models = call("/api/models", token)
+active = [m for m in (models.get("models") or []) if isinstance(m, dict) and m.get("active", True)] if code == 200 else []
+report(code == 200 and (models.get("default") or active), "a model is connected for the master", "master's web interface → Models: connect a provider (Mistral, Anthropic…)")
+
+print("\n== Secrets")
+code, vault = call("/api/secrets", token)
+names = {s.get("name"): s for s in vault.get("secrets", [])} if code == 200 else {}
+for n in ("code-image-ssh", "code-start-ssh", "code-start-git", "code-start-claude", "code-status-ssh", "code-result-ssh"):
+    s = names.get(n)
+    report(bool(s) and s.get("enabled") and not s.get("stale"), f"secret {n}", "sudo bash fleet-secrets.sh" if not s else "open it on the Secrets page and save it (the command changed)")
+
+print("\n== The code sessions' machine")
+host, hostkey = env.get("CODE_SSH_HOST", ""), env.get("CODE_SSH_HOSTKEY", "")
+if report(bool(host and hostkey and "…" not in hostkey), "CODE_SSH_HOST and CODE_SSH_HOSTKEY in fleet.env", "copy them from what fleet-sessions-host.sh printed"):
+    mm = re.fullmatch(r"([^@\s]+)@([^:\s]+)(?::(\d+))?", host)
+    if report(bool(mm), f"address {host}", "user@host or user@host:port"):
+        user, name, port = mm.group(1), mm.group(2), mm.group(3) or "22"
+        with tempfile.TemporaryDirectory() as t:
+            kh = f"{t}/known_hosts"
+            open(kh, "w").write((f"[{name}]:{port} " if port != "22" else f"{name} ") + hostkey + "\n")
+            base = ["ssh", "-i", f"{setup}/fleet-code", "-p", port, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={kh}", "-o", "ConnectTimeout=10", f"{user}@{name}"]
+            code, out = run(*base, "docker", "info", "--format", "{{.ServerVersion}} {{.MemTotal}} {{.NCPU}}", timeout=30)
+            if report(code == 0, f"ssh {user}@{name}:{port} with the master's key, host key checked, Docker answers",
+                      "host key changed?" if "REMOTE HOST IDENTIFICATION" in out else (out.splitlines() or ["no answer"])[-1][:200]):
+                ver, mem, ncpu = (out.split() + ["?", "0", "0"])[:3]
+                gb = int(mem) // 2**30 if mem.isdigit() else 0
+                par = int(env.get("CODE_MAX_PARALLEL", "2") or 2)
+                report(gb >= 4 * par, f"Docker {ver}, {gb} GB, {ncpu} CPUs for {par} session(s) at once", f"lower CODE_MAX_PARALLEL to {max(1, (gb - 2) // 4)}")
+                code, out = run(*base, "docker", "images", "talixio-code", "--format", "{{.Tag}}", timeout=30)
+                report(code == 0 and out.strip() != "", "the sessions' image is built (talixio-code)", "ask the master once: « run code-image »")
+
+print("\n== Projects on the forge")
+gt = env.get("CODE_GIT_TOKEN", "")
+for item in filter(None, env.get("CODE_PROJECTS", "").split(";")):
+    pname, _, repo = item.partition("=")
+    gh = re.fullmatch(r"https://github\.com/([^/\s]+)/([^/\s]+?)(?:\.git)?/?", repo.strip())
+    if not gh:
+        report(True, f"{pname}: not on github.com, not checked here ({repo})")
+        continue
+    o, r = gh.groups()
+    code, info = call(f"/repos/{o}/{r}", gt, base="https://api.github.com", insecure=False)
+    if not report(code == 200, f"{pname}: the git token reads {o}/{r}", "a token with access to this repository (contents: read and write)"):
+        continue
+    perms = info.get("permissions") or {}
+    report(perms.get("push", True), f"{pname}: the token may push branches", "give the token « contents: write » on this repository")
+    branch = info.get("default_branch", "main")
+    code, b = call(f"/repos/{o}/{r}/branches/{branch}", gt, base="https://api.github.com", insecure=False)
+    report(code == 200 and b.get("protected"), f"{pname}: {branch} is protected (no direct push)", f"GitHub → {o}/{r} → Settings → Branches (or Rules): protect {branch}, require a pull request")
+ct = env.get("CODE_CLAUDE_TOKEN", "")
+report(ct.startswith("sk-ant-oat"), "CODE_CLAUDE_TOKEN looks like a Claude Code token (sk-ant-oat…)", "on your own machine: claude setup-token")
+
+print("\n" + ("All good: ask the assistant for a first mission." if not bad else f"{bad} thing(s) to fix, then run fleet-check.sh again."))
+sys.exit(1 if bad else 0)
+PY
