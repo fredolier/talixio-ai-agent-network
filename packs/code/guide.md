@@ -47,6 +47,14 @@ objective into sessions, follows them and reports the branches to review.
    Give them to the role `code/lead` (and the master if it should start sessions itself).
 6. Have the master run `code-image` once per release of the pack.
 
+## Go on with a session
+
+A session ends when Claude Code ends; its branch stays. To go on (remarks after review, a person's
+answer, a next step), start a session on that branch: `code-start <project> fleet/<topic>-<date>
+<brief>`. It clones the branch, Claude Code reads the last commits and the new brief, and the
+script pushes the branch again, as a fast-forward (never forced). Only one session works on a
+branch at a time.
+
 ## Use it
 
 "Objective: add an export to CSV in project demo, tests included. One session." The master

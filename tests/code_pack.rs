@@ -121,4 +121,25 @@ fn a_session_pushes_its_branch_and_the_model_never_holds_the_git_token() {
     assert!(left.stdout.is_empty(), "left running: {}", String::from_utf8_lossy(&left.stdout));
     // nothing of the token stays behind
     assert!(!t.join("run/git-token").exists() && !t.join("run/session.env").exists() && !t.join("run/board-auth").exists());
+
+    // a second session continues the branch: it clones it, goes on from there, pushes it again
+    std::fs::write(
+        t.join("run/session.env"),
+        format!("CODE_REPO_URL=file://{}\nCODE_BRANCH=fleet/notes-1\nCODE_MAX_MINUTES=2\nCODE_GIT_TOKEN=secret-git-token\nCLAUDE_CODE_OAUTH_TOKEN=secret-claude\nCODE_SESSION=cs-0123456789ac\nCODE_PROJECT=notes\nCODE_CONTINUE=1\n", origin.display()),
+    )
+    .unwrap();
+    std::fs::write(t.join("run/brief.md"), "Write the notes again, longer.\n").unwrap();
+    let before = git(&origin, &["rev-parse", "fleet/notes-1"]);
+    let out = Command::new("bash")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/session.sh"))
+        .env("TALIXIO_CODE_RUN", t.join("run"))
+        .env("TALIXIO_CODE_WORK", t.join("work2"))
+        .env("TALIXIO_CODE_PATH", format!("{}:{}:/usr/local/bin:/usr/bin:/bin", t.join("bin").display(), node_dir.display()))
+        .output()
+        .unwrap();
+    let printed = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success() && printed.contains("pushed to fleet/notes-1"), "{printed}\n{}", String::from_utf8_lossy(&out.stderr));
+    let after = git(&origin, &["log", "--format=%H %s", "fleet/notes-1"]);
+    assert!(after.lines().any(|l| l.starts_with(before.trim())) && after.lines().count() > 3, "the branch went on from where it was: {after}");
+    assert_eq!(git(&origin, &["show", "fleet/notes-1:NOTES.md"]).trim(), "Write the notes again, longer.");
 }

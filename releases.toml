@@ -18,6 +18,10 @@ text = "Paquet `code` version 2 : avec `CODE_BOARD_URL` et `CODE_BOARD_TOKEN`, c
 
 [[release.changes]]
 kind = "nouveau"
+text = "Poursuivre une session : `code-start <projet> fleet/<sujet>-<date> <consigne>` reprend la branche d'une session passée (remarques de relecture, réponse d'une personne, étape suivante) et la repousse sans jamais forcer."
+
+[[release.changes]]
+kind = "nouveau"
 text = "`docs/GETTING-STARTED.md` : où mettre le maître, le jeton et l'empreinte pour l'assistant, le Docker des sessions, les secrets du paquet `code`, un premier essai."
 
 [[release.changes]]

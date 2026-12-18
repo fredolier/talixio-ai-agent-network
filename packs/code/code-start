@@ -4,12 +4,19 @@
 # with a session id; the session runs on (CODE_MAX_MINUTES, 120 by default) and pushes its work
 # to its own branch only. Merging, tagging and deploying stay with a person.
 # Usage: code-start <project> <topic> <brief file>
+#        code-start <project> fleet/<topic>-<date> <brief file>   continues a session's branch: a new
+#        session clones it, works on from where it stopped and pushes to it again (never forced)
 ME=code-start
 . "$(dirname "$(readlink -f "$0")")/lib.sh"
 [ $# -eq 3 ] || die "usage: code-start <project> <topic> <brief file>"
 project="$1"; topic="$2"; brief="$3"
 [[ "$project" =~ ^[a-z0-9][a-z0-9_-]{0,39}$ ]] || die "a project name is made of lowercase letters, digits, _ and -"
-[[ "$topic" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || die "a topic is made of lowercase letters, digits and dashes (it names the branch)"
+continue=0
+if [[ "$topic" =~ ^fleet/[a-z0-9][a-z0-9-]{0,39}-[0-9]{8}-[0-9]{4}$ ]]; then
+    continue=1  # an earlier session's branch: this session continues it
+else
+    [[ "$topic" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || die "a topic is made of lowercase letters, digits and dashes (it names the branch); or give an earlier session's branch fleet/<topic>-<date> to continue it"
+fi
 [ -f "$brief" ] && [ ! -L "$brief" ] || die "the third argument is the brief, a plain file"
 [ "$(wc -c < "$brief")" -le 65536 ] || die "the brief is larger than 64 KiB"
 [ -s "$brief" ] || die "the brief is empty"
@@ -45,12 +52,13 @@ running="$(docker ps --all --quiet --filter label=talixio.code --filter status=c
 [ "$running" -lt "$parallel" ] || die "$running code sessions already run on $where (cap: $parallel, CODE_MAX_PARALLEL): wait for one to end"
 
 id="cs-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-branch="fleet/$topic-$(date -u +%Y%m%d-%H%M)"
+if [ "$continue" = 1 ]; then branch="$topic"; else branch="fleet/$topic-$(date -u +%Y%m%d-%H%M)"; fi
+[ "$continue" = 0 ] || [ -z "$(docker ps --all --quiet --filter label=talixio.code-branch="$branch")" ] || die "a session already works on $branch: wait for it to end"
 # what the session needs, in a file copied into the container before it starts: never on a
 # command line, never in the container's environment that docker inspect shows
 ( umask 077
-  printf 'CODE_REPO_URL=%s\nCODE_BRANCH=%s\nCODE_MAX_MINUTES=%s\nCODE_GIT_TOKEN=%s\nCLAUDE_CODE_OAUTH_TOKEN=%s\nCODE_SESSION=%s\nCODE_PROJECT=%s\n' \
-      "$url" "$branch" "$minutes" "$CODE_GIT_TOKEN" "$CODE_CLAUDE_TOKEN" "$id" "$project" > "$work/session.env"
+  printf 'CODE_REPO_URL=%s\nCODE_BRANCH=%s\nCODE_MAX_MINUTES=%s\nCODE_GIT_TOKEN=%s\nCLAUDE_CODE_OAUTH_TOKEN=%s\nCODE_SESSION=%s\nCODE_PROJECT=%s\nCODE_CONTINUE=%s\n' \
+      "$url" "$branch" "$minutes" "$CODE_GIT_TOKEN" "$CODE_CLAUDE_TOKEN" "$id" "$project" "$continue" > "$work/session.env"
   # the assistant's agent board, when given: the session shows there and on its burndown
   if [ -n "$board_url" ]; then printf 'CODE_BOARD_URL=%s\nCODE_BOARD_TOKEN=%s\n' "$board_url" "$CODE_BOARD_TOKEN" >> "$work/session.env"; fi
   mkdir "$work/in"; cp "$work/session.env" "$work/in/session.env"; cp "$brief" "$work/in/brief.md" )
@@ -66,5 +74,5 @@ docker cp "$work/in/." "$container:/run/talixio/" >/dev/null 2>"$work/err" || {
     docker rm --force "$container" >/dev/null 2>&1 || true; die "the session's files could not be copied in"; }
 rm -rf "$work/in" "$work/session.env"
 docker start "$container" >/dev/null 2>"$work/err" || { docker rm --force "$container" >/dev/null 2>&1 || true; die "the session could not start"; }
-echo "session $id started on $where: project $project, branch $branch, $minutes minutes at most."
+echo "session $id started on $where: project $project, branch $branch$([ "$continue" = 1 ] && echo ' (continued)'), $minutes minutes at most."
 echo "Follow it with code-status $id; when it has ended, code-result $id gives what it did."

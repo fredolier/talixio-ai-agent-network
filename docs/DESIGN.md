@@ -575,7 +575,9 @@ barrier. The deny rules in Claude Code's managed settings are a guide for the mo
 barrier. Root's git never runs in the tree the model wrote: the model's work comes back as a
 bundle, fetched into root's own bare copy and pushed from there, after every process of the
 agent's account is stopped, so the model's git configuration cannot redirect the push.
-Optionally (`CODE_BOARD_URL`, `CODE_BOARD_TOKEN`), the script tells the assistant's agent board,
+`code-start` given an earlier session's branch (`fleet/<topic>-<date>`) instead of a topic
+continues it: the new session clones that branch and pushes it again as a fast-forward, one
+session per branch at a time. Optionally (`CODE_BOARD_URL`, `CODE_BOARD_TOKEN`), the script tells the assistant's agent board,
 as a Claude Code hook would, when the session starts (its brief), ends its work (result, commits,
 branch) and ends; the board token stays in a root-only file. A command receives at most 12
 secrets and settings (was 8). First setup, in order: `docs/GETTING-STARTED.md`. Tested with a fake `claude` and a local repository; not yet with a real Docker and
