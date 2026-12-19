@@ -36,6 +36,11 @@ bash fleet-install.sh --master root@192.168.1.20 --sessions root@203.0.113.7 --f
 - It copies `scripts/setup/` to each machine, gives your ssh key to a machine that only knows your password (the
   sessions' machine turns password logins off), and reuses one connection per machine.
 - `--from auto` accepts the master's key on the sessions' machine from the master's public address only.
+- `--jump root@<host>` reaches a master that has no public address (a VM behind its Proxmox host) with `ssh -J`. Nothing
+  comes in to the master from outside: the assistant calls it on their shared private network (its certificate is
+  pinned, so no reverse proxy may sit in between), the code sessions and the admin machine are reached by the master
+  over ssh, outgoing. Open its web page from home through the same host:
+  `ssh -N -J root@<host> -L 7700:<master>:7700 root@<master>`, then `https://localhost:7700`.
 - `--admin local` (or `--admin root@host`) prepares the fleet's talixio-debian admin machine with
   `fleet-admin-host.sh` (below) and gives the master the `debian` pack's four settings; the master's key for it never
   leaves the master. `--admin-like <user>` names whose talixio-cli settings to copy there (local: you),

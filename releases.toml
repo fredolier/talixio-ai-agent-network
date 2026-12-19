@@ -7,6 +7,16 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.54.2"
+date = "2026-12-19"
+title = "Un maître sans adresse publique"
+summary = "fleet-install.sh joint le maître par un hôte de rebond (--jump), pour une VM derrière son hôte Proxmox."
+
+[[release.changes]]
+kind = "amélioration"
+text = "`fleet-install.sh --jump root@hôte` : le maître est joint par ssh -J (connexion, copie des scripts, commandes) ; l'assistant reçoit l'adresse privée du maître, qu'il joint sur le même réseau. Le script rappelle le tunnel ssh pour ouvrir l'interface du maître depuis chez soi. Rien n'entre de l'extérieur vers le maître : ni proxy inverse ni port ouvert."
+
+[[release]]
 version = "0.54.1"
 date = "2026-12-19"
 title = "Relecture de sécurité de la fabrique d'équipe, du paquet debian et de l'audit de l'audit"

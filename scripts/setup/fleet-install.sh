@@ -14,6 +14,9 @@
 #        [--from auto | --from 198.51.100.4]   sessions' machine: the master's key accepted from that address only
 #                                              (auto: the master's public address, as api.ipify.org sees it)
 #        [--from-source]                       build the master when no release 0.49.0+ is published
+#        [--jump root@proxmox.example.org]     reach the master through that host (a VM without a public address,
+#                                              behind its Proxmox host): ssh -J. The assistant gets the master's own
+#                                              address, which it reaches on the same private network
 #
 # The git token and the Claude Code token are asked for (hidden) unless FLEET_GIT_TOKEN / FLEET_CLAUDE_TOKEN are set;
 # leave them empty to give them later. They travel only inside ssh, on standard input, never on a command line.
@@ -24,10 +27,11 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RAW="https://raw.githubusercontent.com/fredolier/talixio-ai-agent-network/${FLEET_BRANCH:-claude/festive-einstein-nmuytx}/scripts/setup"
 SCRIPTS=(fleet-master.sh fleet-sessions-host.sh fleet-admin-host.sh fleet-secrets.sh fleet-check.sh fleet-measure.sh fleet.env.example)
-master="" sessions="" admin="" admin_root="" admin_like="" admin_key="" projects="" from="" from_source=""
+jump="" master="" sessions="" admin="" admin_root="" admin_like="" admin_key="" projects="" from="" from_source=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --master) master="${2:-}"; shift 2 ;;
+        --jump) jump="${2:-}"; shift 2 ;;
         --sessions) sessions="${2:-}"; shift 2 ;;
         --admin) admin="${2:-}"; shift 2 ;;
         --admin-root) admin_root="${2:-}"; shift 2 ;;
@@ -45,6 +49,7 @@ die() { printf 'STOP: %s\n' "$*" >&2; exit 1; }
 target='^[a-z_][a-z0-9_-]{0,31}@[A-Za-z0-9][A-Za-z0-9.:-]{0,252}$'
 [[ "$master" =~ $target ]] || die "--master user@address (root@192.168.1.20)"
 [[ "$sessions" =~ $target ]] || die "--sessions user@address (root@203.0.113.7)"
+[ -z "$jump" ] || [[ "$jump" =~ $target ]] || die "--jump user@address (root@proxmox.example.org)"
 [ -z "$admin" ] || [ "$admin" = local ] || [[ "$admin" =~ $target ]] || die "--admin local, or user@address"
 [ -z "$from" ] || [ "$from" = auto ] || [[ "$from" =~ ^[0-9a-fA-F.:/]{3,45}$ ]] || die "--from auto, or an IP address"
 [ -z "$admin_root" ] || [[ "$admin_root" =~ ^/[A-Za-z0-9/._-]+$ ]] || die "--admin-root: an absolute path"
@@ -57,7 +62,8 @@ host_of() { local h="${1#*@}"; echo "${h%%:*}"; }
 # One ssh connection per machine, reused (a password, if any, is asked once); the host key is checked the usual way.
 CTL="$(mktemp -d)"; trap 'for h in "$master" "$sessions" "$admin"; do [ -n "$h" ] && [ "$h" != local ] && ssh -o ControlPath="$CTL/%C" -O exit "$h" 2>/dev/null || true; done; rm -rf "$CTL"' EXIT
 SSHO=(-o ControlMaster=auto -o ControlPath="$CTL/%C" -o ControlPersist=15m -o ServerAliveInterval=30)
-on() { local h="$1"; shift; ssh "${SSHO[@]}" "$h" "$@"; }
+via() { [ -n "$jump" ] && [ "$1" = "$master" ] && printf '%s\n' -o "ProxyJump=$jump"; true; }   # the master, through --jump
+on() { local h="$1"; shift; local j; mapfile -t j < <(via "$h"); ssh "${SSHO[@]}" "${j[@]}" "$h" "$@"; }
 as_root() { [ "${1%%@*}" = root ] && echo "bash" || echo "sudo bash"; }
 
 say "0. The scripts"
@@ -70,14 +76,15 @@ echo "ok: ${SCRIPTS[*]}"
 say "1. Logging in to each machine"
 for h in "$master" "$sessions" ${admin:+$( [ "$admin" != local ] && echo "$admin")}; do
     on "$h" true || die "cannot log in to $h"   # asks, the first time, to check its host key (and its password)
-    if ! ssh -o ControlPath=none -o BatchMode=yes -o ConnectTimeout=10 "$h" true 2>/dev/null; then
+    mapfile -t j < <(via "$h")
+    if ! ssh -o ControlPath=none "${j[@]}" -o BatchMode=yes -o ConnectTimeout=10 "$h" true 2>/dev/null; then
         # fleet-sessions-host.sh turns password logins off: your key goes there first, so that you can still log in after
         [ -f "$HOME/.ssh/id_ed25519.pub" ] || ssh-keygen -q -t ed25519 -N '' -f "$HOME/.ssh/id_ed25519"
         on "$h" 'umask 077; mkdir -p "$HOME/.ssh"; k="$(cat)"; grep -qxF "$k" "$HOME/.ssh/authorized_keys" 2>/dev/null || echo "$k" >> "$HOME/.ssh/authorized_keys"' < "$HOME/.ssh/id_ed25519.pub"
         echo "your key ($HOME/.ssh/id_ed25519.pub) now logs in to $h"
     fi
     on "$h" 'install -d -m 700 "$HOME/fleet-setup-scripts"'
-    scp -q -o ControlPath="$CTL/%C" "$work"/* "$h:fleet-setup-scripts/"
+    scp -q -o ControlPath="$CTL/%C" "${j[@]}" "$work"/* "$h:fleet-setup-scripts/"
     echo "ok: $h"
 done
 
@@ -190,7 +197,8 @@ cat <<DONE
 ==================================================================================
  The agent team is installed. What is left, by hand:
 
- 1. The master's web page: https://$maddr:7700   (its sign-in token: ssh $master sudo cat /var/lib/talixio/.talixio/api-token)
+ 1. The master's web page: https://$maddr:7700   (its sign-in token: ssh ${jump:+-J $jump }$master sudo cat /var/lib/talixio/.talixio/api-token)
+$( [ -z "$jump" ] || echo "    From your own machine, through the jump host: ssh -N -J $jump -L 7700:$maddr:7700 $master, then https://localhost:7700" )
     Models: connect a model provider. Then, in its chat: « run code-image ».
  2. In the assistant: Settings → Connected accounts → My agent team
       Agent team address              https://$maddr:7700
