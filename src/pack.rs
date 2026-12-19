@@ -154,6 +154,18 @@ const EMBEDDED: &[(&str, Files)] = &[(
         ("guide.md", include_bytes!("../packs/oversight/guide.md")),
     ],
 ), (
+    "debian",
+    &[
+        (MANIFEST, include_bytes!("../packs/debian/pack.toml")),
+        ("guide.md", include_bytes!("../packs/debian/guide.md")),
+        ("lib.py", include_bytes!("../packs/debian/lib.py")),
+        ("debian-look", include_bytes!("../packs/debian/debian-look")),
+        ("debian-discover", include_bytes!("../packs/debian/debian-discover")),
+        ("debian-simulate", include_bytes!("../packs/debian/debian-simulate")),
+        ("debian-run", include_bytes!("../packs/debian/debian-run")),
+        ("Dockerfile", include_bytes!("../packs/debian/Dockerfile")),
+    ],
+), (
     "staffing",
     &[
         (MANIFEST, include_bytes!("../packs/staffing/pack.toml")),
@@ -922,6 +934,10 @@ mod tests {
         let infra = packs.iter().find(|p| p.manifest.name == "infra").expect("infra pack");
         assert!(infra.manifest.commands.iter().all(|c| ["infra-state", "infra-cve"].contains(&c.program.as_str()) && c.secrets == ["INFRA_MONIT_TOKEN"] && !c.approval));
         assert!(infra.manifest.roles.len() == 1 && infra.manifest.roles[0].commands == ["infra-state", "infra-cve"]);
+        // the fleet's admin machine: one ssh key for the four commands, only debian-run acts and it always asks a person
+        let debian = packs.iter().find(|p| p.manifest.name == "debian").expect("debian pack");
+        assert!(debian.manifest.commands.iter().all(|c| c.secrets == ["DEBIAN_SSH_KEY"] && c.approval == (c.program == "debian-run")));
+        assert!(debian.manifest.roles.len() == 1 && debian.manifest.roles[0].name == "operator" && debian.manifest.roles[0].commands == ["debian-look", "debian-discover", "debian-simulate", "debian-run"]);
         // looking for prospects: one read-only command without secret, one role that only proposes
         let prospect = packs.iter().find(|p| p.manifest.name == "prospect").expect("prospect pack");
         assert!(prospect.manifest.commands.iter().all(|c| c.program == "company-search" && c.secrets.is_empty() && c.env.is_empty() && !c.approval));

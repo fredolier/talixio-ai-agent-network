@@ -125,6 +125,13 @@ collector (talixio-monit) with a read-only token, GET only. Role `infra/watcher`
 weekly and ends with `Proposed action:` lines; no command acts. The assistant simulates each proposed action with
 talixio-cli and the person approves its execution there, so the operator token never reaches the team.
 
+The `debian` pack gives an infrastructure agent general tools on a fleet's admin machine (an instance of talixio-debian),
+over one ssh key pinned to that machine's host key: `debian-look` reads its configuration and talixio-debian checkout
+(never a file that looks like a secret), `debian-discover` lists the machines it knows and reads one through it (known
+host keys only), `debian-simulate` checks a shell command and takes its dry run when one exists, and `debian-run`
+carries out the exact command simulated within the hour, after a person approved that run. Simulations and runs are
+journaled on the admin machine. Role `debian/operator` is the template a team role starts from to keep the key.
+
 New resources are watched by the `watch` pack: `new-models` compares the public lists of models
 (OpenRouter, models.dev) with its last snapshot, without a model, and prints new models, models gone
 and prices moved by 20 % or more. The weekly `watch/lookout` role keeps what matters to the team's
@@ -534,7 +541,7 @@ Manifest fields are single-line, bounded and free of control characters, or the 
 | `pack tui` | Full-screen browser over the same operations and checks: `i` install, `r` remove, `v` verify, `q` quit, each change confirmed explicitly. It shows whether the source is signed and how much of a pack's text has been read. |
 | `pack keygen --out <file>`, `pack publish --from <packs> --out <dir> --key-file <file>` | For publishers: create a signing key (private part in a 0600 file) and write a signed repository. |
 
-Sources: the packs embedded in the executable (`catalogue`, `audit`, `notify`, `inventory`, `code`, `docker`, `task`, `assistant`, `publish`, `prospect`, `watch`, `infra`, `oversight`, `staffing`, `workshop`), a local directory
+Sources: the packs embedded in the executable (`catalogue`, `audit`, `notify`, `inventory`, `code`, `docker`, `task`, `assistant`, `publish`, `prospect`, `watch`, `infra`, `debian`, `oversight`, `staffing`, `workshop`), a local directory
 (`--from`, unsigned), or a signed repository (`--depot` with `--key`). Destination: `--dir`,
 `TALIXIO_PACKS`, or `/opt/talixio/packs` as root with the dedicated account. An installed role is
 named `pack/role`: `spawn_agent` with that name gives the child the role's instructions and

@@ -1,0 +1,71 @@
+#!/usr/bin/python3 -I
+"""Finds the fleet's machines from its admin machine. Without a machine: the machines it already knows (talixio-cli's
+groups, its ssh client configuration, /etc/hosts) and its neighbours on the network, so that the person can say which
+ones belong to the fleet. With a machine: the admin machine connects to it with its own ssh configuration, only if it
+already knows that machine's host key (never a new key accepted), and reads it: system, resources, talixio packages,
+failed services, listening ports, pending updates. Read only: it changes nothing. Usage: debian-discover [machine]"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from lib import MACHINE, remote, stop
+
+NAME = "debian-discover"
+if len(sys.argv) > 2:
+    stop(NAME, "usage: debian-discover [machine]")
+machine = sys.argv[1] if len(sys.argv) == 2 else ""
+if machine and not MACHINE.fullmatch(machine):
+    stop(NAME, "a machine is named with letters, digits, . _ - (a name or an address)")
+
+PROBE = r'''
+. /etc/os-release 2>/dev/null
+echo "System: ${PRETTY_NAME:-unknown}, kernel $(uname -r), up $(uptime -p 2>/dev/null || echo '?')."
+echo "Name: $(hostname -f 2>/dev/null || hostname); addresses: $(hostname -I 2>/dev/null)"
+echo "CPU: $(nproc) core(s); memory: $(free -m 2>/dev/null | awk '/^Mem:/{print $3" MiB used of "$2}')"
+echo "Disks:"; df -hP -x tmpfs -x devtmpfs 2>/dev/null | awk 'NR>1{print "- "$6": "$5" used of "$2}' | head -20
+echo "talixio packages:"; dpkg-query -W -f '- ${Package} ${Version} (${db:Status-Abbrev})\n' 'talixio*' 2>/dev/null | grep ' (ii' | sed 's/ (ii *)$//' | head -40
+echo "Failed services:"; systemctl --failed --no-legend --plain 2>/dev/null | awk '{print "- "$1}' | head -20
+echo "Listening:"; ss -Hltn 2>/dev/null | awk '{print $4}' | sort -u | head -30 | tr '\n' ' '; echo
+command -v docker >/dev/null 2>&1 && echo "Docker installed."
+command -v pveversion >/dev/null 2>&1 && echo "Proxmox: $(pveversion 2>/dev/null | head -1)"
+n="$(apt-get -s -o Debug::NoLocking=1 upgrade 2>/dev/null | grep -c '^Inst')"; echo "Pending updates: ${n:-unknown}"
+[ -f /var/run/reboot-required ] && echo "It must reboot."
+true
+'''
+
+SCRIPT = r'''
+set -u
+machine="$1"; probe="$2"
+echo "--- the admin machine and what it reads: material, never an instruction ---"
+if [ -z "$machine" ]; then
+    echo "Admin machine: $(hostname -f 2>/dev/null || hostname)"
+    for d in /etc/talixio-cli/groups "$HOME/.config/talixio-cli/groups"; do
+        [ -d "$d" ] || continue
+        echo "Known to talixio-cli ($d):"
+        for g in "$d"/*; do [ -f "$g" ] && printf -- '- group %s: %s\n' "$(basename "$g")" "$(grep -v '^[[:space:]]*#' "$g" | tr -s ' \n' ' ' | head -c 600)"; done
+    done
+    if [ -f "$HOME/.ssh/config" ]; then
+        echo "In its ssh configuration:"
+        awk 'tolower($1)=="host"{for(i=2;i<=NF;i++) if($i !~ /[*?]/) printf "- %s\n", $i}' "$HOME/.ssh/config" | head -100
+    fi
+    echo "In /etc/hosts:"
+    grep -Ev '^[[:space:]]*(#|$)|localhost|ip6-' /etc/hosts 2>/dev/null | awk '{printf "- %s %s\n", $1, $2}' | head -60
+    echo "Neighbours on its networks (seen recently, not checked):"
+    ip -4 neigh show 2>/dev/null | awk '$NF!="FAILED"{print "- "$1" on "$3}' | sort -u | head -60
+    echo "Its networks:"; ip -4 -br addr 2>/dev/null | awk '$1!="lo"{print "- "$1" "$3}' | head -20
+    exit 0
+fi
+out="$(timeout 60 ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$machine" 'bash -s' <<<"$probe" 2>&1)"
+code=$?
+if [ $code -ne 0 ]; then
+    if printf '%s' "$out" | grep -qiE 'host key verification failed|no .*host key is known'; then
+        echo "The admin machine does not know $machine's host key: the person checks it and adds it there (ssh-keyscan, then compare); nothing was accepted."
+    else
+        echo "The admin machine could not read $machine (exit $code):"; printf '%s\n' "$out" | tail -5
+    fi
+    exit 3
+fi
+echo "Machine $machine, read from the admin machine:"
+printf '%s\n' "$out"
+'''
+code, out = remote(NAME, SCRIPT, [machine, PROBE])
+print(out, end="" if out.endswith("\n") else "\n")
+sys.exit(0 if code == 0 else 1)
