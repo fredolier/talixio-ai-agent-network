@@ -1419,7 +1419,6 @@ Demandé le 2026-11-20. Rien n'est codé.
       gestion depuis talixio-debian », dit à Talia, sans nous. Les capacités (shell en bac à sable sur talixio-debian,
       découverte des machines) doivent donc arriver comme commandes d'un paquet installé, avec un rôle modèle qui
       accepte leurs secrets : c'est le seul moyen pour un rôle d'équipe de les recevoir.
-
 71. **Le paquet `debian` : les outils généraux d'un agent infra, sur la machine d'admin d'un parc** (2026-12-18,
     v0.52.0 ; Fred, 18/12 au soir : « je lui dis où aller […] il essaie de se connecter, il me dit les machines, je lui
     donne les machines, et au fur et à mesure il apprend » ; et « il faut pas que j'ai besoin de toi […] il faudrait que
@@ -1448,6 +1447,39 @@ Demandé le 2026-11-20. Rien n'est codé.
       qu'il ne trouve pas, ce qu'il apprend écrit dans la configuration talixio-debian par la même voie
       (simulation, « oui »). C'est aussi le point de comparaison avec ce que l'architecte de Talia proposera.
     - Un parc par machine d'admin : pour un parc client, le paquet installé une seconde fois sous un autre nom.
+
+72. **L'audit de l'audit, mesuré : registre des rôles, exercices pièges, essai A/B avant adoption** (2026-12-18,
+    v0.53.0 ; suite de la décision 70, demande de Fred : « les audits seront soumis à l'audit […] optimiser en temps, en
+    ressources, en objectifs, en difficulté, en complexité »).
+    - **Registre des rôles** (table `role_ledger`, au maître, depuis le journal) : une ligne par agent, gardée après
+      lui, avec son rôle et sa version : missions (un message du parent après un compte rendu de fin, ou le premier),
+      accomplies, impossibles, reprises (mission redonnée après une impossible), erreurs, questions, jetons (ceux que
+      sa branche annonce), durée. 20 000 agents gardés.
+    - **Tableau de bord** (`GET /api/teams` → `dashboard`, et `team_view` pour le maître) : par rôle et version, puis par
+      équipe (les rôles d'une proposition validée) : % atteint, jetons et minutes par mission, et la difficulté : jetons
+      réels par mission contre le budget estimé du rôle d'équipe (« plus dur que prévu » au-delà de 1,5×, « plus
+      facile » en dessous de 0,5×). L'argent reste calculé par l'assistant (le maître ne tient aucun prix, décision 52).
+    - **Exercices pièges du relecteur** (`POST /api/teams/drills`, portée `message`, comme une mission) : le maître
+      dépose lui-même, sans modèle, une proposition construite depuis un rôle installé, saine ou avec un défaut planté
+      (commande en trop d'un autre paquet, rôle en double, consignes sans mesure, budget absurde ; deux saines pour
+      quatre piégées), et une mission pour la faire relire. Rien ne la distingue pour le maître ni pour le relecteur ;
+      la personne la voit marquée exercice. Jamais appliquée. Score par version du rôle relecteur : taux de détection
+      (avis `concerns`), taux de défaut nommé dans la note, taux de fausses alertes sur les saines.
+    - **Essai A/B avant adoption** : une nouvelle version d'un rôle d'équipe en vigueur, validée, ne remplace pas
+      l'ancienne : elle tourne à côté sous `team-trial/<nom>` (le maître reçoit la consigne de partager les missions
+      semblables) jusqu'à ce que la personne l'adopte ou l'abandonne (`POST /api/teams/trials/<nom>`, portée
+      `approve`), avec au moins trois missions de chaque côté, sauf `force`. `skip_trial` à la validation pour s'en
+      passer expressément. Le nom de paquet `team-trial` est réservé.
+    - **Exercices des auditeurs** (`POST /api/teams/drills` avec `"for": "auditor"`) : les chiffres d'une branche
+      inventée (quatre agents aux noms neufs ; un agent planté à arrêter, inactif ou qui échoue sans cesse, ou aucun)
+      confiés par le maître à un `oversight/auditor` qu'il crée. Ce que cet auditeur dit ensuite (comptes rendus,
+      propositions) est relevé au maître : l'agent planté nommé sur une ligne d'arrêt = repéré ; un agent sain nommé
+      ainsi = fausse alerte ; noté à sa fin de mission. Taux par version du rôle auditeur. Limite : le maître pourrait
+      voir que ces noms ne sont pas dans son arbre.
+    - **Le coût** : le registre garde le modèle (alias) de chaque agent ; le tableau de bord donne les jetons par
+      modèle, par rôle et par équipe ; l'assistant les chiffre en euros avec ses prix et le rapport entrée/sortie de la
+      dépense du même modèle (une estimation, dite comme telle).
+    - Revue de sécurité : trente et unième passe, section 7.
 
 ## 5. Architecture
 
@@ -1677,6 +1709,19 @@ ce que les machines impriment et le contenu du dépôt lu.
 | G5 | Moyenne | La clé ssh visible sur la ligne de commande ou laissée sur le disque. | ✅ Fichier 0600 dans un dossier temporaire privé, effacé à la sortie ; jamais en argument. Test. |
 | G6 | Moyenne | Une nouvelle machine acceptée sans vérification de sa clé d'hôte (homme du milieu). | ✅ `StrictHostKeyChecking=yes` côté agent et côté machine d'admin ; une clé inconnue est signalée à la personne. |
 | G7 | Résiduel | Une commande approuvée agit avec tous les droits du compte ; le journal est dans ce compte, donc modifiable par une commande approuvée. | Accepté : l'approbation est la garde, le `sudo` étroit la limite (guide) ; le journal du maître garde chaque approbation hors d'atteinte. |
+
+### Trente et unième passe (2026-12-18) : registre des rôles, exercices pièges, essais A/B (décision 72)
+
+Passe de l'auteur (revue indépendante à faire), mêmes hypothèses que la vingt-neuvième.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| H1 | Moyenne | Un exercice reconnaissable fausserait le score (le maître ou le relecteur le traiteraient à part). | ✅ Même forme, même auteur affiché, même ligne de journal que les vraies ; la marque n'est servie que par l'API à la personne (`drill`), jamais par `team_view`. Test. |
+| H2 | Moyenne | Un exercice validé aurait installé un rôle piégé. | ✅ `decide` refuse toute proposition exercice (409), même forcée. Test. |
+| H3 | Moyenne | Un essai A/B qui contourne la règle des secrets. | ✅ Le rôle d'essai est construit comme un rôle d'équipe (commandes installées, secrets seulement par son modèle) ; adopté, il remplace l'ancien par une version de plus, en une transaction. Test. |
+| H4 | Basse | Demander des exercices en boucle coûte des jetons. | Même portée et même plafond que les missions (`message`, missions simultanées bornées) ; 1 000 exercices gardés. |
+| H5 | Basse | Le registre croît sans fin. | ✅ 20 000 agents gardés. |
+| H6 | Info | Les compteurs viennent du journal et des jetons annoncés par chaque branche : une branche compromise peut fausser ses propres chiffres. | Noté : le tableau de bord mesure, il ne prouve pas ; un relecteur et la personne lisent aussi les fils (revue du mois). |
 
 ### Vingt-neuvième passe (2026-12-18) : la fabrique d'équipe (décision 70)
 

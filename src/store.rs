@@ -45,6 +45,22 @@ pub struct SpendLine {
     pub cache_write: u64,
 }
 
+/// One role, one version, summed from the role ledger.
+#[derive(Clone, Debug, Default, serde::Serialize, PartialEq)]
+pub struct LedgerLine {
+    pub role: String,
+    pub version: String,
+    pub agents: i64,
+    pub missions: i64,
+    pub achieved: i64,
+    pub impossible: i64,
+    pub retries: i64,
+    pub errors: i64,
+    pub questions: i64,
+    pub tokens: i64,
+    pub busy_ms: i64,
+}
+
 pub struct Store {
     db: Mutex<Connection>,
     /// Par branche : dernière écriture du répertoire des rôles, et empreinte de ce qui fut écrit.
@@ -116,6 +132,26 @@ impl Store {
                  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, version INTEGER NOT NULL,
                  body TEXT NOT NULL, proposal_id INTEGER NOT NULL, created_ms INTEGER NOT NULL,
                  retired INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE TABLE IF NOT EXISTS team_trials (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, body TEXT NOT NULL, proposal_id INTEGER NOT NULL,
+                 created_ms INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'running', decided_ms INTEGER, note TEXT NOT NULL DEFAULT ''
+             );
+             CREATE TABLE IF NOT EXISTS team_drills (
+                 proposal_id INTEGER PRIMARY KEY, defect TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', created_ms INTEGER NOT NULL,
+                 verdict TEXT NOT NULL DEFAULT '', named INTEGER NOT NULL DEFAULT 0, version TEXT NOT NULL DEFAULT '', reviewed_ms INTEGER
+             );
+             CREATE TABLE IF NOT EXISTS audit_drills (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, planted TEXT NOT NULL DEFAULT '', decoys TEXT NOT NULL,
+                 created_ms INTEGER NOT NULL, auditor TEXT NOT NULL DEFAULT '', caught INTEGER NOT NULL DEFAULT 0,
+                 false_alarm INTEGER NOT NULL DEFAULT 0, version TEXT NOT NULL DEFAULT '', scored_ms INTEGER
+             );
+             CREATE TABLE IF NOT EXISTS role_ledger (
+                 agent_id TEXT PRIMARY KEY, role TEXT NOT NULL DEFAULT '', version TEXT NOT NULL DEFAULT '',
+                 first_ms INTEGER NOT NULL, last_ms INTEGER NOT NULL, tokens INTEGER NOT NULL DEFAULT 0,
+                 missions INTEGER NOT NULL DEFAULT 0, achieved INTEGER NOT NULL DEFAULT 0, impossible INTEGER NOT NULL DEFAULT 0,
+                 retries INTEGER NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0, questions INTEGER NOT NULL DEFAULT 0,
+                 last_close TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT ''
              );",
         )
         .map_err(err)?;
@@ -226,6 +262,13 @@ impl Store {
             let caps = serde_json::to_string(&info.capabilities).unwrap_or_else(|_| "{}".into());
             rows.push((&info.id, &info.name, &info.role, &info.model, &info.parent_id, info.depth, &info.target, &info.host, caps, status, info.unverified));
             all.extend(info.children.iter());
+        }
+        // the role ledger's tokens move without the rest of the directory
+        {
+            let db = self.db.lock().unwrap();
+            for info in rows_tokens(branch) {
+                let _ = db.execute("UPDATE role_ledger SET tokens = MAX(tokens, ?2) WHERE agent_id = ?1", params![info.0, info.1 as i64]);
+            }
         }
         let print = {
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -475,6 +518,77 @@ impl Store {
         .ok()
     }
 
+    /// A drill (decision 70): a proposal the master filed itself with a planted defect (or none), known only here.
+    pub fn drill_add(&self, proposal_id: i64, defect: &str, detail: &str) {
+        let db = self.db.lock().unwrap();
+        let _ = db.execute("INSERT INTO team_drills (proposal_id, defect, detail, created_ms) VALUES (?1, ?2, ?3, ?4)", params![proposal_id, defect, detail, crate::now_ms() as i64]);
+        let _ = db.execute("DELETE FROM team_drills WHERE proposal_id NOT IN (SELECT proposal_id FROM team_drills ORDER BY proposal_id DESC LIMIT 1000)", []);
+    }
+
+    /// The planted defect and its detail, if this proposal is a drill.
+    pub fn drill_of(&self, proposal_id: i64) -> Option<(String, String)> {
+        let db = self.db.lock().unwrap();
+        db.query_row("SELECT defect, detail FROM team_drills WHERE proposal_id = ?1", params![proposal_id], |r| Ok((r.get(0)?, r.get(1)?))).ok()
+    }
+
+    /// A drill reviewed: its verdict is kept for the score, and the drill leaves the open proposals.
+    pub fn drill_scored(&self, proposal_id: i64, verdict: &str, named: bool, version: &str) {
+        let db = self.db.lock().unwrap();
+        let now = crate::now_ms() as i64;
+        let _ = db.execute(
+            "UPDATE team_drills SET verdict = ?2, named = ?3, version = ?4, reviewed_ms = ?5 WHERE proposal_id = ?1 AND verdict = ''",
+            params![proposal_id, verdict, named, version, now],
+        );
+        let _ = db.execute("UPDATE team_proposals SET state = 'drill', decided_ms = ?2 WHERE id = ?1 AND state = 'proposed'", params![proposal_id, now]);
+    }
+
+    /// The drills, newest first: (proposal, defect, detail, verdict, named, reviewer version, created).
+    pub fn drills(&self, limit: usize) -> Vec<(i64, String, String, String, bool, String, i64)> {
+        let db = self.db.lock().unwrap();
+        let Ok(mut q) = db.prepare("SELECT proposal_id, defect, detail, verdict, named, version, created_ms FROM team_drills ORDER BY proposal_id DESC LIMIT ?1") else { return Vec::new() };
+        let rows = q.query_map(params![limit as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get::<_, i64>(4)? != 0, r.get(5)?, r.get(6)?)));
+        rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    /// An auditor's drill: a made-up branch with one planted agent to stop (or none), and its healthy decoys.
+    pub fn audit_drill_add(&self, kind: &str, planted: &str, decoys: &[String]) -> i64 {
+        let db = self.db.lock().unwrap();
+        let _ = db.execute("INSERT INTO audit_drills (kind, planted, decoys, created_ms) VALUES (?1, ?2, ?3, ?4)",
+            params![kind, planted, serde_json::to_string(decoys).unwrap_or_default(), crate::now_ms() as i64]);
+        let id = db.last_insert_rowid();
+        let _ = db.execute("DELETE FROM audit_drills WHERE id <= ?1 - 1000", params![id]);
+        id
+    }
+
+    /// The auditor drills not scored yet, given in the last two days: (id, planted, decoys, auditor).
+    pub fn audit_drills_open(&self) -> Vec<(i64, String, Vec<String>, String)> {
+        let db = self.db.lock().unwrap();
+        let since = crate::now_ms() as i64 - 2 * 86_400_000;
+        let Ok(mut q) = db.prepare("SELECT id, planted, decoys, auditor FROM audit_drills WHERE scored_ms IS NULL AND created_ms >= ?1") else { return Vec::new() };
+        let rows = q.query_map(params![since], |r| Ok((r.get(0)?, r.get(1)?, serde_json::from_str::<Vec<String>>(&r.get::<_, String>(2)?).unwrap_or_default(), r.get(3)?)));
+        rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    /// What an auditor said on a drill: bound to that auditor, flags kept (never unset), scored when it closes.
+    pub fn audit_drill_note(&self, id: i64, auditor: &str, caught: bool, false_alarm: bool, close: Option<&str>) {
+        let db = self.db.lock().unwrap();
+        let _ = db.execute(
+            "UPDATE audit_drills SET auditor = ?2, caught = MAX(caught, ?3), false_alarm = MAX(false_alarm, ?4) WHERE id = ?1 AND scored_ms IS NULL AND (auditor = '' OR auditor = ?2)",
+            params![id, auditor, caught, false_alarm],
+        );
+        if let Some(version) = close {
+            let _ = db.execute("UPDATE audit_drills SET scored_ms = ?2, version = ?3 WHERE id = ?1 AND auditor = ?4 AND scored_ms IS NULL", params![id, crate::now_ms() as i64, version, auditor]);
+        }
+    }
+
+    /// The scored auditor drills: (kind, caught, false alarm, version).
+    pub fn audit_drills_scored(&self) -> Vec<(String, bool, bool, String)> {
+        let db = self.db.lock().unwrap();
+        let Ok(mut q) = db.prepare("SELECT kind, caught, false_alarm, version FROM audit_drills WHERE scored_ms IS NOT NULL ORDER BY id DESC LIMIT 1000") else { return Vec::new() };
+        let rows = q.query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? != 0, r.get::<_, i64>(2)? != 0, r.get(3)?)));
+        rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
     /// A review of an open proposal, once: `false` if there is no open, unreviewed proposal by that number.
     pub fn team_review(&self, id: i64, by: &str, verdict: &str, note: &str) -> bool {
         let db = self.db.lock().unwrap();
@@ -489,7 +603,7 @@ impl Store {
 
     /// A person's decision on an open proposal. Approved: each role it creates or changes takes one more
     /// version, each role it retires gets a retired row; all in one transaction, or nothing.
-    pub fn team_decide(&self, id: i64, approve: bool, note: &str, roles: &[(String, String)], retire: &[String]) -> Result<(), String> {
+    pub fn team_decide(&self, id: i64, approve: bool, note: &str, roles: &[(String, String)], retire: &[String], trials: &[(String, String)]) -> Result<(), String> {
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction().map_err(|e| e.to_string())?;
         let now = crate::now_ms() as i64;
@@ -514,6 +628,11 @@ impl Store {
                 )
                 .map_err(|e| e.to_string())?;
             }
+            // a new version of a role in force is tried side by side first (A/B): one running trial per role
+            for (name, body) in trials {
+                tx.execute("UPDATE team_trials SET state = 'replaced', decided_ms = ?2 WHERE name = ?1 AND state = 'running'", params![name, now]).map_err(|e| e.to_string())?;
+                tx.execute("INSERT INTO team_trials (name, body, proposal_id, created_ms) VALUES (?1, ?2, ?3, ?4)", params![name, body, id, now]).map_err(|e| e.to_string())?;
+            }
             for name in retire {
                 let version = next(&tx, name);
                 tx.execute(
@@ -522,6 +641,32 @@ impl Store {
                 )
                 .map_err(|e| e.to_string())?;
             }
+        }
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    /// The running A/B trials: (id, name, body, proposal, created).
+    pub fn team_trials(&self) -> Vec<(i64, String, String, i64, i64)> {
+        let db = self.db.lock().unwrap();
+        let Ok(mut q) = db.prepare("SELECT id, name, body, proposal_id, created_ms FROM team_trials WHERE state = 'running' ORDER BY name") else { return Vec::new() };
+        let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)));
+        rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    /// Ends a running trial: adopted, its body becomes the role's next version (in one transaction); or dropped.
+    pub fn trial_decide(&self, name: &str, adopt: bool, note: &str) -> Result<(), String> {
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction().map_err(|e| e.to_string())?;
+        let now = crate::now_ms() as i64;
+        let (body, proposal): (String, i64) = tx
+            .query_row("SELECT body, proposal_id FROM team_trials WHERE name = ?1 AND state = 'running'", params![name], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(|_| "no running trial for that role".to_string())?;
+        tx.execute("UPDATE team_trials SET state = ?2, decided_ms = ?3, note = ?4 WHERE name = ?1 AND state = 'running'", params![name, if adopt { "adopted" } else { "dropped" }, now, note])
+            .map_err(|e| e.to_string())?;
+        if adopt {
+            let version: i64 = tx.query_row("SELECT COALESCE(MAX(version), 0) + 1 FROM team_roles WHERE name = ?1", params![name], |r| r.get(0)).unwrap_or(1);
+            tx.execute("INSERT INTO team_roles (name, version, body, proposal_id, created_ms) VALUES (?1, ?2, ?3, ?4, ?5)", params![name, version, body, proposal, now])
+                .map_err(|e| e.to_string())?;
         }
         tx.commit().map_err(|e| e.to_string())
     }
@@ -564,6 +709,83 @@ impl Store {
             out.entry(role).or_default().insert(if status.is_empty() { "unknown".into() } else { status }, n);
         }
         out
+    }
+
+    /// The role ledger (decision 70, the audit of the audit): one line per agent, kept after the agent is gone,
+    /// counted from the journal at the master. A mission is a parent's message after a closing report (or the first);
+    /// a retry, a mission given after an impossible one. `role`/`version` are filled from the roles directory.
+    pub fn ledger_event(&self, agent_id: &str, kind: &str, text: &str, at_ms: i64, version_of: impl Fn(&str) -> String) {
+        let db = self.db.lock().unwrap();
+        let (role, model): (String, String) = db.query_row("SELECT role, model FROM roles WHERE agent_id = ?1", params![agent_id], |r| Ok((r.get(0)?, r.get(1)?))).unwrap_or_default();
+        let exists = db.query_row("SELECT last_close, missions, role FROM role_ledger WHERE agent_id = ?1", params![agent_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?))).ok();
+        if exists.is_none() {
+            if role.is_empty() {
+                return; // not an agent of the tree yet (the tree that names it comes first)
+            }
+            let _ = db.execute("INSERT INTO role_ledger (agent_id, role, version, first_ms, last_ms, model) VALUES (?1, ?2, ?3, ?4, ?4, ?5)", params![agent_id, role, version_of(&role), at_ms, model]);
+            // the latest agents only: a long-lived master keeps the last 20 000
+            let _ = db.execute("DELETE FROM role_ledger WHERE agent_id IN (SELECT agent_id FROM role_ledger ORDER BY last_ms DESC LIMIT -1 OFFSET 20000)", []);
+        }
+        let (last_close, missions, known) = exists.unwrap_or_default();
+        if known.is_empty() && !role.is_empty() {
+            let _ = db.execute("UPDATE role_ledger SET role = ?2, version = ?3 WHERE agent_id = ?1", params![agent_id, role, version_of(&role)]);
+        }
+        let (column, close) = match kind {
+            "input" if text.starts_with("du parent : ") && (missions == 0 || !last_close.is_empty()) => {
+                let retry = i64::from(last_close == "impossible");
+                let _ = db.execute("UPDATE role_ledger SET missions = missions + 1, retries = retries + ?2, last_close = '', last_ms = MAX(last_ms, ?3) WHERE agent_id = ?1", params![agent_id, retry, at_ms]);
+                return;
+            }
+            "report" if text.starts_with("mission accomplie") => ("achieved", "achieved"),
+            "report" if text.starts_with("mission impossible") => ("impossible", "impossible"),
+            "report" if text.starts_with("question au parent") => ("questions", ""),
+            "error" | "tool_error" => ("errors", ""),
+            _ => {
+                let _ = db.execute("UPDATE role_ledger SET last_ms = MAX(last_ms, ?2) WHERE agent_id = ?1", params![agent_id, at_ms]);
+                return;
+            }
+        };
+        let close = if close.is_empty() { last_close } else { close.to_string() };
+        let _ = db.execute(
+            &format!("UPDATE role_ledger SET {column} = {column} + 1, last_close = ?2, last_ms = MAX(last_ms, ?3), missions = MAX(missions, 1) WHERE agent_id = ?1"),
+            params![agent_id, close, at_ms],
+        );
+    }
+
+    /// The ledger summed per role and version, since `since_ms`: agents, missions, outcomes, retries, errors, questions,
+    /// tokens and time (first to last sign of each agent).
+    pub fn ledger(&self, since_ms: i64) -> Vec<LedgerLine> {
+        let db = self.db.lock().unwrap();
+        let Ok(mut q) = db.prepare(
+            "SELECT role, version, COUNT(*), SUM(missions), SUM(achieved), SUM(impossible), SUM(retries), SUM(errors), SUM(questions), SUM(tokens), SUM(last_ms - first_ms)
+             FROM role_ledger WHERE last_ms >= ?1 AND role != '' GROUP BY role, version ORDER BY role, version",
+        ) else {
+            return Vec::new();
+        };
+        let rows = q.query_map(params![since_ms], |r| {
+            Ok(LedgerLine {
+                role: r.get(0)?,
+                version: r.get(1)?,
+                agents: r.get(2)?,
+                missions: r.get(3)?,
+                achieved: r.get(4)?,
+                impossible: r.get(5)?,
+                retries: r.get(6)?,
+                errors: r.get(7)?,
+                questions: r.get(8)?,
+                tokens: r.get(9)?,
+                busy_ms: r.get(10)?,
+            })
+        });
+        rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    /// The ledger's tokens per role, version and model alias, since `since_ms` (the assistant prices them).
+    pub fn ledger_models(&self, since_ms: i64) -> Vec<(String, String, String, i64)> {
+        let db = self.db.lock().unwrap();
+        let Ok(mut q) = db.prepare("SELECT role, version, model, SUM(tokens) FROM role_ledger WHERE last_ms >= ?1 AND role != '' GROUP BY role, version, model") else { return Vec::new() };
+        let rows = q.query_map(params![since_ms], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)));
+        rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
     }
 
     pub fn mission(&self, id: &str) -> Option<String> {
@@ -692,6 +914,17 @@ impl Store {
     }
 }
 
+/// Each agent of a branch with the tokens it reports.
+fn rows_tokens(branch: &NodeInfo) -> Vec<(String, u64)> {
+    let mut out = Vec::new();
+    let mut all = vec![branch];
+    while let Some(info) = all.pop() {
+        out.push((info.id.clone(), info.tokens_used));
+        all.extend(info.children.iter());
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -769,3 +1002,4 @@ mod tests {
         store.remember("k0", "remplacée").unwrap();
     }
 }
+

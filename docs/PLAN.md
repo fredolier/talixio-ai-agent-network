@@ -92,8 +92,11 @@ Les exigences citées (A1, D3…) sont celles de [SPEC.md](SPEC.md).
 - [ ] Accords signés par le maître (revue K4)
 - [x] Fabrique d'équipe (décision 70, v0.51.0) : rôles racines `staffing/architect` et `staffing/reviewer`, `propose_team`,
   `review_team`, validation par la personne (`/api/teams`), rôles `team/<nom>` appliqués et versionnés, tableau de bord
-- [ ] Fabrique d'équipe, suite : cas pièges pour juger les relecteurs (taux de détection, fausses alertes), essai A/B
-  des consignes d'un rôle d'équipe, propositions dans l'assistant (À traiter)
+- [x] Fabrique d'équipe, suite (décision 72, v0.53.0) : registre des rôles et tableau de bord, exercices pièges du
+  relecteur (taux de détection, fausses alertes), essai A/B avant d'adopter une nouvelle version d'un rôle d'équipe ;
+  côté assistant (À traiter) : assistant 1.216.0
+- [x] Audit de l'audit, suite : noter les auditeurs `oversight/auditor` sur des cas à réponse connue ; jetons par
+  modèle pour le coût en euros (v0.53.0)
 - [ ] Paquet `code`, suite : premier essai réel sur une machine de Fred (S-10), mesure de charge (S-14), sorties réseau limitées à une liste, compétences et Talixio Code dans l'image
 
 ## Journal
@@ -197,3 +200,4 @@ Les exigences citées (A1, D3…) sont celles de [SPEC.md](SPEC.md).
 | 2026-12-18 | v0.50.0 (décision 69, PRD S-14/S-15) : `fleet-measure.sh` (charge réelle des sessions, `CODE_MAX_PARALLEL` conseillé), `code-status` donne le poids des sessions (paquet `code` v7), `fleet-sessions-host.sh --revoke` (clé du maître retirée, sessions arrêtées ; vérifié dans la répétition). S-4 et S-12 du PRD étaient déjà faits (v0.32.0, v0.36.0). |
 | 2026-12-18 | v0.51.0 : fabrique d'équipe (décision 70) : paquet `staffing` (architecte, relecteur), `propose_team`, `review_team`, `team_view`, `/api/teams`, rôles `team/<nom>` versionnés et appliqués sans redémarrage ; vingt-neuvième passe de sécurité (par l'auteur, F1 corrigé : le relecteur est un enfant direct créé par le maître). |
 | 2026-12-18 | v0.52.0 : paquet `debian` (décision 71) : `debian-look`, `debian-discover`, `debian-simulate`, `debian-run` (approbation, simulation exigée, journal sur la machine d'admin), rôle modèle `debian/operator` ; installé par `fleet-master.sh`, secrets par `fleet-secrets.sh` ; trentième passe de sécurité (par l'auteur). |
+| 2026-12-18 | v0.53.0 (décision 72) : registre des rôles (`role_ledger`) et tableau de bord par rôle, version et équipe ; exercices pièges du relecteur (`POST /api/teams/drills`) ; essais A/B `team-trial/<nom>` avant adoption (`POST /api/teams/trials/<nom>`) ; trente et unième passe de sécurité (par l'auteur). |

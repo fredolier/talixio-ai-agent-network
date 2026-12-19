@@ -7,6 +7,32 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.53.0"
+date = "2026-12-18"
+title = "L'audit de l'audit, mesuré"
+summary = "Un tableau de bord par rôle, version et équipe ; le relecteur noté sur des exercices pièges ; une nouvelle version d'un rôle d'équipe essayée en A/B avant d'être adoptée."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Registre des rôles et tableau de bord (`GET /api/teams`, `team_view`) : par rôle, version et équipe, missions, % atteint, reprises, erreurs, questions, jetons et minutes par mission, difficulté réelle contre l'estimation du rôle."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Exercices pièges du relecteur (`POST /api/teams/drills`) : propositions saines ou à défaut planté, que rien ne distingue pour le maître ni le relecteur, jamais appliquées ; taux de détection et de fausses alertes par version du rôle."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Essai A/B : une nouvelle version validée d'un rôle d'équipe en vigueur tourne à côté sous `team-trial/<nom>` jusqu'à ce que la personne l'adopte ou l'abandonne (`POST /api/teams/trials/<nom>`, trois missions de chaque côté sauf `force`)."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Exercices des auditeurs (`POST /api/teams/drills` avec `\"for\": \"auditor\"`) : une branche inventée avec un agent à arrêter planté, ou aucun, confiée à un `oversight/auditor` ; taux de repérage et de fausses alertes par version. Le tableau de bord donne aussi les jetons par modèle, que l'assistant chiffre en euros."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Paquet `staffing` v2 : l'architecte dit quel chiffre départagera deux versions ; le guide décrit le tableau de bord, les exercices et les essais."
+
+[[release]]
 version = "0.52.0"
 date = "2026-12-18"
 title = "Le paquet debian : les outils d'un agent infra sur la machine d'admin d'un parc"

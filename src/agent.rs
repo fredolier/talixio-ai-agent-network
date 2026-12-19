@@ -309,6 +309,13 @@ fn system_prompt(node: &Node) -> String {
             if role.pack == crate::staffing::PREFIX {
                 hints.push(format!("rôle de l'équipe, version {}", role.version));
             }
+            if role.pack == crate::staffing::TRIAL {
+                let base = name.strip_prefix(&format!("{}/", crate::staffing::TRIAL)).unwrap_or(name);
+                hints.push(format!(
+                    "essai A/B d'une nouvelle version de {}/{base} : donne à chacun des deux la moitié des missions de ce rôle, sur du travail semblable, jusqu'à ce que la personne garde l'une des deux",
+                    crate::staffing::PREFIX
+                ));
+            }
             if let Some(model) = &role.role.model {
                 hints.push(format!("modèle conseillé : {model}"));
             }

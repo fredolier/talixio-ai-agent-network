@@ -564,6 +564,10 @@ impl Node {
         if let Some(log) = &self.activity {
             crate::audit::notebook(&self.store, &event);
             crate::staffing::file(self, &event);
+            if event.agent_id != self.id {
+                crate::staffing::audit_drill_watch(self, &event);
+                self.store.ledger_event(&event.agent_id, &event.kind, &event.text, event.ts_ms as i64, |role| self.role_version(role));
+            }
             log.push(event);
         } else if let Some(uplink) = &self.uplink {
             uplink.send_reliable(Msg::Activity { event });
@@ -828,6 +832,14 @@ impl Node {
     }
 
     /// The roles this agent may create agents of: the packs' ones, and at the master the team's (decision 70).
+    /// The version of a role as offered now (a team role's version, or its pack's), for the role ledger.
+    pub fn role_version(&self, role: &str) -> String {
+        if let Some(r) = self.team_roles.read().unwrap().roles.get(role) {
+            return r.version.clone();
+        }
+        self.pack_roles.get(role).map(|r| r.version.clone()).unwrap_or_default()
+    }
+
     pub fn all_roles(&self) -> BTreeMap<String, crate::pack::InstalledRole> {
         let mut roles = self.pack_roles.clone();
         roles.extend(self.team_roles.read().unwrap().roles.iter().map(|(k, v)| (k.clone(), v.clone())));
