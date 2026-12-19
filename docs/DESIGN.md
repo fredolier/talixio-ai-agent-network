@@ -203,7 +203,13 @@ distribution does not matter (Decision 21).
 
 A first setup with Talixio AI Assistant and code sessions is scripted in `scripts/setup/` (master as a service, the sessions'
 machine, the secrets from one file, an end-to-end check, a load measure for the sessions' machine, the master's key
-revoked there in one command): see `docs/GETTING-STARTED.md`. The whole installation is rehearsed in CI on the runner and on
+revoked there in one command, the fleet's talixio-debian admin machine prepared for the `debian` pack): see
+`docs/GETTING-STARTED.md`. `fleet-install.sh` chains them from one of the person's machines over ssh and fills the
+master's settings from what each prints; tokens reach the master on standard input, never on a command line (0.54.0). From a private repository, a read-only
+token (`TALIXIO_GITHUB_TOKEN`) lets the scripts read releases and scripts through GitHub's API; it goes to the API only,
+never to the storage a download is redirected to (0.55.0). A sessions' machine with no address the master reaches (a
+container behind another Proxmox host) is reached through that host: an account there that can only open ssh to that
+machine, both host keys pinned in `CODE_SSH_HOST`/`CODE_SSH_HOSTKEY` (0.56.0). The whole installation is rehearsed in CI on the runner and on
 fresh Debian 12 and 13 VMs (`.github/workflows/rehearsal.yml`), through to a draft merge request on a stand-in forge.
 
 ### 2.5 State on disk
@@ -865,6 +871,8 @@ reviewer's.
 | 24 | Files taken by a parent from its child over the link (`fetch_from_agent`, `file_list`, `file_read`) | 9: 2 medium, 4 low, 3 info | 8 fixed (a link planted below the destination during a transfer made the parent write beside it: every level and file must now be exactly at its own name, created by the transfer; a child answering a byte at a time could hold its parent: whole pieces only and a deadline on the whole transfer; child-chosen names no longer appear in errors and a child's refusal is quoted as another agent's words; new files only, by exclusive creation; a reserved directory is no longer walked; links and files with several names are not sent; a read must follow a listing, which the child journals); 1 noted: this opens a path for bytes that only carried model-reported text before |
 | 29 | Team factory: `propose_team`, `review_team`, `team_view`, `/api/teams`, team roles applied at run time (by the author; an independent pass is still due) | 8: 2 high, 3 medium, 2 low, 1 info | 7 fixed (a deep branch could claim the reviewer role: only a direct child the master created with it counts), 1 noted (children keep the team roles they received at creation) |
 | 31 | Role ledger, drills, A/B trials of team roles (by the author; an independent pass is still due) | 6: 3 medium, 2 low, 1 info | 5 fixed or bounded, 1 noted (figures come from each branch's journal and tokens) |
+| 30 | `debian` pack: `debian-look`, `debian-discover`, `debian-simulate`, `debian-run` (by the author) | 7: 3 high, 3 medium, 1 residual | 6 fixed, 1 noted (an approved command acts with the account's rights, journal included) |
+| 33 | Second look at passes 29 to 31 (team factory, `debian` pack, audit of the audit) | 4: 1 medium, 1 low, 1 info, 1 residual | 2 fixed (secret values hidden in what `debian-look` shows; no run of spaces and at most 500 characters in a `debian-run` command), 2 accepted or noted |
 
 Findings knowingly left open:
 

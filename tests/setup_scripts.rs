@@ -1,5 +1,6 @@
 //! The setup scripts of scripts/setup (fleet-master.sh, fleet-sessions-host.sh, fleet-secrets.sh,
-//! fleet-check.sh): they parse, and the version the master script asks for exists in this tree.
+//! fleet-check.sh, fleet-measure.sh, fleet-admin-host.sh, fleet-install.sh): they parse, and the version the master
+//! script asks for exists in this tree.
 #![cfg(unix)]
 
 use std::path::Path;
@@ -8,7 +9,7 @@ use std::process::Command;
 #[test]
 fn the_setup_scripts_parse_and_ask_for_a_version_that_exists() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/setup");
-    for name in ["fleet-master.sh", "fleet-sessions-host.sh", "fleet-secrets.sh", "fleet-check.sh", "fleet-measure.sh"] {
+    for name in ["fleet-master.sh", "fleet-sessions-host.sh", "fleet-secrets.sh", "fleet-check.sh", "fleet-measure.sh", "fleet-admin-host.sh", "fleet-jump-host.sh", "fleet-install.sh"] {
         let out = Command::new("bash").arg("-n").arg(dir.join(name)).output().unwrap();
         assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
     }
@@ -24,7 +25,7 @@ fn the_setup_scripts_parse_and_ask_for_a_version_that_exists() {
     }
     // under `set -o pipefail`, a reader that stops early (awk's `exit`, `head`) kills the writer with SIGPIPE and the
     // whole script with it (fleet-sessions-host.sh stopped on `sshd -T | awk '... exit'` in the CI rehearsal)
-    for name in ["fleet-master.sh", "fleet-sessions-host.sh", "fleet-secrets.sh", "fleet-check.sh", "fleet-measure.sh"] {
+    for name in ["fleet-master.sh", "fleet-sessions-host.sh", "fleet-secrets.sh", "fleet-check.sh", "fleet-measure.sh", "fleet-admin-host.sh", "fleet-jump-host.sh", "fleet-install.sh"] {
         let text = std::fs::read_to_string(dir.join(name)).unwrap();
         for line in text.lines().filter(|l| l.contains("$(") && l.contains('|')) {
             assert!(!line.contains("exit }") && !line.contains("| head"), "{name}: a reader that stops early under pipefail: {line}");
@@ -59,4 +60,99 @@ fn the_setup_scripts_parse_and_ask_for_a_version_that_exists() {
             assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
         }
     }
+}
+
+#[test]
+fn the_one_command_installation_carries_every_script_and_keeps_secrets_off_command_lines() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/setup");
+    let install = std::fs::read_to_string(dir.join("fleet-install.sh")).unwrap();
+    // it copies every file of scripts/setup to the machines (a script added later and forgotten would be missing there)
+    let list = install.lines().find_map(|l| l.strip_prefix("SCRIPTS=(")).and_then(|l| l.split(')').next()).expect("SCRIPTS");
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        if name != "fleet-install.sh" {
+            assert!(list.split_whitespace().any(|s| s == name), "fleet-install.sh does not carry {name}");
+        }
+    }
+    // the tokens reach the master on standard input, never in an ssh command line (ps would show them)
+    for line in install.lines().filter(|l| l.contains("on \"$master\"") || l.contains("ssh ")) {
+        assert!(!line.contains("$git_token") && !line.contains("$claude_token"), "a token on a command line: {line}");
+    }
+    // the merge of fleet.env compiles, and writes the file 0600 through a temporary file
+    let merge = install.split("MERGE='\n").nth(1).and_then(|t| t.split("\n'\n").next()).expect("MERGE");
+    assert!(merge.contains("0o600") && merge.contains("os.replace"), "fleet.env must be written 0600, atomically");
+    if let Ok(mut c) = Command::new("python3").args(["-I", "-c", "import sys; compile(sys.stdin.read(), 'x', 'exec')"]).stdin(std::process::Stdio::piped()).spawn() {
+        use std::io::Write;
+        c.stdin.take().unwrap().write_all(merge.as_bytes()).unwrap();
+        assert!(c.wait().unwrap().success(), "fleet-install.sh: the merge of fleet.env does not compile");
+    }
+    // the admin machine's sudo rules refuse what would give a shell, and its arguments are checked
+    let admin = std::fs::read_to_string(dir.join("fleet-admin-host.sh")).unwrap();
+    for word in ["bash|sh|", "visudo -cqf", "passwd -l", "no-port-forwarding"] {
+        assert!(admin.contains(word), "fleet-admin-host.sh lost: {word}");
+    }
+    for (args, why) in [
+        (vec!["not-a-key"], "a key that is not ed25519"),
+        (vec!["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGzeK607A0ZVcON+DfjzwE/MbYisR+tcymjiXJcAEO3D x", "--sudo", "/bin/bash"], "a shell in sudo"),
+        (vec!["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGzeK607A0ZVcON+DfjzwE/MbYisR+tcymjiXJcAEO3D x", "--from", "1.2.3.4;id"], "a bad --from"),
+    ] {
+        // refused before anything changes: as a normal account it stops on root first, so only check when root
+        let out = Command::new("bash").arg(dir.join("fleet-admin-host.sh")).args(&args).output().unwrap();
+        assert!(!out.status.success(), "fleet-admin-host.sh accepted {why}");
+    }
+    // the jump host's account opens ssh to the sessions' machine and nothing else, and never logs in
+    let jump = std::fs::read_to_string(dir.join("fleet-jump-host.sh")).unwrap();
+    for word in ["restrict,port-forwarding,permitopen=", "nologin", "passwd -l", "allowusers", "allowtcpforwarding"] {
+        assert!(jump.contains(word), "fleet-jump-host.sh lost: {word}");
+    }
+    assert!(!jump.contains("sshd_config.d"), "fleet-jump-host.sh must leave the ssh server's configuration alone");
+    // the sessions' machine's ssh file is read before the rest: it must not loosen root's rule (U3), and checks AllowUsers
+    let sessions = std::fs::read_to_string(dir.join("fleet-sessions-host.sh")).unwrap();
+    let conf = sessions.split("50-fleet.conf <<'CONF'\n").nth(1).and_then(|t| t.split("\nCONF").next()).expect("50-fleet.conf");
+    assert!(!conf.contains("PermitRootLogin") && conf.contains("PasswordAuthentication no"), "{conf}");
+    assert!(sessions.contains("allowusers"), "fleet-sessions-host.sh must check AllowUsers");
+    for (args, why) in [
+        (vec!["not-a-key", "--to", "10.10.20.10"], "a key that is not ed25519"),
+        (vec!["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGzeK607A0ZVcON+DfjzwE/MbYisR+tcymjiXJcAEO3D x", "--to", "10.10.20.10\",x"], "a quote in --to"),
+        (vec!["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGzeK607A0ZVcON+DfjzwE/MbYisR+tcymjiXJcAEO3D x"], "no --to"),
+        (vec!["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGzeK607A0ZVcON+DfjzwE/MbYisR+tcymjiXJcAEO3D x", "--to", "h", "--from", "1.2.3.4\""], "a quote in --from"),
+    ] {
+        let out = Command::new("bash").arg(dir.join("fleet-jump-host.sh")).args(&args).output().unwrap();
+        assert!(!out.status.success(), "fleet-jump-host.sh accepted {why}");
+    }
+    for (args, why) in [
+        (vec!["--master", "root@1.2.3.4;id", "--sessions", "root@h"], "a master that is not user@address"),
+        (vec!["--master", "root@h", "--sessions", "root@h", "--admin-root", "../x"], "a relative checkout path"),
+        (vec!["--master", "root@h", "--sessions", "root@h", "--from", "$(id)"], "a bad --from"),
+        (vec!["--master", "root@h", "--sessions", "root@h", "--jump", "root@h;id"], "a bad --jump"),
+        (vec!["--master", "root@h", "--sessions", "root@h", "--sessions-jump", "root@h id"], "a bad --sessions-jump"),
+    ] {
+        let out = Command::new("bash").arg(dir.join("fleet-install.sh")).args(&args).output().unwrap();
+        assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("STOP"), "fleet-install.sh accepted {why}");
+    }
+}
+
+#[test]
+fn a_private_repository_is_read_with_a_token_that_stays_off_command_lines_and_off_redirects() {
+    // 0.55.0 (decision 74, 34th pass T1-T3): TALIXIO_GITHUB_TOKEN, a read-only token, for a private repository
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for name in ["scripts/install.sh", "scripts/setup/fleet-master.sh", "scripts/setup/fleet-install.sh"] {
+        let text = std::fs::read_to_string(root.join(name)).unwrap();
+        assert!(text.contains("TALIXIO_GITHUB_TOKEN"), "{name} does not read a private repository");
+        for line in text.lines().filter(|l| !l.trim_start().starts_with('#')) {
+            // the header goes from a 0600 file (curl -H @file) or git's environment, never as an argument ps would show
+            assert!(!(line.contains("curl") && line.contains("Authorization")), "{name}: a token on curl's command line: {line}");
+            assert!(!line.contains("--location-trusted"), "{name}: the token would follow a redirect: {line}");
+            assert!(!line.contains("git -c") || !line.contains("TOKEN"), "{name}: a token on git's command line: {line}");
+            assert!(!line.contains("x-access-token:$") || line.contains("printf"), "{name}: a token inside an address: {line}");
+        }
+    }
+    // install.sh follows the API's redirect itself, without the token, and gives the token to api.github.com only
+    let install = std::fs::read_to_string(root.join("scripts/install.sh")).unwrap();
+    assert!(install.contains("%{redirect_url}") && install.contains(r#""$API/repos/"*) ;;"#));
+    let follow = install.lines().find(|l| l.contains(r#"-o "$2" "$loc""#)).expect("the redirect is followed");
+    assert!(!follow.contains("auth"), "the storage would receive the token: {follow}");
+    // fleet-install.sh hands it to the master on standard input, and sudo keeps it
+    let one = std::fs::read_to_string(root.join("scripts/setup/fleet-install.sh")).unwrap();
+    assert!(one.contains(r#"printf '%s\n' "${TALIXIO_GITHUB_TOKEN:-}" | on "$master""#) && one.contains("--preserve-env=TALIXIO_GITHUB_TOKEN"));
 }

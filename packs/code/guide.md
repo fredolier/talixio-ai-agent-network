@@ -36,7 +36,10 @@ objective into sessions, follows them and reports the branches to review.
    `code/code-image`, `code/code-status`, `code/code-result` (the first only):
    - `CODE_SSH_KEY`: the private key, base64 on one line (or `this-machine` for trials on the
      master's own Docker), with `CODE_SSH_HOST` (`user@host[:port]`) and `CODE_SSH_HOSTKEY`
-     (`ssh-ed25519 AAAA…` from `ssh-keyscan`).
+     (`ssh-ed25519 AAAA…` from `ssh-keyscan`). A machine the master cannot reach directly (a container behind its
+     Proxmox host) is reached through that host: `CODE_SSH_HOST=fleet@10.10.20.10,fleet-jump@proxmox.example.org`
+     and `CODE_SSH_HOSTKEY=<its key>,<the host's key>` (`scripts/setup/fleet-jump-host.sh` makes that account,
+     which can open ssh to that machine and nothing else).
    - `CODE_GIT_TOKEN`, `CODE_CLAUDE_TOKEN`.
    - Settings: `CODE_PROJECTS` (`name=https://github.com/owner/repo;other=https://…`),
      `CODE_MAX_PARALLEL`, `CODE_MAX_MINUTES`. Each session has 4 GiB of memory and 2 CPUs.

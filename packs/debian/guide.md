@@ -22,6 +22,10 @@ carried out once a person approved that very run.
 
 ## Setting it up
 
+`scripts/setup/fleet-admin-host.sh` does steps 1 and 2 on the admin machine, and `scripts/setup/fleet-install.sh --admin`
+also step 3 (see `docs/GETTING-STARTED.md`). By hand:
+
+
 1. On the admin machine, an account for the team (for example `fleet`), with talixio-cli's configuration readable. Give
    it `sudo` only for what the team may do (for example `apt-get`, `systemctl restart`, `talixio-cli`), never a shell.
    Its own `~/.ssh` holds the key it uses to reach the fleet's machines, and their host keys in `known_hosts`.

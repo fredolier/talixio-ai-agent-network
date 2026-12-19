@@ -11,7 +11,7 @@ checks the result. Each script is safe to run again.
 
 | Where | Command | What it does |
 |---|---|---|
-| master (root) | `bash fleet-master.sh` | installs talixio-agent 0.49.0 or newer (`--from-source` builds it when no such release is published), writes and checks a configuration, installs the service and the packs `code`, `assistant`, `watch`, `oversight`, `publish`, `infra`, `prospect`, `staffing`, makes the sessions' ssh key and the assistant's token, and prints what to copy |
+| master (root) | `bash fleet-master.sh` | installs talixio-agent 0.56.0 or newer (`--from-source` builds it when no such release is published), writes and checks a configuration, installs the service and the packs `code`, `assistant`, `watch`, `oversight`, `publish`, `infra`, `prospect`, `staffing`, makes the sessions' ssh key and the assistant's token, and prints what to copy |
 | sessions' machine (root) | `bash fleet-sessions-host.sh '<key>'` | Docker, an account `fleet` that may use it, the master's key (`--from <address>` to accept it from one address only), ssh by key only, a first container; prints `CODE_SSH_HOST`, `CODE_SSH_HOSTKEY` and how many sessions fit |
 | sessions' machine (root) | `bash fleet-measure.sh [minutes]` | while sessions work: what each weighs (CPU, memory) and the machine, every 10 s, then the `CODE_MAX_PARALLEL` it holds; reads only |
 | sessions' machine (root) | `bash fleet-sessions-host.sh --revoke` | withdraws the master's key and stops the sessions running there (run the script again with a key to let it back) |
@@ -20,6 +20,67 @@ checks the result. Each script is safe to run again.
 
 What stays by hand: a model provider on the master's interface, the three values in the assistant,
 the git token and branch protection on the forge, `claude setup-token`, and « run code-image ».
+
+### All of it in one command (0.54.0)
+
+From a Linux machine of yours that reaches the new VMs over ssh as root (the fleet's talixio-debian admin machine is a
+good place), `fleet-install.sh` runs the scripts above on each machine, in order, and writes the master's `fleet.env`
+from what they print:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/fredolier/talixio-ai-agent-network/claude/festive-einstein-nmuytx/scripts/setup/fleet-install.sh
+bash fleet-install.sh --master root@192.168.1.20 --sessions root@203.0.113.7 --from auto \
+    --admin local --projects 'demo=https://github.com/me/demo'
+```
+
+- It copies `scripts/setup/` to each machine, gives your ssh key to a machine that only knows your password (the
+  sessions' machine turns password logins off), and reuses one connection per machine.
+- `--from auto` accepts the master's key on the sessions' machine from the master's public address only.
+- `--jump root@<host>` reaches a master that has no public address (a VM behind its Proxmox host) with `ssh -J`. Nothing
+  comes in to the master from outside: the assistant calls it on their shared private network (its certificate is
+  pinned, so no reverse proxy may sit in between), the code sessions and the admin machine are reached by the master
+  over ssh, outgoing. Open its web page from home through the same host:
+  `ssh -N -J root@<host> -L 7700:<master>:7700 root@<master>`, then `https://localhost:7700`.
+- `--sessions-jump root@<host>` does the same for a sessions' machine that the master cannot reach directly (a container
+  on another Proxmox host's private bridge). The master then goes through that host too: `fleet-jump-host.sh` makes
+  an account `fleet-jump` there with no shell and no password, whose key line only lets it open ssh to the sessions'
+  machine (`restrict,port-forwarding,permitopen="<address>:22"`, and `from=` the master's address with `--from`).
+  It never edits the ssh server's configuration: if that server admits only some users (`AllowUsers`, as
+  talixio-debian's `pve-host` role does), it stops and says to add `fleet-jump` there (`security.ssh.allow_users` of
+  the host's declaration). `CODE_SSH_HOST` and `CODE_SSH_HOSTKEY` then hold two entries, comma-separated: the
+  sessions' machine, then the host to go through; both host keys are checked. `fleet-jump-host.sh --revoke` cuts it.
+- `--admin local` (or `--admin root@host`) prepares the fleet's talixio-debian admin machine with
+  `fleet-admin-host.sh` (below) and gives the master the `debian` pack's four settings; the master's key for it never
+  leaves the master. `--admin-like <user>` names whose talixio-cli settings to copy there (local: you),
+  `--admin-key <file>` reuses a key the machines already accept.
+- The git token and the Claude Code token are asked for, hidden (or `FLEET_GIT_TOKEN`, `FLEET_CLAUDE_TOKEN`). They reach
+  the master on ssh's standard input, never on a command line. Left empty, run the script again later with them.
+- It ends with `fleet-secrets.sh`, `fleet-check.sh` and the three values for the assistant. Running it again is safe.
+
+| Where | Command | What it does |
+|---|---|---|
+| admin machine (root) | `bash fleet-admin-host.sh '<key>' [--root <checkout>] [--like <user>] [--key <file>] [--from <address>]` | an account `fleet` that logs in by key only, a copy of talixio-cli's configuration and the known host keys of `<user>`, a key of its own to reach the machines (printed, to deploy) or `--key` to reuse one, sudo rules checked with `visudo` (apt-get, `systemctl restart`/`status`, talixio-cli; a shell or an editor is refused); prints `DEBIAN_SSH_HOST`, `DEBIAN_SSH_HOSTKEY`, `DEBIAN_ROOT` |
+| admin machine (root) | `bash fleet-admin-host.sh --revoke` | the master's key no longer logs in, its connections are closed |
+
+### From a private repository (0.55.0)
+
+When the repository is private, anonymous downloads stop working. Create a fine-grained token on GitHub
+(*Only select repositories*: this one; permission *Contents: Read*), then give it as `TALIXIO_GITHUB_TOKEN`:
+
+```bash
+read -r -s -p "GitHub read token: " TALIXIO_GITHUB_TOKEN; echo; export TALIXIO_GITHUB_TOKEN
+curl -fsSL -H "Authorization: Bearer $TALIXIO_GITHUB_TOKEN" -H 'Accept: application/vnd.github.raw' -o fleet-install.sh \
+    "https://api.github.com/repos/fredolier/talixio-ai-agent-network/contents/scripts/setup/fleet-install.sh?ref=claude/festive-einstein-nmuytx"
+bash fleet-install.sh --master root@192.168.1.20 --sessions root@203.0.113.7 --from auto
+```
+
+- `install.sh`, `install.ps1`, `fleet-master.sh` and `fleet-install.sh` then read releases and scripts through GitHub's
+  API. The token goes to api.github.com only (and to git over https for `--from-source`), never to the storage the API
+  redirects a download to, and never on a command line of theirs; `fleet-install.sh` hands it to the master on ssh's
+  standard input. (The `curl` above is yours: type it in a shell whose history you keep to yourself.)
+- `TALIXIO_REPO=owner/name` names the repository, for a fork or after a rename.
+- This token only reads. The git token of the `code` pack (`CODE_GIT_TOKEN`) is another one, that writes branches.
+- If a machine that holds it is lost, revoke the token on GitHub.
 
 ## 0. Choose the machines
 

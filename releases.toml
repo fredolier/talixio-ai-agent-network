@@ -7,6 +7,106 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.56.1"
+date = "2026-12-19"
+title = "Installation sur Debian 13 en conteneur"
+summary = "Deux défauts vus lors de la première vraie installation (maître sur pve2, sessions sur pve3)."
+
+[[release.changes]]
+kind = "correction"
+text = "`fleet-sessions-host.sh` ne s'arrête plus sur une Debian 13 où ssh démarre à chaque connexion (`ssh.socket`) : il ne recharge que le service ssh qui tourne."
+
+[[release.changes]]
+kind = "correction"
+text = "`fleet-master.sh` exige la version 0.56.0 : une version plus ancienne installait un paquet `code` sans le rebond ssh, et les sessions derrière un autre Proxmox ne pouvaient pas démarrer."
+
+[[release.changes]]
+kind = "attention"
+text = "Publier une release 0.56.0 ou plus récente avant l'installation (ou passer `--from-source`) : la dernière publiée était la 0.53.0."
+
+[[release]]
+version = "0.56.0"
+date = "2026-12-19"
+title = "Des sessions derrière un autre Proxmox"
+summary = "La machine des sessions de code peut être un conteneur que le maître ne joint pas directement : il passe par son hôte Proxmox, avec un compte qui ne sait qu'ouvrir ssh vers cette machine."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`CODE_SSH_HOST` et `CODE_SSH_HOSTKEY` acceptent un hôte de rebond après une virgule (`fleet@10.10.20.10,fleet-jump@hôte` et les deux clés d'hôte, vérifiées toutes deux). Paquet `code` v8."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`scripts/setup/fleet-jump-host.sh` : sur l'hôte de rebond, un compte `fleet-jump` sans shell ni mot de passe, dont la clé n'ouvre que ssh vers la machine des sessions (`restrict,port-forwarding,permitopen`, `from=` l'adresse du maître). Il ne touche pas la configuration de ssh : si elle n'admet que certains comptes, il s'arrête et dit quoi ajouter. `--revoke` coupe l'accès."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`fleet-install.sh --sessions-jump root@hôte` : joint la machine des sessions par cet hôte, y lance `fleet-jump-host.sh` et écrit les deux entrées dans `fleet.env` ; `fleet-check.sh` vérifie la machine par le rebond."
+
+[[release.changes]]
+kind = "sécurité"
+text = "`fleet-sessions-host.sh` n'écrit plus `PermitRootLogin` : son fichier, lu en premier, relâchait une règle plus stricte du reste de la configuration (« no » de talixio-debian). Il s'arrête aussi si ssh n'admet pas le compte `fleet` (AllowUsers)."
+
+[[release.changes]]
+kind = "attention"
+text = "Le paquet `code` passe en v8 : son image se reconstruit (« lance code-image »)."
+
+[[release]]
+version = "0.55.0"
+date = "2026-12-19"
+title = "Prêt pour un dépôt privé"
+summary = "Les scripts d'installation savent lire un dépôt privé avec un jeton en lecture seule, et la CI des pull requests tourne sur Linux seul (les minutes sont payantes en privé)."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`TALIXIO_GITHUB_TOKEN` (jeton fine-grained, Contents : Read sur le seul dépôt) : `install.sh`, `install.ps1`, `fleet-master.sh` et `fleet-install.sh` lisent alors les versions et les scripts par l'API de GitHub. Le jeton ne va qu'à api.github.com (et à git en https pour `--from-source`), jamais à l'adresse de stockage vers laquelle l'API redirige, jamais sur une ligne de commande ; `fleet-install.sh` le passe au maître sur l'entrée standard."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`TALIXIO_REPO=propriétaire/nom` : le dépôt d'où viennent les versions (pour le renommage prévu, ou un fork)."
+
+[[release.changes]]
+kind = "amélioration"
+text = "CI : une pull request ne lance plus que Linux ; `main` et un lancement à la main (Actions → tests → Run workflow) lancent les trois systèmes. Les poussées sur les branches `claude/**` ne lancent plus rien en double de leur pull request."
+
+[[release]]
+version = "0.54.2"
+date = "2026-12-19"
+title = "Un maître sans adresse publique"
+summary = "fleet-install.sh joint le maître par un hôte de rebond (--jump), pour une VM derrière son hôte Proxmox."
+
+[[release.changes]]
+kind = "amélioration"
+text = "`fleet-install.sh --jump root@hôte` : le maître est joint par ssh -J (connexion, copie des scripts, commandes) ; l'assistant reçoit l'adresse privée du maître, qu'il joint sur le même réseau. Le script rappelle le tunnel ssh pour ouvrir l'interface du maître depuis chez soi. Rien n'entre de l'extérieur vers le maître : ni proxy inverse ni port ouvert."
+
+[[release]]
+version = "0.54.1"
+date = "2026-12-19"
+title = "Relecture de sécurité de la fabrique d'équipe, du paquet debian et de l'audit de l'audit"
+summary = "Ce que debian-look montre ne porte plus la valeur d'un secret ; une commande à approuver se lit toujours en entier."
+
+[[release.changes]]
+kind = "sécurité"
+text = "`debian-look` masque la valeur des secrets rangés dans un fichier lisible (jeton d'inscription, jetons d'API, mot de passe dans une URL, bloc de clé privée) ; la forme du fichier reste lisible."
+
+[[release.changes]]
+kind = "sécurité"
+text = "`debian-simulate` et `debian-run` refusent une commande avec trois espaces de suite ou de plus de 500 caractères, pour que la personne qui approuve la voie en entier."
+
+[[release]]
+version = "0.54.0"
+date = "2026-12-19"
+title = "L'installation en une commande"
+summary = "fleet-install.sh installe l'équipe d'agents depuis une de vos machines : le maître, la machine des sessions et, au choix, la machine d'admin talixio-debian, puis écrit les réglages du maître et les vérifie."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`scripts/setup/fleet-install.sh --master root@… --sessions root@… [--admin local|root@…]` : lance les scripts d'installation sur chaque machine par ssh, remplit `fleet.env` du maître avec ce qu'ils affichent (les jetons passent par l'entrée standard, jamais sur une ligne de commande), puis `fleet-secrets.sh` et `fleet-check.sh`."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`scripts/setup/fleet-admin-host.sh` prépare la machine d'admin talixio-debian pour le paquet `debian` : compte `fleet` à clé seulement, copie de la configuration de talixio-cli et des clés d'hôte connues, sa propre clé pour joindre les machines, règles `sudo` étroites vérifiées (jamais un shell), `--revoke`."
+
+[[release]]
 version = "0.53.0"
 date = "2026-12-18"
 title = "L'audit de l'audit, mesuré"

@@ -24,6 +24,11 @@ def command_text(name, value):
     """One shell command line, as the person will read it in the approval: printable, one line, bounded."""
     if not value or len(value) > 2000 or not all(c.isprintable() for c in value) or value != value.strip():
         stop(name, "the command is one printable line of at most 2000 characters, without leading or trailing spaces")
+    if "   " in value:
+        # a run of spaces could push the rest of the line out of the approval's sight
+        stop(name, "the command has no run of three spaces or more (the person must see all of it at a glance)")
+    if len(value) > 500:
+        stop(name, "the command is at most 500 characters, as the approval shows it whole")
     return value
 
 

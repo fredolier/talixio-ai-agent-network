@@ -9,10 +9,14 @@
 # At the end it prints what to copy into the assistant (address, token, certificate fingerprint)
 # and the ssh public key to give the machine that runs the code sessions (fleet-sessions-host.sh).
 # Nothing secret leaves this machine: the token and the private key stay in /root/fleet-setup.
+# A private repository: TALIXIO_GITHUB_TOKEN=github_pat_… (read only), see below.
 set -euo pipefail
 
-NEED="0.49.0"                       # the first version with every pack this setup installs
-REPO="fredolier/talixio-ai-agent-network"
+NEED="0.56.0"                       # the first version with every pack this setup installs (code v8: the sessions hop)
+REPO="${TALIXIO_REPO:-fredolier/talixio-ai-agent-network}"   # owner/name
+# A private repository: TALIXIO_GITHUB_TOKEN, a fine-grained token with Contents: Read on it alone (fleet-install.sh
+# passes it on standard input). It goes to api.github.com and to git over https, from a file or the environment, never
+# on a command line.
 BRANCH="${FLEET_BRANCH:-claude/festive-einstein-nmuytx}"   # for --from-source
 PACKS=(code assistant watch oversight publish infra prospect staffing debian)
 SETUP=/root/fleet-setup
@@ -36,6 +40,7 @@ die() { printf 'STOP: %s\n' "$*" >&2; exit 1; }
 newer_or_same() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | sed -n 1p)" = "$2" ]; }   # $1 >= $2
 
 say "Checks"
+[[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] && [[ "$REPO" != *..* ]] || die "TALIXIO_REPO: owner/name"
 [ "$(id -u)" = 0 ] || die "run as root (sudo bash $0)"
 [ "$(uname -s)" = Linux ] || die "Linux only"
 command -v systemctl >/dev/null || die "systemd is needed (the master runs as a service)"
@@ -64,16 +69,31 @@ if [ -n "$have" ] && newer_or_same "$have" "$NEED"; then
     echo "ok: installed $have"
     bin="$EXE"
 else
-    latest="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))' 2>/dev/null || true)"
+    auth=()
+    if [ -n "${TALIXIO_GITHUB_TOKEN:-}" ]; then
+        (umask 077 && printf 'Authorization: Bearer %s\n' "$TALIXIO_GITHUB_TOKEN" > "$SETUP/github-auth")
+        auth=(-H @"$SETUP/github-auth")
+    fi
+    latest="$(curl -fsSL "${auth[@]}" "https://api.github.com/repos/$REPO/releases/latest" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))' 2>/dev/null || true)"
     if [ -n "$latest" ] && newer_or_same "$latest" "$NEED"; then
-        curl -fsSL "https://github.com/$REPO/releases/download/v$latest/install.sh" -o "$SETUP/install.sh"
-        TALIXIO_VERSION="$latest" TALIXIO_INSTALL_DIR="$SETUP/bin" sh "$SETUP/install.sh"
+        if [ ${#auth[@]} -gt 0 ]; then   # the install script of that version, read through the API
+            curl -fsSL "${auth[@]}" -H 'Accept: application/vnd.github.raw' "https://api.github.com/repos/$REPO/contents/scripts/install.sh?ref=v$latest" -o "$SETUP/install.sh"
+        else
+            curl -fsSL "https://github.com/$REPO/releases/download/v$latest/install.sh" -o "$SETUP/install.sh"
+        fi
+        TALIXIO_VERSION="$latest" TALIXIO_REPO="$REPO" TALIXIO_INSTALL_DIR="$SETUP/bin" sh "$SETUP/install.sh"
     elif [ "$from_source" = 1 ]; then
         echo "no release $NEED yet (latest: ${latest:-none}): building from $BRANCH, about 15 minutes"
         DEBIAN_FRONTEND=noninteractive apt-get install -y -qq build-essential git pkg-config >/dev/null
         [ -x /root/.cargo/bin/cargo ] || curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal >/dev/null
         rm -rf "$SETUP/src"
-        git clone -q --depth 1 --branch "$BRANCH" "https://github.com/$REPO.git" "$SETUP/src"
+        if [ -n "${TALIXIO_GITHUB_TOKEN:-}" ]; then   # the token as git's header for github.com, from the environment
+            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+                GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$TALIXIO_GITHUB_TOKEN" | base64 -w0)" \
+                git clone -q --depth 1 --branch "$BRANCH" "https://github.com/$REPO.git" "$SETUP/src"
+        else
+            git clone -q --depth 1 --branch "$BRANCH" "https://github.com/$REPO.git" "$SETUP/src"
+        fi
         (cd "$SETUP/src" && /root/.cargo/bin/cargo build --release --locked -q)
         install -m 755 "$SETUP/src/target/release/talixio-agent" "$SETUP/bin/talixio-agent"
     else

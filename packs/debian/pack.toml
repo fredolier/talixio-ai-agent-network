@@ -4,7 +4,7 @@
 # the admin machine's journal. One ssh key, given by the operator to these commands alone, reaches the admin machine and
 # nothing else; the admin machine reaches the other machines with its own configuration.
 name = "debian"
-version = "1"
+version = "2"
 description = "Work on a fleet of machines from its talixio-debian admin machine: read its configuration and checkout, discover and read the machines, simulate a shell command, then run it after a person's approval of that very run, everything journaled on the admin machine."
 guide = "guide.md"
 
