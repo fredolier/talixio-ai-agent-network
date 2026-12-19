@@ -42,14 +42,15 @@ elif [ -n "${CODE_SSH_KEY:-}" ]; then
     case "$there" in *,*) hop="${there#*,}"; there="${there%%,*}" ;; esac
     case "$hostkey" in *,*) hopkey="${hostkey#*,}"; hostkey="${hostkey%%,*}" ;; esac
     target='^([a-z_][a-z0-9_-]{0,31})@([A-Za-z0-9][A-Za-z0-9.-]{0,252})(:([0-9]{1,5}))?$'
-    keyform='^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521))\ [A-Za-z0-9+/=]{40,1000}$'
+    # a key of 40 to 1000 characters: the bound is checked apart, macOS regex repeats stop at 255 (RE_DUP_MAX)
+    keyform='^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521))\ [A-Za-z0-9+/=]{40,}$'
     [[ "$there" =~ $target ]] || die "CODE_SSH_HOST must be user@host or user@host:port (then, if the master goes through another host: ,user@host[:port])"
     user="${BASH_REMATCH[1]}"; host="${BASH_REMATCH[2]}"; port="${BASH_REMATCH[4]:-22}"
-    [[ "$hostkey" =~ $keyform ]] || die "CODE_SSH_HOSTKEY must be the public key of that machine (\"ssh-ed25519 AAAA...\")"
+    [ "${#hostkey}" -le 1030 ] && [[ "$hostkey" =~ $keyform ]] || die "CODE_SSH_HOSTKEY must be the public key of that machine (\"ssh-ed25519 AAAA...\")"
     if [ -n "$hop" ]; then
         [[ "$hop" =~ $target ]] || die "the host to go through, after the comma of CODE_SSH_HOST, must be user@host or user@host:port"
         hopuser="${BASH_REMATCH[1]}"; hophost="${BASH_REMATCH[2]}"; hopport="${BASH_REMATCH[4]:-22}"
-        [[ "$hopkey" =~ $keyform ]] || die "CODE_SSH_HOSTKEY must then hold the key of the host to go through too, after a comma"
+        [ "${#hopkey}" -le 1030 ] && [[ "$hopkey" =~ $keyform ]] || die "CODE_SSH_HOSTKEY must then hold the key of the host to go through too, after a comma"
     elif [ -n "$hopkey" ]; then
         die "CODE_SSH_HOSTKEY holds two keys but CODE_SSH_HOST names no host to go through"
     fi
