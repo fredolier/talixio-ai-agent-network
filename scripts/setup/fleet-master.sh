@@ -136,6 +136,11 @@ never through you.
 listen = "0.0.0.0:7700"
 state_dir = ".talixio"
 
+# the folder where the team writes its work (a code session's brief is a file there); a child gets it only if given
+[capabilities]
+fs_read = ["/var/lib/talixio/work"]
+fs_write = ["/var/lib/talixio/work"]
+
 [capabilities.spawn]
 max_children = 6
 max_depth = 2
@@ -150,6 +155,7 @@ if systemctl is-enabled -q "$ACCOUNT" 2>/dev/null && [ "$bin" = "$EXE" ]; then
 else
     "$bin" service install --config "$cfg"
 fi
+install -d -o "$ACCOUNT" -g "$ACCOUNT" -m 700 /var/lib/talixio/work   # the team's work folder (the config's capabilities)
 for p in "${PACKS[@]}"; do
     "$EXE" pack install "$p" --replace >/dev/null
 done

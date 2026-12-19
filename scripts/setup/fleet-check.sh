@@ -72,6 +72,15 @@ report(code == 0 and re.search(r"^assistant\tapprove", out, re.M) is not None, "
 code, models = call("/api/models", token)
 active = [m for m in (models.get("models") or []) if isinstance(m, dict) and m.get("active", True)] if code == 200 else []
 report(code == 200 and (models.get("default") or active), "a model is connected for the master", "master's web interface → Models: connect a provider (Mistral, Anthropic…)")
+try:
+    import tomllib
+    with open("/etc/talixio/talixio.toml", "rb") as f:
+        caps = tomllib.load(f).get("capabilities", {})
+    work = [d for d in caps.get("fs_write", []) if d in caps.get("fs_read", []) and os.path.isdir(d)]
+except Exception:
+    work = []
+report(bool(work), "the master has a work folder for its team (a code session's brief is a file)",
+       "fleet-master.sh writes it in a new configuration: add [capabilities] fs_read and fs_write = [\"/var/lib/talixio/work\"] to /etc/talixio/talixio.toml, create that folder for talixio-agent, restart talixio-agent")
 
 print("\n== Secrets")
 code, vault = call("/api/secrets", token)
