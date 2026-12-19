@@ -36,14 +36,36 @@ if [ "${CODE_SSH_KEY:-}" = this-machine ]; then
 elif [ -n "${CODE_SSH_KEY:-}" ]; then
     command -v ssh >/dev/null || die "the ssh command is not installed here"
     there="${CODE_SSH_HOST:-}"; hostkey="${CODE_SSH_HOSTKEY:-}"
-    [[ "$there" =~ ^([a-z_][a-z0-9_-]{0,31})@([A-Za-z0-9][A-Za-z0-9.-]{0,252})(:([0-9]{1,5}))?$ ]] || die "CODE_SSH_HOST must be user@host or user@host:port"
+    # CODE_SSH_HOST may name a host to go through, after a comma: the sessions machine has no address the master
+    # can reach (a container behind its Proxmox host). CODE_SSH_HOSTKEY then holds both host keys, in that order.
+    hop=""; hopkey=""
+    case "$there" in *,*) hop="${there#*,}"; there="${there%%,*}" ;; esac
+    case "$hostkey" in *,*) hopkey="${hostkey#*,}"; hostkey="${hostkey%%,*}" ;; esac
+    target='^([a-z_][a-z0-9_-]{0,31})@([A-Za-z0-9][A-Za-z0-9.-]{0,252})(:([0-9]{1,5}))?$'
+    keyform='^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521))\ [A-Za-z0-9+/=]{40,1000}$'
+    [[ "$there" =~ $target ]] || die "CODE_SSH_HOST must be user@host or user@host:port (then, if the master goes through another host: ,user@host[:port])"
     user="${BASH_REMATCH[1]}"; host="${BASH_REMATCH[2]}"; port="${BASH_REMATCH[4]:-22}"
-    [[ "$hostkey" =~ ^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521))\ [A-Za-z0-9+/=]{40,1000}$ ]] || die "CODE_SSH_HOSTKEY must be the public key of that machine (\"ssh-ed25519 AAAA...\")"
+    [[ "$hostkey" =~ $keyform ]] || die "CODE_SSH_HOSTKEY must be the public key of that machine (\"ssh-ed25519 AAAA...\")"
+    if [ -n "$hop" ]; then
+        [[ "$hop" =~ $target ]] || die "the host to go through, after the comma of CODE_SSH_HOST, must be user@host or user@host:port"
+        hopuser="${BASH_REMATCH[1]}"; hophost="${BASH_REMATCH[2]}"; hopport="${BASH_REMATCH[4]:-22}"
+        [[ "$hopkey" =~ $keyform ]] || die "CODE_SSH_HOSTKEY must then hold the key of the host to go through too, after a comma"
+    elif [ -n "$hopkey" ]; then
+        die "CODE_SSH_HOSTKEY holds two keys but CODE_SSH_HOST names no host to go through"
+    fi
     ( umask 077; printf '%s' "$CODE_SSH_KEY" | base64 -d > "$work/key" 2>/dev/null ) || die "CODE_SSH_KEY must be the private key file encoded with base64 on one line"
     unset CODE_SSH_KEY
+    known() { if [ "$2" = 22 ]; then printf '%s %s\n' "$1" "$3"; else printf '[%s]:%s %s\n' "$1" "$2" "$3"; fi; }
     ( umask 077
-      if [ "$port" = 22 ]; then printf '%s %s\n' "$host" "$hostkey"; else printf '[%s]:%s %s\n' "$host" "$port" "$hostkey"; fi > "$work/known"
-      printf 'Host *\n  IdentityFile %s\n  IdentitiesOnly yes\n  UserKnownHostsFile %s\n  GlobalKnownHostsFile /dev/null\n  StrictHostKeyChecking yes\n  BatchMode yes\n  ForwardAgent no\n  ForwardX11 no\n  ClearAllForwardings yes\n  ConnectTimeout 20\n  ServerAliveInterval 30\n  LogLevel ERROR\n' "$work/key" "$work/known" > "$work/ssh_config"
+      { known "$host" "$port" "$hostkey"; [ -z "$hop" ] || known "$hophost" "$hopport" "$hopkey"; } > "$work/known"
+      {
+        # the host to go through first, under a name of its own, and itself reached directly
+        [ -z "$hop" ] || printf 'Host talixio-code-hop\n  HostName %s\n  User %s\n  Port %s\n  ProxyJump none\n' \
+            "$hophost" "$hopuser" "$hopport"
+        printf 'Host *\n'
+        [ -z "$hop" ] || printf '  ProxyJump talixio-code-hop\n'
+        printf '  IdentityFile %s\n  IdentitiesOnly yes\n  UserKnownHostsFile %s\n  GlobalKnownHostsFile /dev/null\n  StrictHostKeyChecking yes\n  BatchMode yes\n  ForwardAgent no\n  ForwardX11 no\n  ClearAllForwardings yes\n  ConnectTimeout 20\n  ServerAliveInterval 30\n  LogLevel ERROR\n' "$work/key" "$work/known"
+      } > "$work/ssh_config"
       printf '#!/bin/bash\nexec /usr/bin/ssh -F %q "$@"\n' "$work/ssh_config" > "$work/bin/ssh"
       chmod 700 "$work/bin/ssh" )
     export PATH="$work/bin:$PATH" DOCKER_HOST="ssh://$user@$host:$port"

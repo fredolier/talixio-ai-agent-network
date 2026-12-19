@@ -17,6 +17,11 @@
 #        [--jump root@proxmox.example.org]     reach the master through that host (a VM without a public address,
 #                                              behind its Proxmox host): ssh -J. The assistant gets the master's own
 #                                              address, which it reaches on the same private network
+#        [--sessions-jump root@proxmox2.example.org]  the sessions' machine has no address the master reaches (a
+#                                              container behind its Proxmox host): this script reaches it through that
+#                                              host, and fleet-jump-host.sh there lets the master's key open ssh to
+#                                              that machine alone (account fleet-jump, no shell). --from then filters
+#                                              the master's address on that host
 #
 # A private repository: TALIXIO_GITHUB_TOKEN, a fine-grained token with Contents: Read on it alone. The scripts are then
 # read through GitHub's API, and the token goes to the master on standard input (fleet-master.sh reads the release).
@@ -30,12 +35,13 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="${TALIXIO_REPO:-fredolier/talixio-ai-agent-network}"   # owner/name
 BRANCH="${FLEET_BRANCH:-claude/festive-einstein-nmuytx}"
 RAW="https://raw.githubusercontent.com/$REPO/$BRANCH/scripts/setup"
-SCRIPTS=(fleet-master.sh fleet-sessions-host.sh fleet-admin-host.sh fleet-secrets.sh fleet-check.sh fleet-measure.sh fleet.env.example)
-jump="" master="" sessions="" admin="" admin_root="" admin_like="" admin_key="" projects="" from="" from_source=""
+SCRIPTS=(fleet-master.sh fleet-sessions-host.sh fleet-jump-host.sh fleet-admin-host.sh fleet-secrets.sh fleet-check.sh fleet-measure.sh fleet.env.example)
+jump="" sjump="" master="" sessions="" admin="" admin_root="" admin_like="" admin_key="" projects="" from="" from_source=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --master) master="${2:-}"; shift 2 ;;
         --jump) jump="${2:-}"; shift 2 ;;
+        --sessions-jump) sjump="${2:-}"; shift 2 ;;
         --sessions) sessions="${2:-}"; shift 2 ;;
         --admin) admin="${2:-}"; shift 2 ;;
         --admin-root) admin_root="${2:-}"; shift 2 ;;
@@ -54,6 +60,7 @@ target='^[a-z_][a-z0-9_-]{0,31}@[A-Za-z0-9][A-Za-z0-9.:-]{0,252}$'
 [[ "$master" =~ $target ]] || die "--master user@address (root@192.168.1.20)"
 [[ "$sessions" =~ $target ]] || die "--sessions user@address (root@203.0.113.7)"
 [ -z "$jump" ] || [[ "$jump" =~ $target ]] || die "--jump user@address (root@proxmox.example.org)"
+[ -z "$sjump" ] || [[ "$sjump" =~ $target ]] || die "--sessions-jump user@address (root@proxmox2.example.org)"
 [ -z "$admin" ] || [ "$admin" = local ] || [[ "$admin" =~ $target ]] || die "--admin local, or user@address"
 [ -z "$from" ] || [ "$from" = auto ] || [[ "$from" =~ ^[0-9a-fA-F.:/]{3,45}$ ]] || die "--from auto, or an IP address"
 [ -z "$admin_root" ] || [[ "$admin_root" =~ ^/[A-Za-z0-9/._-]+$ ]] || die "--admin-root: an absolute path"
@@ -66,9 +73,14 @@ command -v ssh >/dev/null && command -v scp >/dev/null || die "ssh and scp are n
 host_of() { local h="${1#*@}"; echo "${h%%:*}"; }
 
 # One ssh connection per machine, reused (a password, if any, is asked once); the host key is checked the usual way.
-CTL="$(mktemp -d)"; trap 'for h in "$master" "$sessions" "$admin"; do [ -n "$h" ] && [ "$h" != local ] && ssh -o ControlPath="$CTL/%C" -O exit "$h" 2>/dev/null || true; done; rm -rf "$CTL"' EXIT
+CTL="$(mktemp -d)"; trap 'for h in "$master" "$sessions" "$sjump" "$admin"; do [ -n "$h" ] && [ "$h" != local ] && ssh -o ControlPath="$CTL/%C" -O exit "$h" 2>/dev/null || true; done; rm -rf "$CTL"' EXIT
 SSHO=(-o ControlMaster=auto -o ControlPath="$CTL/%C" -o ControlPersist=15m -o ServerAliveInterval=30)
-via() { [ -n "$jump" ] && [ "$1" = "$master" ] && printf '%s\n' -o "ProxyJump=$jump"; true; }   # the master, through --jump
+# the master through --jump, the sessions' machine through --sessions-jump
+via() {
+    if [ -n "$jump" ] && [ "$1" = "$master" ]; then printf '%s\n' -o "ProxyJump=$jump"
+    elif [ -n "$sjump" ] && [ "$1" = "$sessions" ]; then printf '%s\n' -o "ProxyJump=$sjump"; fi
+    true
+}
 on() { local h="$1"; shift; local j; mapfile -t j < <(via "$h"); ssh "${SSHO[@]}" "${j[@]}" "$h" "$@"; }
 # as_root <host> [keep]: keep = sudo passes on the read token and the repository (sudo drops the environment otherwise)
 as_root() { [ "${1%%@*}" = root ] && echo "bash" || { [ "${2:-}" = keep ] && echo "sudo --preserve-env=TALIXIO_GITHUB_TOKEN,TALIXIO_REPO,FLEET_BRANCH bash" || echo "sudo bash"; }; }
@@ -86,7 +98,7 @@ done
 echo "ok: ${SCRIPTS[*]}"
 
 say "1. Logging in to each machine"
-for h in "$master" "$sessions" ${admin:+$( [ "$admin" != local ] && echo "$admin")}; do
+for h in "$master" "$sessions" ${sjump:+"$sjump"} ${admin:+$( [ "$admin" != local ] && echo "$admin")}; do
     on "$h" true || die "cannot log in to $h"   # asks, the first time, to check its host key (and its password)
     mapfile -t j < <(via "$h")
     if ! ssh -o ControlPath=none "${j[@]}" -o BatchMode=yes -o ConnectTimeout=10 "$h" true 2>/dev/null; then
@@ -113,7 +125,13 @@ if [ "$from" = auto ]; then
     [[ "$from" =~ ^[0-9a-fA-F.:]{3,45}$ ]] || die "could not learn the master's public address: give --from <address>"
     echo "the master leaves from $from"
 fi
-out="$(on "$sessions" "cd fleet-setup-scripts && $(as_root "$sessions") fleet-sessions-host.sh '$pub' ${from:+--from $from}")"
+sfrom="$from"
+if [ -n "$sjump" ]; then
+    # the master arrives through the jump host: the sessions' machine sees that host's own address on their network
+    sfrom="$( { on "$sjump" "ip -4 route get $(host_of "$sessions")" || true; } | awk '{ for (i = 1; i < NF; i++) if ($i == "src" && !s) { print $(i + 1); s = 1 } }')"
+    [[ "$sfrom" =~ ^[0-9.]{7,15}$ ]] || die "$sjump has no route to $(host_of "$sessions") (ip -4 route get, from iproute2)"
+fi
+out="$(on "$sessions" "cd fleet-setup-scripts && $(as_root "$sessions") fleet-sessions-host.sh '$pub' ${sfrom:+--from $sfrom}")"
 printf '%s\n' "$out"
 hostkey="$(printf '%s\n' "$out" | sed -n 's/^ *CODE_SSH_HOSTKEY=//p')"
 parallel="$(printf '%s\n' "$out" | sed -n 's/^ *CODE_MAX_PARALLEL=\([0-9]*\).*/\1/p')"
@@ -121,6 +139,16 @@ sport="$(printf '%s\n' "$out" | sed -n 's/^ *CODE_SSH_HOST=[^:]*\(:[0-9]*\)$/\1/
 [ -n "$hostkey" ] || die "the sessions' machine did not print its host key"
 # the address you reached it at, rather than the first address it lists (a VM behind NAT lists its private one)
 code_host="fleet@$(host_of "$sessions")$sport"
+if [ -n "$sjump" ]; then
+    say "3b. The host the master goes through ($sjump)"
+    out="$(on "$sjump" "cd fleet-setup-scripts && $(as_root "$sjump") fleet-jump-host.sh '$pub' --to $(host_of "$sessions")$sport ${from:+--from $from}")"
+    printf '%s\n' "$out"
+    jhostkey="$(printf '%s\n' "$out" | sed -n 's/^ *CODE_SSH_HOSTKEY=<as before>,//p')"
+    jport="$(printf '%s\n' "$out" | sed -n 's/^ *CODE_SSH_HOST=.*>\(:[0-9]*\)$/\1/p')"
+    [ -n "$jhostkey" ] || die "$sjump did not print its host key"
+    code_host="$code_host,fleet-jump@$(host_of "$sjump")$jport"
+    hostkey="$hostkey,$jhostkey"
+fi
 
 debian=()
 if [ -n "$admin" ]; then

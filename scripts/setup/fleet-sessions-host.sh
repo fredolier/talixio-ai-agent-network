@@ -48,6 +48,14 @@ command -v apt-get >/dev/null || die "this script uses apt-get (Debian or Ubuntu
 if [ -n "$from" ]; then
     [[ "$from" =~ ^[0-9a-fA-F.:/]{3,45}$ ]] || die "--from takes an IP address or a network (203.0.113.7, 203.0.113.0/24)"
 fi
+# an ssh server that admits only some users (talixio-debian's security.ssh.allow_users) must admit this account
+if command -v sshd >/dev/null || [ -x /usr/sbin/sshd ]; then
+    allowed="$("$(command -v sshd || echo /usr/sbin/sshd)" -T -C "user=$ACCOUNT,host=fleet-master,addr=192.0.2.1" 2>/dev/null \
+        | awk '$1 == "allowusers" { for (i = 2; i <= NF; i++) printf " %s", $i }')" || allowed=""
+    if [ -n "$allowed" ] && ! printf '%s\n' $allowed | grep -qxE "$ACCOUNT(@.*)?"; then
+        die "this ssh server only admits:$allowed. Add $ACCOUNT to that list where it is kept (talixio-debian: security.ssh.allow_users of this machine's declaration, then apply), then run this again."
+    fi
+fi
 mem_gb=$(awk '/MemTotal/ { print int($2 / 1048576 + 0.5) }' /proc/meminfo)
 cpus=$(nproc)
 echo "ok: ${mem_gb} GB, ${cpus} CPUs"
@@ -76,10 +84,10 @@ say "ssh: keys only"
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server >/dev/null
 install -d /etc/ssh/sshd_config.d
 cat > /etc/ssh/sshd_config.d/50-fleet.conf <<'CONF'
-# fleet-sessions-host.sh: no password sign-in on this machine
+# fleet-sessions-host.sh: no password sign-in on this machine (root's own rule is left to the rest of the
+# configuration: this file is read first, and must not loosen it)
 PasswordAuthentication no
 KbdInteractiveAuthentication no
-PermitRootLogin prohibit-password
 CONF
 sshd -t || die "the ssh configuration does not check: /etc/ssh/sshd_config.d/50-fleet.conf"
 systemctl reload ssh 2>/dev/null || systemctl reload sshd

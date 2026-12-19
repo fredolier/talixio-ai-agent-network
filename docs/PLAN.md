@@ -100,6 +100,7 @@ Les exigences citées (A1, D3…) sont celles de [SPEC.md](SPEC.md).
 - [x] Installation en une commande (décision 73, v0.54.0) : `fleet-install.sh` (maître, sessions, machine d'admin,
   `fleet.env`, secrets, contrôle) et `fleet-admin-host.sh` (machine d'admin talixio-debian pour le paquet `debian`) ;
   la commande `talixio-cli` qui l'enveloppe : dans talixio-debian
+- [x] Sessions derrière un autre Proxmox : rebond ssh dans le paquet `code` (v8), `fleet-jump-host.sh`, `fleet-install.sh --sessions-jump`, `fleet-check.sh` par le rebond (v0.56.0, décision 75)
 - [ ] Paquet `code`, suite : premier essai réel sur une machine de Fred (S-10), mesure de charge (S-14), sorties réseau limitées à une liste, compétences et Talixio Code dans l'image
 
 ## Journal
@@ -208,3 +209,5 @@ Les exigences citées (A1, D3…) sont celles de [SPEC.md](SPEC.md).
 | 2026-12-19 | v0.54.1 : trente-troisième passe de sécurité (relecture des passes 29 à 31). `debian-look` masque la valeur des secrets dans ce qu'il montre (J1) ; `debian-simulate`/`debian-run` refusent trois espaces de suite et plus de 500 caractères (J2) ; paquet `debian` v2. Tests qui rejouent les deux. |
 | 2026-12-19 | v0.54.2 : `fleet-install.sh --jump`, le maître sans adresse publique joint par `ssh -J` (VM du Proxmox OVH de Fred, à côté de l'assistant) ; revue des flux entrants : aucun vers le maître, donc aucune entrée de proxy inverse (SPEC décision 73). Essayé ici par un rebond ssh réel (et refus quand le rebond est injoignable). |
 | 2026-12-19 | v0.55.0 (décision 74) : prêt pour un dépôt privé : `TALIXIO_GITHUB_TOKEN` (lecture seule) dans `install.sh`, `install.ps1`, `fleet-master.sh`, `fleet-install.sh`, fichiers lus par l'API et redirection suivie sans le jeton ; `TALIXIO_REPO` ; CI des pull requests sur Linux seul. `install.sh` essayé contre une fausse API en https (bon jeton, mauvais jeton, dépôt invalide) ; `install.ps1` pas essayé (pas de PowerShell ici). Trente-quatrième passe de sécurité (par l'auteur). Le renommage en talixio-ai-agent-fleet viendra le jour de la bascule. |
+
+| 2026-12-19 | v0.56.0 (décision 75) : sessions dans un conteneur que le maître ne joint pas directement (pve3, maître sur pve2) : `CODE_SSH_HOST`/`CODE_SSH_HOSTKEY` `cible,rebond` (paquet `code` v8), `scripts/setup/fleet-jump-host.sh` (compte `fleet-jump` sans shell, `permitopen` vers la seule cible), `fleet-install.sh --sessions-jump`, `fleet-check.sh` par le rebond ; `fleet-sessions-host.sh` ne pose plus `PermitRootLogin` et vérifie `AllowUsers`. Essayé ici en vrai ssh (rebond accepté vers la cible, shell et autre port refusés ; `fleet-install.sh --sessions-jump` de bout en bout, maître et sessions simulés). Trente-cinquième passe de sécurité (par l'auteur). |

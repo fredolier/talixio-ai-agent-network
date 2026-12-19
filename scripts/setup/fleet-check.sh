@@ -83,13 +83,24 @@ for n in ("code-image-ssh", "code-start-ssh", "code-start-git", "code-start-clau
 print("\n== The code sessions' machine")
 host, hostkey = env.get("CODE_SSH_HOST", ""), env.get("CODE_SSH_HOSTKEY", "")
 if report(bool(host and hostkey and "…" not in hostkey), "CODE_SSH_HOST and CODE_SSH_HOSTKEY in fleet.env", "copy them from what fleet-sessions-host.sh printed"):
-    mm = re.fullmatch(r"([^@\s]+)@([^:\s]+)(?::(\d+))?", host)
-    if report(bool(mm), f"address {host}", "user@host or user@host:port"):
+    host, _, hop = host.partition(",")          # a host to go through, after a comma (fleet-jump-host.sh)
+    hostkey, _, hopkey = hostkey.partition(",")
+    form = r"([^@\s,]+)@([^:\s,]+)(?::(\d+))?"
+    mm = re.fullmatch(form, host)
+    hm = re.fullmatch(form, hop) if hop else None
+    if report(bool(mm) and (not hop or (bool(hm) and bool(hopkey))), f"address {host}" + (f" through {hop}" if hop else ""),
+              "user@host or user@host:port, then ,user@host[:port] and a second host key if the master goes through another host"):
         user, name, port = mm.group(1), mm.group(2), mm.group(3) or "22"
         with tempfile.TemporaryDirectory() as t:
             kh = f"{t}/known_hosts"
-            open(kh, "w").write((f"[{name}]:{port} " if port != "22" else f"{name} ") + hostkey + "\n")
-            base = ["ssh", "-i", f"{setup}/fleet-code", "-p", port, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={kh}", "-o", "ConnectTimeout=10", f"{user}@{name}"]
+            line = lambda n, p, k: (f"[{n}]:{p} " if p != "22" else f"{n} ") + k + "\n"
+            open(kh, "w").write(line(name, port, hostkey) + (line(hm.group(2), hm.group(3) or "22", hopkey) if hm else ""))
+            opts = ["-i", f"{setup}/fleet-code", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={kh}", "-o", "ConnectTimeout=10"]
+            jump = []
+            if hm:
+                inner = " ".join(["ssh", *opts, "-p", hm.group(3) or "22", "-W", "%h:%p", f"{hm.group(1)}@{hm.group(2)}"])
+                jump = ["-o", f"ProxyCommand={inner}"]
+            base = ["ssh", *opts, *jump, "-p", port, f"{user}@{name}"]
             code, out = run(*base, "docker", "info", "--format", "'{{.ServerVersion}} {{.MemTotal}} {{.NCPU}}'", timeout=30)  # ssh joins the words: quoted for the remote shell
             if report(code == 0, f"ssh {user}@{name}:{port} with the master's key, host key checked, Docker answers",
                       "host key changed?" if "REMOTE HOST IDENTIFICATION" in out else (out.splitlines() or ["no answer"])[-1][:200]):

@@ -207,7 +207,9 @@ revoked there in one command, the fleet's talixio-debian admin machine prepared 
 `docs/GETTING-STARTED.md`. `fleet-install.sh` chains them from one of the person's machines over ssh and fills the
 master's settings from what each prints; tokens reach the master on standard input, never on a command line (0.54.0). From a private repository, a read-only
 token (`TALIXIO_GITHUB_TOKEN`) lets the scripts read releases and scripts through GitHub's API; it goes to the API only,
-never to the storage a download is redirected to (0.55.0). The whole installation is rehearsed in CI on the runner and on
+never to the storage a download is redirected to (0.55.0). A sessions' machine with no address the master reaches (a
+container behind another Proxmox host) is reached through that host: an account there that can only open ssh to that
+machine, both host keys pinned in `CODE_SSH_HOST`/`CODE_SSH_HOSTKEY` (0.56.0). The whole installation is rehearsed in CI on the runner and on
 fresh Debian 12 and 13 VMs (`.github/workflows/rehearsal.yml`), through to a draft merge request on a stand-in forge.
 
 ### 2.5 State on disk
