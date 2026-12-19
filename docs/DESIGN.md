@@ -203,7 +203,9 @@ distribution does not matter (Decision 21).
 
 A first setup with Talixio AI Assistant and code sessions is scripted in `scripts/setup/` (master as a service, the sessions'
 machine, the secrets from one file, an end-to-end check, a load measure for the sessions' machine, the master's key
-revoked there in one command): see `docs/GETTING-STARTED.md`. The whole installation is rehearsed in CI on the runner and on
+revoked there in one command, the fleet's talixio-debian admin machine prepared for the `debian` pack): see
+`docs/GETTING-STARTED.md`. `fleet-install.sh` chains them from one of the person's machines over ssh and fills the
+master's settings from what each prints; tokens reach the master on standard input, never on a command line (0.54.0). The whole installation is rehearsed in CI on the runner and on
 fresh Debian 12 and 13 VMs (`.github/workflows/rehearsal.yml`), through to a draft merge request on a stand-in forge.
 
 ### 2.5 State on disk
@@ -866,7 +868,7 @@ reviewer's.
 | 29 | Team factory: `propose_team`, `review_team`, `team_view`, `/api/teams`, team roles applied at run time (by the author; an independent pass is still due) | 8: 2 high, 3 medium, 2 low, 1 info | 7 fixed (a deep branch could claim the reviewer role: only a direct child the master created with it counts), 1 noted (children keep the team roles they received at creation) |
 | 31 | Role ledger, drills, A/B trials of team roles (by the author; an independent pass is still due) | 6: 3 medium, 2 low, 1 info | 5 fixed or bounded, 1 noted (figures come from each branch's journal and tokens) |
 | 30 | `debian` pack: `debian-look`, `debian-discover`, `debian-simulate`, `debian-run` (by the author) | 7: 3 high, 3 medium, 1 residual | 6 fixed, 1 noted (an approved command acts with the account's rights, journal included) |
-| 32 | Second look at passes 29 to 31 (team factory, `debian` pack, audit of the audit) | 4: 1 medium, 1 low, 1 info, 1 residual | 2 fixed (secret values hidden in what `debian-look` shows; no run of spaces and at most 500 characters in a `debian-run` command), 2 accepted or noted |
+| 33 | Second look at passes 29 to 31 (team factory, `debian` pack, audit of the audit) | 4: 1 medium, 1 low, 1 info, 1 residual | 2 fixed (secret values hidden in what `debian-look` shows; no run of spaces and at most 500 characters in a `debian-run` command), 2 accepted or noted |
 
 Findings knowingly left open:
 
