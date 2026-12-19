@@ -7,6 +7,20 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.56.7"
+date = "2026-12-19"
+title = "Le pare-feu des sessions de code"
+summary = "Une session au réseau restreint s'arrêtait au démarrage : iptables introuvable."
+
+[[release.changes]]
+kind = "correction"
+text = "Paquet `code` v10 : la session appelle `/usr/sbin/iptables` et `/usr/sbin/ip6tables` par leur chemin ; son PATH (aussi celui de l'agent) ne contient pas `/usr/sbin`, et toute session avec `CODE_EGRESS_HOSTS` s'arrêtait sur « iptables: command not found ». Le test qui devait le voir ajoutait `/usr/sbin` à son PATH ; il ne le fait plus et échouait avant la correction."
+
+[[release.changes]]
+kind = "attention"
+text = "Nouvelle image des sessions : après la mise à jour du maître (relancer `fleet-master.sh`, qui exige désormais 0.56.7), écrire « run code-image » dans sa discussion."
+
+[[release]]
 version = "0.56.6"
 date = "2026-12-19"
 title = "Un dossier de travail pour l'équipe"

@@ -138,7 +138,8 @@ if [ -n "$egress" ]; then
     if ! grep -q '^listening' "$S/egress.log"; then
         stop_egress; result failed "the session's proxy did not start: $(tail -n 2 "$S/egress.err" | tr -c '\12\40-\176' '?')"; exit 1
     fi
-    if ! walls iptables 2> "$S/egress.err" || { [ -e /proc/net/if_inet6 ] && ! walls ip6tables 2>> "$S/egress.err"; }; then
+    # by their full path: they are in /usr/sbin, which the PATH above (also the agent's) leaves out
+    if ! walls /usr/sbin/iptables 2> "$S/egress.err" || { [ -e /proc/net/if_inet6 ] && ! walls /usr/sbin/ip6tables 2>> "$S/egress.err"; }; then
         stop_egress; result failed "the session's network could not be restricted (the container needs NET_ADMIN): $(tail -n 2 "$S/egress.err" | tr -c '\12\40-\176' '?')"; exit 1
     fi
     p=http://127.0.0.1:3128
