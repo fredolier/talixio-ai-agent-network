@@ -273,7 +273,7 @@ impl NodeInfo {
 }
 
 /// Les genres d'événements du journal.
-pub const EVENT_KINDS: [&str; 9] = ["status", "input", "tool", "tool_error", "spawn", "report", "message", "error", "link"];
+pub const EVENT_KINDS: [&str; 10] = ["status", "input", "tool", "tool_error", "spawn", "report", "message", "error", "link", "proposal"];
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ActivityEvent {

@@ -43,7 +43,7 @@ fn the_setup_scripts_parse_and_ask_for_a_version_that_exists() {
         assert!(check.contains(&format!("\"{p}\"")), "fleet-check.sh does not check the pack {p}");
     }
     // and the packs of the person's agent team are all installed (the infra pack was left out when it came after the script)
-    for name in ["code", "assistant", "watch", "oversight", "publish", "infra", "prospect"] {
+    for name in ["code", "assistant", "watch", "oversight", "publish", "infra", "prospect", "staffing"] {
         assert!(packs.split_whitespace().any(|p| p == name), "fleet-master.sh does not install the pack {name}");
     }
     // the python parts of the two scripts that call the master's API compile
