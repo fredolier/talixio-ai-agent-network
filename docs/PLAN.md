@@ -97,6 +97,9 @@ Les exigences citées (A1, D3…) sont celles de [SPEC.md](SPEC.md).
   côté assistant (À traiter) : assistant 1.216.0
 - [x] Audit de l'audit, suite : noter les auditeurs `oversight/auditor` sur des cas à réponse connue ; jetons par
   modèle pour le coût en euros (v0.53.0)
+- [x] Installation en une commande (décision 73, v0.54.0) : `fleet-install.sh` (maître, sessions, machine d'admin,
+  `fleet.env`, secrets, contrôle) et `fleet-admin-host.sh` (machine d'admin talixio-debian pour le paquet `debian`) ;
+  la commande `talixio-cli` qui l'enveloppe : dans talixio-debian
 - [ ] Paquet `code`, suite : premier essai réel sur une machine de Fred (S-10), mesure de charge (S-14), sorties réseau limitées à une liste, compétences et Talixio Code dans l'image
 
 ## Journal
@@ -201,3 +204,4 @@ Les exigences citées (A1, D3…) sont celles de [SPEC.md](SPEC.md).
 | 2026-12-18 | v0.51.0 : fabrique d'équipe (décision 70) : paquet `staffing` (architecte, relecteur), `propose_team`, `review_team`, `team_view`, `/api/teams`, rôles `team/<nom>` versionnés et appliqués sans redémarrage ; vingt-neuvième passe de sécurité (par l'auteur, F1 corrigé : le relecteur est un enfant direct créé par le maître). |
 | 2026-12-18 | v0.52.0 : paquet `debian` (décision 71) : `debian-look`, `debian-discover`, `debian-simulate`, `debian-run` (approbation, simulation exigée, journal sur la machine d'admin), rôle modèle `debian/operator` ; installé par `fleet-master.sh`, secrets par `fleet-secrets.sh` ; trentième passe de sécurité (par l'auteur). |
 | 2026-12-18 | v0.53.0 (décision 72) : registre des rôles (`role_ledger`) et tableau de bord par rôle, version et équipe ; exercices pièges du relecteur (`POST /api/teams/drills`) ; essais A/B `team-trial/<nom>` avant adoption (`POST /api/teams/trials/<nom>`) ; trente et unième passe de sécurité (par l'auteur). |
+| 2026-12-19 | v0.54.0 (décision 73) : `scripts/setup/fleet-install.sh`, l'installation en une commande depuis une machine de la personne (scripts copiés et lancés par ssh, `fleet.env` rempli de ce qu'ils affichent, jetons sur l'entrée standard) ; `scripts/setup/fleet-admin-host.sh` (compte `fleet`, configuration de talixio-cli, clé propre, `sudo` étroit vérifié, `--revoke`). Essayés de bout en bout ici en ssh sur la machine elle-même (maître et sessions simulés, vrai `fleet-admin-host.sh`, vrai paquet `debian` : `debian-discover` et `debian-simulate` passent par le compte créé, `sudo bash` refusé). Trente-deuxième passe de sécurité (par l'auteur). |
