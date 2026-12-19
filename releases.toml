@@ -7,6 +7,32 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.56.0"
+date = "2026-12-19"
+title = "Des sessions derrière un autre Proxmox"
+summary = "La machine des sessions de code peut être un conteneur que le maître ne joint pas directement : il passe par son hôte Proxmox, avec un compte qui ne sait qu'ouvrir ssh vers cette machine."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`CODE_SSH_HOST` et `CODE_SSH_HOSTKEY` acceptent un hôte de rebond après une virgule (`fleet@10.10.20.10,fleet-jump@hôte` et les deux clés d'hôte, vérifiées toutes deux). Paquet `code` v8."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`scripts/setup/fleet-jump-host.sh` : sur l'hôte de rebond, un compte `fleet-jump` sans shell ni mot de passe, dont la clé n'ouvre que ssh vers la machine des sessions (`restrict,port-forwarding,permitopen`, `from=` l'adresse du maître). Il ne touche pas la configuration de ssh : si elle n'admet que certains comptes, il s'arrête et dit quoi ajouter. `--revoke` coupe l'accès."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`fleet-install.sh --sessions-jump root@hôte` : joint la machine des sessions par cet hôte, y lance `fleet-jump-host.sh` et écrit les deux entrées dans `fleet.env` ; `fleet-check.sh` vérifie la machine par le rebond."
+
+[[release.changes]]
+kind = "sécurité"
+text = "`fleet-sessions-host.sh` n'écrit plus `PermitRootLogin` : son fichier, lu en premier, relâchait une règle plus stricte du reste de la configuration (« no » de talixio-debian). Il s'arrête aussi si ssh n'admet pas le compte `fleet` (AllowUsers)."
+
+[[release.changes]]
+kind = "attention"
+text = "Le paquet `code` passe en v8 : son image se reconstruit (« lance code-image »)."
+
+[[release]]
 version = "0.55.0"
 date = "2026-12-19"
 title = "Prêt pour un dépôt privé"

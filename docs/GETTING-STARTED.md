@@ -41,6 +41,14 @@ bash fleet-install.sh --master root@192.168.1.20 --sessions root@203.0.113.7 --f
   pinned, so no reverse proxy may sit in between), the code sessions and the admin machine are reached by the master
   over ssh, outgoing. Open its web page from home through the same host:
   `ssh -N -J root@<host> -L 7700:<master>:7700 root@<master>`, then `https://localhost:7700`.
+- `--sessions-jump root@<host>` does the same for a sessions' machine that the master cannot reach directly (a container
+  on another Proxmox host's private bridge). The master then goes through that host too: `fleet-jump-host.sh` makes
+  an account `fleet-jump` there with no shell and no password, whose key line only lets it open ssh to the sessions'
+  machine (`restrict,port-forwarding,permitopen="<address>:22"`, and `from=` the master's address with `--from`).
+  It never edits the ssh server's configuration: if that server admits only some users (`AllowUsers`, as
+  talixio-debian's `pve-host` role does), it stops and says to add `fleet-jump` there (`security.ssh.allow_users` of
+  the host's declaration). `CODE_SSH_HOST` and `CODE_SSH_HOSTKEY` then hold two entries, comma-separated: the
+  sessions' machine, then the host to go through; both host keys are checked. `fleet-jump-host.sh --revoke` cuts it.
 - `--admin local` (or `--admin root@host`) prepares the fleet's talixio-debian admin machine with
   `fleet-admin-host.sh` (below) and gives the master the `debian` pack's four settings; the master's key for it never
   leaves the master. `--admin-like <user>` names whose talixio-cli settings to copy there (local: you),

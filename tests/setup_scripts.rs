@@ -9,7 +9,7 @@ use std::process::Command;
 #[test]
 fn the_setup_scripts_parse_and_ask_for_a_version_that_exists() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/setup");
-    for name in ["fleet-master.sh", "fleet-sessions-host.sh", "fleet-secrets.sh", "fleet-check.sh", "fleet-measure.sh", "fleet-admin-host.sh", "fleet-install.sh"] {
+    for name in ["fleet-master.sh", "fleet-sessions-host.sh", "fleet-secrets.sh", "fleet-check.sh", "fleet-measure.sh", "fleet-admin-host.sh", "fleet-jump-host.sh", "fleet-install.sh"] {
         let out = Command::new("bash").arg("-n").arg(dir.join(name)).output().unwrap();
         assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
     }
@@ -25,7 +25,7 @@ fn the_setup_scripts_parse_and_ask_for_a_version_that_exists() {
     }
     // under `set -o pipefail`, a reader that stops early (awk's `exit`, `head`) kills the writer with SIGPIPE and the
     // whole script with it (fleet-sessions-host.sh stopped on `sshd -T | awk '... exit'` in the CI rehearsal)
-    for name in ["fleet-master.sh", "fleet-sessions-host.sh", "fleet-secrets.sh", "fleet-check.sh", "fleet-measure.sh", "fleet-admin-host.sh", "fleet-install.sh"] {
+    for name in ["fleet-master.sh", "fleet-sessions-host.sh", "fleet-secrets.sh", "fleet-check.sh", "fleet-measure.sh", "fleet-admin-host.sh", "fleet-jump-host.sh", "fleet-install.sh"] {
         let text = std::fs::read_to_string(dir.join(name)).unwrap();
         for line in text.lines().filter(|l| l.contains("$(") && l.contains('|')) {
             assert!(!line.contains("exit }") && !line.contains("| head"), "{name}: a reader that stops early under pipefail: {line}");
@@ -100,11 +100,32 @@ fn the_one_command_installation_carries_every_script_and_keeps_secrets_off_comma
         let out = Command::new("bash").arg(dir.join("fleet-admin-host.sh")).args(&args).output().unwrap();
         assert!(!out.status.success(), "fleet-admin-host.sh accepted {why}");
     }
+    // the jump host's account opens ssh to the sessions' machine and nothing else, and never logs in
+    let jump = std::fs::read_to_string(dir.join("fleet-jump-host.sh")).unwrap();
+    for word in ["restrict,port-forwarding,permitopen=", "nologin", "passwd -l", "allowusers", "allowtcpforwarding"] {
+        assert!(jump.contains(word), "fleet-jump-host.sh lost: {word}");
+    }
+    assert!(!jump.contains("sshd_config.d"), "fleet-jump-host.sh must leave the ssh server's configuration alone");
+    // the sessions' machine's ssh file is read before the rest: it must not loosen root's rule (U3), and checks AllowUsers
+    let sessions = std::fs::read_to_string(dir.join("fleet-sessions-host.sh")).unwrap();
+    let conf = sessions.split("50-fleet.conf <<'CONF'\n").nth(1).and_then(|t| t.split("\nCONF").next()).expect("50-fleet.conf");
+    assert!(!conf.contains("PermitRootLogin") && conf.contains("PasswordAuthentication no"), "{conf}");
+    assert!(sessions.contains("allowusers"), "fleet-sessions-host.sh must check AllowUsers");
+    for (args, why) in [
+        (vec!["not-a-key", "--to", "10.10.20.10"], "a key that is not ed25519"),
+        (vec!["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGzeK607A0ZVcON+DfjzwE/MbYisR+tcymjiXJcAEO3D x", "--to", "10.10.20.10\",x"], "a quote in --to"),
+        (vec!["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGzeK607A0ZVcON+DfjzwE/MbYisR+tcymjiXJcAEO3D x"], "no --to"),
+        (vec!["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGzeK607A0ZVcON+DfjzwE/MbYisR+tcymjiXJcAEO3D x", "--to", "h", "--from", "1.2.3.4\""], "a quote in --from"),
+    ] {
+        let out = Command::new("bash").arg(dir.join("fleet-jump-host.sh")).args(&args).output().unwrap();
+        assert!(!out.status.success(), "fleet-jump-host.sh accepted {why}");
+    }
     for (args, why) in [
         (vec!["--master", "root@1.2.3.4;id", "--sessions", "root@h"], "a master that is not user@address"),
         (vec!["--master", "root@h", "--sessions", "root@h", "--admin-root", "../x"], "a relative checkout path"),
         (vec!["--master", "root@h", "--sessions", "root@h", "--from", "$(id)"], "a bad --from"),
         (vec!["--master", "root@h", "--sessions", "root@h", "--jump", "root@h;id"], "a bad --jump"),
+        (vec!["--master", "root@h", "--sessions", "root@h", "--sessions-jump", "root@h id"], "a bad --sessions-jump"),
     ] {
         let out = Command::new("bash").arg(dir.join("fleet-install.sh")).args(&args).output().unwrap();
         assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("STOP"), "fleet-install.sh accepted {why}");

@@ -1532,6 +1532,28 @@ Demandé le 2026-11-20. Rien n'est codé.
       publique dans CLAUDE.md, à changer le jour de la bascule.
     - Revue de sécurité : trente-quatrième passe, section 7.
 
+75. **Des sessions derrière un autre Proxmox** (2026-12-19, v0.56.0 ; choix de Fred sur une carte : maître dans un
+    conteneur de pve2, à côté de l'assistant, sessions dans un conteneur de pve3 (LeaseWeb), créés par vmctl).
+    - Le maître ne joint pas le réseau privé de pve3 (10.10.20.x). Écartés : une route par le lien WireGuard pve2↔pve3
+      (toucher au lien de site de production, le NAT n'est ouvert que pour le PDM) et une redirection de port sur
+      l'hôte (pas prévue par les déclarations de talixio-debian). Retenu : un rebond ssh par l'hôte pve3, le chemin
+      déjà utilisé par talixio-debian pour joindre ses conteneurs (`ssh_jump`), mais avec un compte à part.
+    - `CODE_SSH_HOST` / `CODE_SSH_HOSTKEY` : `cible,rebond` et `clé,clé du rebond`, dans les variables qui existent
+      (une commande en a au plus 12, et `code-start` en a déjà 12). Le paquet écrit une configuration ssh où le rebond
+      est un hôte nommé joint directement (`ProxyJump none`) et tout le reste passe par lui ; les deux clés d'hôte
+      sont épinglées (`StrictHostKeyChecking yes`, aucun fichier global).
+    - `fleet-jump-host.sh` (sur l'hôte de rebond, root) : compte `fleet-jump`, shell `nologin`, mot de passe
+      verrouillé, une seule ligne de clé `restrict,port-forwarding,permitopen="<cible>:<port>"[,from="<maître>"]`.
+      Il lit la configuration effective de sshd (`sshd -T -C user=fleet-jump`) et s'arrête si `AllowUsers`
+      n'admet pas le compte ou si `AllowTcpForwarding` l'interdit : la configuration de ssh d'un hôte géré par
+      talixio-debian appartient à ses déclarations (`security.ssh.allow_users`).
+    - `fleet-install.sh --sessions-jump` : joint la machine des sessions par l'hôte, donne à `fleet-sessions-host.sh`
+      l'adresse de l'hôte sur ce réseau comme `--from` (c'est elle que la machine voit), lance `fleet-jump-host.sh`
+      avec l'adresse publique du maître (`--from`), et écrit les deux entrées. `fleet-check.sh` passe par le rebond.
+    - Pas fait : plusieurs machines de sessions (Fred veut ajouter pve4, son i3 de 7,7 Go chez lui, labo de
+      talixio-backup) : le paquet ne vise qu'une machine. À faire ensuite.
+    - Revue de sécurité : trente-cinquième passe, section 7.
+
 ## 5. Architecture
 
 ```
@@ -1745,6 +1767,20 @@ les seules options passées à `claude`, sans contrôle de ce qu'il fait réelle
 | K10 | Basse | Filtre des secrets de l'environnement sensible à la casse (Windows ne l'est pas). | ✅ Comparaison sans casse. Ce que `claude_env` laisse passer reste à la charge de l'exploitant (noté). |
 | K11 | Basse | `<état>/claude` pouvait être un lien symbolique posé avant le démarrage. | ✅ Refusé au démarrage. |
 | K12 | Basse | Une invite commençant par « / » pouvait être prise pour une commande de `claude`. | ✅ Jamais en tête d'invite (et `--disable-slash-commands`). |
+
+### Trente-cinquième passe (2026-12-19) : les sessions derrière un hôte de rebond (décision 75)
+
+Passe de l'auteur. Hypothèses : l'hôte de rebond est un hyperviseur (le perdre, c'est perdre toutes ses machines) ;
+la clé du maître peut fuir ; le contenu de `fleet.env` vient de la personne.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| U1 | Haute | Un compte du maître sur un hyperviseur : un shell, ou un tunnel vers n'importe quelle machine du réseau privé, ferait de la clé du maître une clé de l'hyperviseur. | ✅ `nologin`, mot de passe verrouillé, `restrict,port-forwarding,permitopen` vers la seule machine des sessions, `from=` l'adresse du maître. Essayé en vrai ssh : shell refusé, tunnel vers un autre port refusé, passage vers la cible accepté. Test qui garde ces mots. |
+| U2 | Moyenne | Fleet qui modifierait la configuration de sshd d'un hôte que talixio-debian gère (dérive, puis écrasement au prochain `apply`). | ✅ `fleet-jump-host.sh` ne l'écrit jamais : il lit la configuration effective et s'arrête en disant quoi ajouter dans la déclaration. Test. |
+| U3 | Moyenne | `fleet-sessions-host.sh` posait `PermitRootLogin prohibit-password` dans un fichier lu avant le reste : sur un conteneur où talixio-debian dit `no`, il rouvrait root par clé. | ✅ La ligne est retirée (les mots de passe restent coupés). Test. |
+| U4 | Moyenne | Le rebond lu dans `CODE_SSH_HOST` : une option ssh (`-oProxyCommand=…`), un hôte mal formé, ou un rebond sans clé d'hôte (premier contact accepté). | ✅ Même motif que la cible, seconde clé exigée, deux clés sans rebond refusées, avant toute connexion. Test. |
+| U5 | Info | Vue de la machine des sessions, tout ce qui passe par l'hôte a la même adresse : son `from=` n'y filtre plus le maître. | Accepté : le filtre est sur le compte de rebond (`from=` le maître) et la clé ; la machine des sessions n'admet que la clé du maître. |
+| U6 | Info | La clé du maître sert sur deux machines. | Accepté : fuite = ssh vers la machine des sessions seulement, comme avant ; `--revoke` sur l'une ou l'autre coupe. |
 
 ### Trente-quatrième passe (2026-12-19) : lecture d'un dépôt privé (décision 74)
 
