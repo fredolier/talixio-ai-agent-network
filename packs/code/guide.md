@@ -49,7 +49,7 @@ objective into sessions, follows them and reports the branches to review.
      projects' briefs), `europe` (the owner's rule that this code stays in Europe: `code-start`
      refuses it, since Claude Code runs at Anthropic, outside Europe), `max=N` (sessions at once on
      this project), `pr=draft|ready|off` (overrides `CODE_OPEN_PR`), `gitlab` (a self-hosted
-     GitLab: merge requests instead of pull requests; `gitlab.com` is recognised alone). Example:
+     GitLab: merge requests instead of pull requests; `gitlab.com` is recognised alone), `email=you@example.com` (the address of the sessions' commits, so that the forge ties them to that account; the name stays Talixio Fleet, the default address fleet@talixio.invalid). Example:
      `site=https://github.com/me/site;acme=https://gitlab.com/me/acme|client|max=1|pr=draft`.
      `code-status` without an id lists the projects and their rules.
    - Optional: `CODE_BOARD_URL` (the assistant's https address) and `CODE_BOARD_TOKEN` (a token
