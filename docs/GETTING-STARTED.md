@@ -54,6 +54,26 @@ bash fleet-install.sh --master root@192.168.1.20 --sessions root@203.0.113.7 --f
 | admin machine (root) | `bash fleet-admin-host.sh '<key>' [--root <checkout>] [--like <user>] [--key <file>] [--from <address>]` | an account `fleet` that logs in by key only, a copy of talixio-cli's configuration and the known host keys of `<user>`, a key of its own to reach the machines (printed, to deploy) or `--key` to reuse one, sudo rules checked with `visudo` (apt-get, `systemctl restart`/`status`, talixio-cli; a shell or an editor is refused); prints `DEBIAN_SSH_HOST`, `DEBIAN_SSH_HOSTKEY`, `DEBIAN_ROOT` |
 | admin machine (root) | `bash fleet-admin-host.sh --revoke` | the master's key no longer logs in, its connections are closed |
 
+### From a private repository (0.55.0)
+
+When the repository is private, anonymous downloads stop working. Create a fine-grained token on GitHub
+(*Only select repositories*: this one; permission *Contents: Read*), then give it as `TALIXIO_GITHUB_TOKEN`:
+
+```bash
+read -r -s -p "GitHub read token: " TALIXIO_GITHUB_TOKEN; echo; export TALIXIO_GITHUB_TOKEN
+curl -fsSL -H "Authorization: Bearer $TALIXIO_GITHUB_TOKEN" -H 'Accept: application/vnd.github.raw' -o fleet-install.sh \
+    "https://api.github.com/repos/fredolier/talixio-ai-agent-network/contents/scripts/setup/fleet-install.sh?ref=claude/festive-einstein-nmuytx"
+bash fleet-install.sh --master root@192.168.1.20 --sessions root@203.0.113.7 --from auto
+```
+
+- `install.sh`, `install.ps1`, `fleet-master.sh` and `fleet-install.sh` then read releases and scripts through GitHub's
+  API. The token goes to api.github.com only (and to git over https for `--from-source`), never to the storage the API
+  redirects a download to, and never on a command line of theirs; `fleet-install.sh` hands it to the master on ssh's
+  standard input. (The `curl` above is yours: type it in a shell whose history you keep to yourself.)
+- `TALIXIO_REPO=owner/name` names the repository, for a fork or after a rename.
+- This token only reads. The git token of the `code` pack (`CODE_GIT_TOKEN`) is another one, that writes branches.
+- If a machine that holds it is lost, revoke the token on GitHub.
+
 ## 0. Choose the machines
 
 | Role | What it needs | A good fit |

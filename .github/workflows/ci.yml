@@ -1,10 +1,13 @@
-# Les mêmes tests sur les trois systèmes : la sécurité ne doit pas dépendre de la machine.
+# The same tests on the three systems: security must not depend on the machine. In a private repository, minutes
+# are paid (macOS about ten times Linux): a pull request runs Linux only; main, and a run by hand (Actions → tests →
+# Run workflow), run the three systems.
 name: tests
 
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -21,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
     steps:
       - uses: actions/checkout@v4
       - name: Outils Rust
