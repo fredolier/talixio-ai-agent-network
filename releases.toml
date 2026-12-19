@@ -20,6 +20,10 @@ text = "`fleet-master.sh` installe le client docker (`docker-cli` sur Debian 13 
 kind = "amélioration"
 text = "`fleet-check.sh` vérifie le client docker du maître."
 
+[[release.changes]]
+kind = "correction"
+text = "`fleet-sessions-host.sh` installe Docker quand le démon manque, et plus seulement quand la commande `docker` manque : le client seul, posé par le maître sur la même machine, le trompait."
+
 [[release]]
 version = "0.56.3"
 date = "2026-12-19"
