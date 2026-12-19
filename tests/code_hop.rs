@@ -44,8 +44,9 @@ fn the_sessions_machine_is_reached_through_the_hop_with_both_host_keys_checked()
         return;
     }
     let t = tempfile::tempdir().unwrap();
-    let _ = run(t.path(), "fleet@10.10.20.10,fleet-jump@217.20.121.125:2201", &format!("{KEY1},{KEY2}"));
-    let cfg = std::fs::read_to_string(t.path().join("ssh_config")).expect("the pack wrote no ssh configuration");
+    let (_, said) = run(t.path(), "fleet@10.10.20.10,fleet-jump@217.20.121.125:2201", &format!("{KEY1},{KEY2}"));
+    let cfg = std::fs::read_to_string(t.path().join("ssh_config"))
+        .unwrap_or_else(|e| panic!("the pack wrote no ssh configuration ({e}); it said:\n{said}"));
     // the hop comes first, under its own name, reached directly; every other host goes through it
     let hop = cfg.find("Host talixio-code-hop").expect(&cfg);
     let all = cfg.find("Host *").expect(&cfg);
