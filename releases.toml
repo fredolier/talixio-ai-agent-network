@@ -7,6 +7,20 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.56.4"
+date = "2026-12-19"
+title = "Le client docker sur le maître"
+summary = "Le maître pilote le Docker des sessions par ssh : il lui faut le client docker, que l'installation oubliait."
+
+[[release.changes]]
+kind = "correction"
+text = "`fleet-master.sh` installe le client docker (`docker-cli` sur Debian 13 ; sur Debian 12, `docker.io` avec son démon arrêté et désactivé) ; « run code-image » s'arrêtait sur « the docker command is not installed here »."
+
+[[release.changes]]
+kind = "amélioration"
+text = "`fleet-check.sh` vérifie le client docker du maître."
+
+[[release]]
 version = "0.56.3"
 date = "2026-12-19"
 title = "Paquet code sur macOS"

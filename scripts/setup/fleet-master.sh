@@ -57,9 +57,20 @@ for d in / /opt; do   # the service refuses to install under a folder another ac
 done
 echo "ok: Linux $(uname -m), ${mem_mb} MB, systemd, apt"
 
-say "Tools the packs use (curl, ssh, python3)"
+say "Tools the packs use (curl, ssh, python3, the docker client)"
 DEBIAN_FRONTEND=noninteractive apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates openssh-client python3 >/dev/null
+# The code pack drives the sessions machine's Docker over ssh (DOCKER_HOST=ssh://): the master needs the docker CLIENT
+# only, never a daemon (and its account is never in a docker group). Debian 13 ships it alone (docker-cli); on Debian 12
+# docker.io brings a daemon too, which is stopped and disabled here.
+if ! command -v docker >/dev/null; then
+    if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker-cli >/dev/null 2>&1; then
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io >/dev/null || die "cannot install the docker client (docker-cli or docker.io)"
+        systemctl disable --now docker.service docker.socket >/dev/null 2>&1 || true
+    fi
+fi
+command -v docker >/dev/null || die "the docker client is not installed"
+echo "ok: $(docker --version)"
 install -d -m 700 "$SETUP" "$SETUP/bin"
 
 say "The talixio-agent executable (version $NEED or newer)"

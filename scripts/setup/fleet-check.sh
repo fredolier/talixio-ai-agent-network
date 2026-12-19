@@ -81,6 +81,8 @@ for n in ("code-image-ssh", "code-start-ssh", "code-start-git", "code-start-clau
     report(bool(s) and s.get("enabled") and not s.get("stale"), f"secret {n}", "sudo bash fleet-secrets.sh" if not s else "open it on the Secrets page and save it (the command changed)")
 
 print("\n== The code sessions' machine")
+report(shutil.which("docker") is not None, "the docker client on the master (the code pack drives the sessions' Docker over ssh)",
+       "sudo apt-get install docker-cli (Debian 13), or run fleet-master.sh again")
 host, hostkey = env.get("CODE_SSH_HOST", ""), env.get("CODE_SSH_HOSTKEY", "")
 if report(bool(host and hostkey and "…" not in hostkey), "CODE_SSH_HOST and CODE_SSH_HOSTKEY in fleet.env", "copy them from what fleet-sessions-host.sh printed"):
     host, _, hop = host.partition(",")          # a host to go through, after a comma (fleet-jump-host.sh)
