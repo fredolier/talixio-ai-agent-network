@@ -12,7 +12,7 @@
 # A private repository: TALIXIO_GITHUB_TOKEN=github_pat_… (read only), see below.
 set -euo pipefail
 
-NEED="0.56.0"                       # the first version with every pack this setup installs (code v8: the sessions hop)
+NEED="0.56.7"                       # the first version with every pack this setup installs (code v10: iptables by its full path)
 REPO="${TALIXIO_REPO:-fredolier/talixio-ai-agent-network}"   # owner/name
 # A private repository: TALIXIO_GITHUB_TOKEN, a fine-grained token with Contents: Read on it alone (fleet-install.sh
 # passes it on standard input). It goes to api.github.com and to git over https, from a file or the environment, never
@@ -57,9 +57,20 @@ for d in / /opt; do   # the service refuses to install under a folder another ac
 done
 echo "ok: Linux $(uname -m), ${mem_mb} MB, systemd, apt"
 
-say "Tools the packs use (curl, ssh, python3)"
+say "Tools the packs use (curl, ssh, python3, the docker client)"
 DEBIAN_FRONTEND=noninteractive apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates openssh-client python3 >/dev/null
+# The code pack drives the sessions machine's Docker over ssh (DOCKER_HOST=ssh://): the master needs the docker CLIENT
+# only, never a daemon (and its account is never in a docker group). Debian 13 ships it alone (docker-cli); on Debian 12
+# docker.io brings a daemon too, which is stopped and disabled here.
+if ! command -v docker >/dev/null; then
+    if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker-cli >/dev/null 2>&1; then
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io >/dev/null || die "cannot install the docker client (docker-cli or docker.io)"
+        systemctl disable --now docker.service docker.socket >/dev/null 2>&1 || true
+    fi
+fi
+command -v docker >/dev/null || die "the docker client is not installed"
+echo "ok: $(docker --version)"
 install -d -m 700 "$SETUP" "$SETUP/bin"
 
 say "The talixio-agent executable (version $NEED or newer)"
@@ -138,6 +149,23 @@ if systemctl is-enabled -q "$ACCOUNT" 2>/dev/null && [ "$bin" = "$EXE" ]; then
     echo "ok: already installed"
 else
     "$bin" service install --config "$cfg"
+fi
+# the folder where the team writes its work (a code session's brief is a file there; a child gets it only if
+# given). Made once the service has made the account and its home, then granted, in a configuration kept too
+install -d -o "$ACCOUNT" -g "$ACCOUNT" -m 700 /var/lib/talixio/work
+if grep -q '^fs_write' "$CONFIG"; then
+    echo "ok: the master has its folders"
+elif grep -q '^\[capabilities\]' "$CONFIG"; then
+    echo "warning: $CONFIG has a [capabilities] table without fs_write: add fs_read and fs_write = [\"/var/lib/talixio/work\"] there"
+else
+    cat >> "$CONFIG" <<'TOML'
+
+[capabilities]
+fs_read = ["/var/lib/talixio/work"]
+fs_write = ["/var/lib/talixio/work"]
+TOML
+    ( cd /tmp && runuser -u "$ACCOUNT" -- "$EXE" check --config "$CONFIG" >/dev/null ) || die "$CONFIG: the work folder was refused"
+    echo "ok: the master's work folder /var/lib/talixio/work"
 fi
 for p in "${PACKS[@]}"; do
     "$EXE" pack install "$p" --replace >/dev/null

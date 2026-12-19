@@ -30,7 +30,7 @@ async fn fake_model(State(program): State<String>, Json(body): Json<Value>) -> J
     let finish = |summary: String| call("finish_mission", json!({ "outcome": "achieved", "summary": summary, "evidence": "sortie lue" }));
     let message = match (is_root, last["role"].as_str().unwrap()) {
         (true, "user") if text.contains("salue") => {
-            assert!(system.contains("# Rôles installés") && system.contains("- bonjour/salueur : Dit bonjour."), "{system}");
+            assert!(system.contains("# Installed roles") && system.contains("a child of the pack's role that has that command") && system.contains("- bonjour/salueur : Dit bonjour."), "{system}");
             let name = if text.contains("encore") { "second" } else { "premier" };
             call("spawn_agent", json!({ "name": name, "role": "bonjour/salueur", "objective": "Dis bonjour.", "success_criteria": "Le bonjour est rendu.", "capabilities": { "fs_write": [work] } }))
         }

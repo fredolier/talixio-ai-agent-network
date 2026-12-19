@@ -1577,7 +1577,7 @@ dependencies = [
 
 [[package]]
 name = "talixio-agent"
-version = "0.56.1"
+version = "0.56.7"
 dependencies = [
  "anyhow",
  "axum",

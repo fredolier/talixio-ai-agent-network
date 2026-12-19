@@ -72,6 +72,15 @@ report(code == 0 and re.search(r"^assistant\tapprove", out, re.M) is not None, "
 code, models = call("/api/models", token)
 active = [m for m in (models.get("models") or []) if isinstance(m, dict) and m.get("active", True)] if code == 200 else []
 report(code == 200 and (models.get("default") or active), "a model is connected for the master", "master's web interface → Models: connect a provider (Mistral, Anthropic…)")
+try:
+    import tomllib
+    with open("/etc/talixio/talixio.toml", "rb") as f:
+        caps = tomllib.load(f).get("capabilities", {})
+    work = [d for d in caps.get("fs_write", []) if d in caps.get("fs_read", []) and os.path.isdir(d)]
+except Exception:
+    work = []
+report(bool(work), "the master has a work folder for its team (a code session's brief is a file)",
+       "run fleet-master.sh again, or add [capabilities] fs_read and fs_write = [\"/var/lib/talixio/work\"] to /etc/talixio/talixio.toml, create that folder for talixio-agent, restart talixio-agent")
 
 print("\n== Secrets")
 code, vault = call("/api/secrets", token)
@@ -81,6 +90,8 @@ for n in ("code-image-ssh", "code-start-ssh", "code-start-git", "code-start-clau
     report(bool(s) and s.get("enabled") and not s.get("stale"), f"secret {n}", "sudo bash fleet-secrets.sh" if not s else "open it on the Secrets page and save it (the command changed)")
 
 print("\n== The code sessions' machine")
+report(shutil.which("docker") is not None, "the docker client on the master (the code pack drives the sessions' Docker over ssh)",
+       "sudo apt-get install docker-cli (Debian 13), or run fleet-master.sh again")
 host, hostkey = env.get("CODE_SSH_HOST", ""), env.get("CODE_SSH_HOSTKEY", "")
 if report(bool(host and hostkey and "…" not in hostkey), "CODE_SSH_HOST and CODE_SSH_HOSTKEY in fleet.env", "copy them from what fleet-sessions-host.sh printed"):
     host, _, hop = host.partition(",")          # a host to go through, after a comma (fleet-jump-host.sh)

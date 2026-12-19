@@ -61,7 +61,8 @@ cpus=$(nproc)
 echo "ok: ${mem_gb} GB, ${cpus} CPUs"
 
 say "Docker"
-if ! command -v docker >/dev/null; then
+# the daemon, not only the client: the master installs docker-cli alone (fleet-master.sh), on the same machine too
+if ! command -v dockerd >/dev/null; then
     DEBIAN_FRONTEND=noninteractive apt-get update -qq
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io >/dev/null
 fi
@@ -90,11 +91,12 @@ PasswordAuthentication no
 KbdInteractiveAuthentication no
 CONF
 sshd -t || die "the ssh configuration does not check: /etc/ssh/sshd_config.d/50-fleet.conf"
-# Debian 13 starts sshd per connection from ssh.socket: ssh.service is then inactive and cannot be reloaded, and each
-# new login already reads the new file. Reload only the daemon that runs.
-if systemctl is-active -q ssh 2>/dev/null; then systemctl reload ssh
+# Debian 13 listens through ssh.socket, which starts ssh.service on the first connection. A reload (SIGHUP) of that
+# socket-started daemon fails, so it is restarted instead: try-restart only when it runs (otherwise the next login
+# starts it with the new file); KillMode=process keeps the open sessions, this one included.
+if systemctl is-active -q ssh.socket 2>/dev/null; then systemctl try-restart ssh.service
+elif systemctl is-active -q ssh 2>/dev/null; then systemctl reload ssh
 elif systemctl is-active -q sshd 2>/dev/null; then systemctl reload sshd
-elif systemctl is-active -q ssh.socket 2>/dev/null; then echo "ssh is started per connection (ssh.socket): new logins read it"
 else die "no ssh service runs here (ssh, sshd or ssh.socket)"; fi
 echo "ok"
 [ -s /root/.ssh/authorized_keys ] || echo "NOTE: root has no ssh key here: keep your current session open until you have checked you can still log in."

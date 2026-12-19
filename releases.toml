@@ -7,6 +7,86 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.56.7"
+date = "2026-12-19"
+title = "Le pare-feu des sessions de code"
+summary = "Une session au réseau restreint s'arrêtait au démarrage : iptables introuvable."
+
+[[release.changes]]
+kind = "correction"
+text = "Paquet `code` v10 : la session appelle `/usr/sbin/iptables` et `/usr/sbin/ip6tables` par leur chemin ; son PATH (aussi celui de l'agent) ne contient pas `/usr/sbin`, et toute session avec `CODE_EGRESS_HOSTS` s'arrêtait sur « iptables: command not found ». Le test qui devait le voir ajoutait `/usr/sbin` à son PATH ; il ne le fait plus et échouait avant la correction."
+
+[[release.changes]]
+kind = "attention"
+text = "Nouvelle image des sessions : après la mise à jour du maître (relancer `fleet-master.sh`, qui exige désormais 0.56.7), écrire « run code-image » dans sa discussion."
+
+[[release]]
+version = "0.56.6"
+date = "2026-12-19"
+title = "Un dossier de travail pour l'équipe"
+summary = "L'installation ne donnait au maître aucun dossier : code/lead ne pouvait pas écrire les consignes d'une session de code."
+
+[[release.changes]]
+kind = "correction"
+text = "`fleet-master.sh` crée le dossier `/var/lib/talixio/work` pour le compte du maître et le lui donne (lecture et écriture), configuration déjà en place comprise ; `code-start` lit les consignes dans un fichier, qu'un enfant ne pouvait écrire nulle part."
+
+[[release.changes]]
+kind = "amélioration"
+text = "`fleet-check.sh` vérifie que le maître a ce dossier, et dit quoi ajouter à une configuration déjà en place."
+
+[[release.changes]]
+kind = "attention"
+text = "Pour une installation déjà en place, relancer `fleet-master.sh` suffit ; si `/etc/talixio/talixio.toml` a déjà une table `[capabilities]` sans `fs_write`, il le dit et n'y touche pas."
+
+[[release]]
+version = "0.56.5"
+date = "2026-12-19"
+title = "Le maître délègue la session de code"
+summary = "Le maître lançait lui-même code-start, que seul code/lead peut lancer, puis croyait l'installation incomplète."
+
+[[release.changes]]
+kind = "correction"
+text = "Les consignes du maître disent que les secrets d'un paquet vont à certains rôles seulement : une commande refusée faute de secret se confie à un enfant du rôle qui l'a (une session de code : code/lead), sans réclamer de secret à la personne. Premier essai réel : le maître avait créé un debian/operator et demandé CODE_SSH_KEY, déjà en place pour code/lead."
+
+[[release]]
+version = "0.56.4"
+date = "2026-12-19"
+title = "Le client docker sur le maître"
+summary = "Le maître pilote le Docker des sessions par ssh : il lui faut le client docker, que l'installation oubliait."
+
+[[release.changes]]
+kind = "correction"
+text = "`fleet-master.sh` installe le client docker (`docker-cli` sur Debian 13 ; sur Debian 12, `docker.io` avec son démon arrêté et désactivé) ; « run code-image » s'arrêtait sur « the docker command is not installed here »."
+
+[[release.changes]]
+kind = "amélioration"
+text = "`fleet-check.sh` vérifie le client docker du maître."
+
+[[release.changes]]
+kind = "correction"
+text = "`fleet-sessions-host.sh` installe Docker quand le démon manque, et plus seulement quand la commande `docker` manque : le client seul, posé par le maître sur la même machine, le trompait."
+
+[[release]]
+version = "0.56.3"
+date = "2026-12-19"
+title = "Paquet code sur macOS"
+summary = "La clé d'hôte des sessions de code est de nouveau acceptée sur macOS."
+
+[[release.changes]]
+kind = "correction"
+text = "Paquet `code` v9 : la clé d'hôte de `CODE_SSH_HOSTKEY` est de nouveau acceptée sur macOS (la répétition {40,1000} dépassait la limite de 255 des expressions de macOS ; la longueur est vérifiée à part)."
+
+[[release]]
+version = "0.56.2"
+date = "2026-12-19"
+title = "ssh redémarré sur Debian 13"
+summary = "Sur une Debian 13 où ssh écoute par ssh.socket, le rechargement du démon échoue : il est redémarré."
+
+[[release.changes]]
+kind = "correction"
+text = "`fleet-sessions-host.sh` : quand `ssh.socket` écoute, `systemctl try-restart ssh.service` au lieu d'un rechargement, qui échouait (vu sur le conteneur des sessions de pve3). Les sessions ouvertes restent (KillMode=process)."
+
+[[release]]
 version = "0.56.1"
 date = "2026-12-19"
 title = "Installation sur Debian 13 en conteneur"

@@ -233,7 +233,7 @@ function done() { if (finished) return; finished = true; require('fs').writeFile
         .env("TALIXIO_CODE_RUN", t.join("run"))
         .env("TALIXIO_CODE_WORK", t.join("work"))
         .env("TALIXIO_CODE_EGRESS", Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/egress.js"))
-        .env("TALIXIO_CODE_PATH", format!("{}:{}:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", t.join("bin").display(), node_dir.display()))
+        .env("TALIXIO_CODE_PATH", format!("{}:{}:/usr/local/bin:/usr/bin:/bin", t.join("bin").display(), node_dir.display()))
         .output()
         .unwrap();
     let printed = String::from_utf8_lossy(&out.stdout);
