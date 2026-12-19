@@ -25,6 +25,20 @@ kind = "amélioration"
 text = "CI : une pull request ne lance plus que Linux ; `main` et un lancement à la main (Actions → tests → Run workflow) lancent les trois systèmes. Les poussées sur les branches `claude/**` ne lancent plus rien en double de leur pull request."
 
 [[release]]
+version = "0.54.1"
+date = "2026-12-19"
+title = "Relecture de sécurité de la fabrique d'équipe, du paquet debian et de l'audit de l'audit"
+summary = "Ce que debian-look montre ne porte plus la valeur d'un secret ; une commande à approuver se lit toujours en entier."
+
+[[release.changes]]
+kind = "sécurité"
+text = "`debian-look` masque la valeur des secrets rangés dans un fichier lisible (jeton d'inscription, jetons d'API, mot de passe dans une URL, bloc de clé privée) ; la forme du fichier reste lisible."
+
+[[release.changes]]
+kind = "sécurité"
+text = "`debian-simulate` et `debian-run` refusent une commande avec trois espaces de suite ou de plus de 500 caractères, pour que la personne qui approuve la voie en entier."
+
+[[release]]
 version = "0.54.0"
 date = "2026-12-19"
 title = "L'installation en une commande"

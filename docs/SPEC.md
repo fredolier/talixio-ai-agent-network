@@ -1523,7 +1523,7 @@ Demandé le 2026-11-20. Rien n'est codé.
       `claude/**` (doublon de la pull request). En privé, macOS coûte environ dix fois Linux.
     - Pas encore fait : le renommage lui-même (adresses du README, de Cargo.toml, des scripts) et la règle de `main`
       publique dans CLAUDE.md, à changer le jour de la bascule.
-    - Revue de sécurité : trente-troisième passe, section 7.
+    - Revue de sécurité : trente-quatrième passe, section 7.
 
 ## 5. Architecture
 
@@ -1739,6 +1739,36 @@ les seules options passées à `claude`, sans contrôle de ce qu'il fait réelle
 | K11 | Basse | `<état>/claude` pouvait être un lien symbolique posé avant le démarrage. | ✅ Refusé au démarrage. |
 | K12 | Basse | Une invite commençant par « / » pouvait être prise pour une commande de `claude`. | ✅ Jamais en tête d'invite (et `--disable-slash-commands`). |
 
+### Trente-quatrième passe (2026-12-19) : lecture d'un dépôt privé (décision 74)
+
+Passe de l'auteur. Hypothèses : le jeton ne lit qu'un dépôt ; la machine qui l'utilise est à la personne.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| T1 | Haute | Le jeton envoyé à l'adresse vers laquelle l'API redirige (stockage tiers, lien signé) fuirait hors de GitHub. | ✅ `install.sh` lit la redirection (`%{redirect_url}`) et la suit sans en-tête ; essayé contre une fausse API en https (le stockage ne reçoit aucun `Authorization`). PowerShell s'appuie sur .NET, qui retire l'en-tête sur redirection (pas essayé ici). Test qui refuse `--location-trusted` et un jeton dans une URL. |
+| T2 | Haute | Le jeton sur une ligne de commande (`curl -H "Authorization: …"`, `git -c …`, `ssh … TOKEN=…`) visible par `ps`. | ✅ `curl -H @fichier` (0600), `GIT_CONFIG_*` dans l'environnement, entrée standard pour ssh. Test. |
+| T3 | Moyenne | Une adresse de fichier venue de la réponse de l'API, qui enverrait le jeton ailleurs. | ✅ Seule une adresse commençant par `https://api.github.com/repos/` reçoit le jeton. |
+| T4 | Moyenne | `TALIXIO_REPO`/`FLEET_BRANCH` cités dans une commande distante (injection). | ✅ Validés par motif, `..` refusé. |
+| T5 | Info | Un jeton en lecture seule reste un accès au code : à révoquer sur GitHub si la machine est perdue. | Dit dans GETTING-STARTED. |
+
+### Trente-troisième passe (2026-12-19) : relecture des passes 29 à 31 (fabrique d'équipe, paquet `debian`, audit de l'audit)
+
+Relecture faite après coup, à froid, sur le code fusionné (v0.54.0), en tenant pour hostiles le modèle de chaque agent, ce
+que les machines impriment et le contenu des fichiers lus. Pas une revue par un tiers : elle reste à faire.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| J1 | Moyenne | `debian-look` montrait la valeur des secrets rangés dans un fichier lisible dont le nom ne ressemble pas à un secret (jeton d'inscription à usage unique de talixio-backup dans `/etc/talixio/agent.d/enroll.toml`, jeton d'administration `tbp_`, mot de passe dans une URL, bloc de clé privée dans un fichier sans extension de clé) : le modèle les recevait, et un texte piégé lu sur une machine pouvait lui faire les recopier dans un résultat. | ✅ Les valeurs sont masquées à l'affichage (lignes clé = valeur nommées comme un secret, blocs de clé privée, préfixes de jetons connus, mot de passe d'une URL, en-têtes d'authentification), aussi dans les groupes de machines ; la forme du fichier reste lisible. Test qui rejoue la lecture. |
+| J2 | Basse | Une commande de `debian-run` de 2 000 caractères, ou avec une longue suite d'espaces, pouvait cacher sa fin hors de la vue de la personne qui approuve (l'accord refusait déjà au-delà de 500 caractères, mais pas les espaces). | ✅ `debian-simulate` et `debian-run` refusent trois espaces de suite et plus de 500 caractères. Test. |
+| J3 | Info | L'essai à blanc d'une commande `sudo apt-get …` lance `sudo -n apt-get -s` sans accord. | Accepté : simulation seulement, aucune option `-o` admise, aucun script de paquet exécuté ; le compte n'a sudo que là où l'exploitant l'a donné. |
+| J4 | Résiduel | La porte « simulée dans l'heure » repose sur le journal du compte, qu'une commande approuvée peut réécrire (G7 de la trentième passe). | Rappelé : chaque lancement reste approuvé un par un ; la porte garantit que la personne a vu l'essai, pas l'intégrité du journal. |
+
+Fabrique d'équipe et audit de l'audit relus sans nouveau constat : une relecture n'est retenue que d'un enfant direct au
+rôle `staffing/reviewer` créé par le maître ; un rôle d'équipe reprend les règles du maître pour chaque commande (accord
+compris) et ne reçoit de secret que d'une règle identique de son modèle `from` ; un exercice ne peut jamais être validé
+(409, même forcé) ; un rôle d'essai est construit comme un rôle d'équipe ; les routes gardent leurs portées (`read`,
+`message` pour les exercices, `approve` pour les décisions et les essais).
+
 ### Trentième passe (2026-12-18) : le paquet `debian` (décision 71)
 
 Passe faite par l'auteur du code (une revue indépendante reste à faire), en tenant pour hostiles le modèle de l'agent,
@@ -1753,18 +1783,6 @@ ce que les machines impriment et le contenu du dépôt lu.
 | G5 | Moyenne | La clé ssh visible sur la ligne de commande ou laissée sur le disque. | ✅ Fichier 0600 dans un dossier temporaire privé, effacé à la sortie ; jamais en argument. Test. |
 | G6 | Moyenne | Une nouvelle machine acceptée sans vérification de sa clé d'hôte (homme du milieu). | ✅ `StrictHostKeyChecking=yes` côté agent et côté machine d'admin ; une clé inconnue est signalée à la personne. |
 | G7 | Résiduel | Une commande approuvée agit avec tous les droits du compte ; le journal est dans ce compte, donc modifiable par une commande approuvée. | Accepté : l'approbation est la garde, le `sudo` étroit la limite (guide) ; le journal du maître garde chaque approbation hors d'atteinte. |
-
-### Trente-troisième passe (2026-12-19) : lecture d'un dépôt privé (décision 74)
-
-Passe de l'auteur. Hypothèses : le jeton ne lit qu'un dépôt ; la machine qui l'utilise est à la personne.
-
-| # | Gravité | Constat | Traitement |
-|---|---|---|---|
-| J1 | Haute | Le jeton envoyé à l'adresse vers laquelle l'API redirige (stockage tiers, lien signé) fuirait hors de GitHub. | ✅ `install.sh` lit la redirection (`%{redirect_url}`) et la suit sans en-tête ; essayé contre une fausse API en https (le stockage ne reçoit aucun `Authorization`). PowerShell s'appuie sur .NET, qui retire l'en-tête sur redirection (pas essayé ici). Test qui refuse `--location-trusted` et un jeton dans une URL. |
-| J2 | Haute | Le jeton sur une ligne de commande (`curl -H "Authorization: …"`, `git -c …`, `ssh … TOKEN=…`) visible par `ps`. | ✅ `curl -H @fichier` (0600), `GIT_CONFIG_*` dans l'environnement, entrée standard pour ssh. Test. |
-| J3 | Moyenne | Une adresse de fichier venue de la réponse de l'API, qui enverrait le jeton ailleurs. | ✅ Seule une adresse commençant par `https://api.github.com/repos/` reçoit le jeton. |
-| J4 | Moyenne | `TALIXIO_REPO`/`FLEET_BRANCH` cités dans une commande distante (injection). | ✅ Validés par motif, `..` refusé. |
-| J5 | Info | Un jeton en lecture seule reste un accès au code : à révoquer sur GitHub si la machine est perdue. | Dit dans GETTING-STARTED. |
 
 ### Trente-deuxième passe (2026-12-19) : l'installation en une commande, la machine d'admin (décision 73)
 

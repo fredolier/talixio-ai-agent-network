@@ -112,7 +112,7 @@ fn the_one_command_installation_carries_every_script_and_keeps_secrets_off_comma
 
 #[test]
 fn a_private_repository_is_read_with_a_token_that_stays_off_command_lines_and_off_redirects() {
-    // 0.55.0 (decision 74, 33rd pass J1-J3): TALIXIO_GITHUB_TOKEN, a read-only token, for a private repository
+    // 0.55.0 (decision 74, 34th pass T1-T3): TALIXIO_GITHUB_TOKEN, a read-only token, for a private repository
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     for name in ["scripts/install.sh", "scripts/setup/fleet-master.sh", "scripts/setup/fleet-install.sh"] {
         let text = std::fs::read_to_string(root.join(name)).unwrap();

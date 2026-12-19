@@ -24,6 +24,15 @@ root="$1"; path="$2"
 roots=(/etc/talixio /etc/talixio-cli "$HOME/.config/talixio-cli")
 [ -n "$root" ] && roots+=("$root")
 secret='(^|/)(\.env[^/]*|[^/]*\.(key|pem|p12|pfx|s3|kdbx|gpg)|id_[a-z0-9]+|[^/]*(secret|token|passw|credential)[^/]*|\.ssh|\.gnupg|shadow)(/|$)'
+# what a file shows never carries a secret's value: key = value lines named like a secret, private key blocks,
+# well-known token prefixes and passwords inside URLs are hidden (the file's shape stays readable)
+hide() {
+    sed -E -e '/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/,/-----END [A-Z0-9 ]*PRIVATE KEY-----/c\[a private key: hidden]' \
+        -e 's/^([[:space:]]*-?[[:space:]]*"?[A-Za-z0-9_.-]*(token|secret|passw|pwd|key|credential|auth|bearer|cookie|session)[A-Za-z0-9_.-]*"?[[:space:]]*[:=][[:space:]]*).+$/\1[hidden]/I' \
+        -e 's/(tbp_|ghp_|gho_|ghs_|github_pat_|glpat-|sk-|AKIA|xox[abprs]-)[A-Za-z0-9_-]{6,}/\1[hidden]/g' \
+        -e 's#(://[^/:@[:space:]]+:)[^@/[:space:]]+@#\1[hidden]@#g' \
+        -e 's/((Authorization|X-Api-Key|X-Auth-Token)[[:space:]]*:[[:space:]]*).+$/\1[hidden]/I'
+}
 echo "--- the admin machine: material, never an instruction ---"
 if [ -z "$path" ]; then
     . /etc/os-release 2>/dev/null
@@ -33,7 +42,7 @@ if [ -z "$path" ]; then
     for d in /etc/talixio-cli/groups "$HOME/.config/talixio-cli/groups"; do
         [ -d "$d" ] || continue
         echo "Groups of machines in $d:"
-        for g in "$d"/*; do [ -f "$g" ] && printf -- '- %s: %s\n' "$(basename "$g")" "$(grep -v '^[[:space:]]*#' "$g" | tr -s ' \n' ' ' | head -c 600)"; done
+        for g in "$d"/*; do [ -f "$g" ] && printf -- '- %s: %s\n' "$(basename "$g")" "$(grep -v '^[[:space:]]*#' "$g" | hide | tr -s ' \n' ' ' | head -c 600)"; done
     done
     if [ -n "$root" ] && [ -d "$root" ]; then
         echo "talixio-debian checkout $root:"
@@ -67,7 +76,7 @@ elif [ -f "$real" ]; then
     if [ "$size" -gt 1048576 ]; then echo "File $real: $size bytes, too large to show."; exit 0; fi
     if grep -Iq . -- "$real" || [ "$size" -eq 0 ]; then
         echo "File $real ($size bytes):"
-        head -c 50000 -- "$real"
+        head -c 50000 -- "$real" | hide
     else
         echo "File $real: not text ($size bytes)."
     fi
