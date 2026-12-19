@@ -80,7 +80,7 @@ try:
 except Exception:
     work = []
 report(bool(work), "the master has a work folder for its team (a code session's brief is a file)",
-       "fleet-master.sh writes it in a new configuration: add [capabilities] fs_read and fs_write = [\"/var/lib/talixio/work\"] to /etc/talixio/talixio.toml, create that folder for talixio-agent, restart talixio-agent")
+       "run fleet-master.sh again, or add [capabilities] fs_read and fs_write = [\"/var/lib/talixio/work\"] to /etc/talixio/talixio.toml, create that folder for talixio-agent, restart talixio-agent")
 
 print("\n== Secrets")
 code, vault = call("/api/secrets", token)

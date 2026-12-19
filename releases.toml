@@ -14,7 +14,7 @@ summary = "L'installation ne donnait au maître aucun dossier : code/lead ne pou
 
 [[release.changes]]
 kind = "correction"
-text = "`fleet-master.sh` donne au maître le dossier `/var/lib/talixio/work` (lecture et écriture) dans une nouvelle configuration, et le crée pour son compte ; `code-start` lit les consignes dans un fichier, qu'un enfant ne pouvait écrire nulle part."
+text = "`fleet-master.sh` crée le dossier `/var/lib/talixio/work` pour le compte du maître et le lui donne (lecture et écriture), configuration déjà en place comprise ; `code-start` lit les consignes dans un fichier, qu'un enfant ne pouvait écrire nulle part."
 
 [[release.changes]]
 kind = "amélioration"
@@ -22,7 +22,7 @@ text = "`fleet-check.sh` vérifie que le maître a ce dossier, et dit quoi ajout
 
 [[release.changes]]
 kind = "attention"
-text = "Une configuration déjà en place est gardée : ajouter `[capabilities]` avec `fs_read` et `fs_write = [\"/var/lib/talixio/work\"]` à `/etc/talixio/talixio.toml`, créer ce dossier pour `talixio-agent`, redémarrer le service."
+text = "Pour une installation déjà en place, relancer `fleet-master.sh` suffit ; si `/etc/talixio/talixio.toml` a déjà une table `[capabilities]` sans `fs_write`, il le dit et n'y touche pas."
 
 [[release]]
 version = "0.56.5"

@@ -141,14 +141,6 @@ max_children = 6
 max_depth = 2
 TOML
     "$bin" check --config "$cfg" >/dev/null
-    # the folder where the team writes its work (a code session's brief is a file there); a child gets it only
-    # if given. Added after the check: the folder is made once the service has made the account and its home
-    cat >> "$cfg" <<'TOML'
-
-[capabilities]
-fs_read = ["/var/lib/talixio/work"]
-fs_write = ["/var/lib/talixio/work"]
-TOML
     echo "written and checked: $cfg"
 fi
 
@@ -158,7 +150,23 @@ if systemctl is-enabled -q "$ACCOUNT" 2>/dev/null && [ "$bin" = "$EXE" ]; then
 else
     "$bin" service install --config "$cfg"
 fi
-install -d -o "$ACCOUNT" -g "$ACCOUNT" -m 700 /var/lib/talixio/work   # the team's work folder (the config's capabilities)
+# the folder where the team writes its work (a code session's brief is a file there; a child gets it only if
+# given). Made once the service has made the account and its home, then granted, in a configuration kept too
+install -d -o "$ACCOUNT" -g "$ACCOUNT" -m 700 /var/lib/talixio/work
+if grep -q '^fs_write' "$CONFIG"; then
+    echo "ok: the master has its folders"
+elif grep -q '^\[capabilities\]' "$CONFIG"; then
+    echo "warning: $CONFIG has a [capabilities] table without fs_write: add fs_read and fs_write = [\"/var/lib/talixio/work\"] there"
+else
+    cat >> "$CONFIG" <<'TOML'
+
+[capabilities]
+fs_read = ["/var/lib/talixio/work"]
+fs_write = ["/var/lib/talixio/work"]
+TOML
+    ( cd /tmp && runuser -u "$ACCOUNT" -- "$EXE" check --config "$CONFIG" >/dev/null ) || die "$CONFIG: the work folder was refused"
+    echo "ok: the master's work folder /var/lib/talixio/work"
+fi
 for p in "${PACKS[@]}"; do
     "$EXE" pack install "$p" --replace >/dev/null
 done
