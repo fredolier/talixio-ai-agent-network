@@ -7,6 +7,16 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.56.2"
+date = "2026-12-19"
+title = "ssh redémarré sur Debian 13"
+summary = "Sur une Debian 13 où ssh écoute par ssh.socket, le rechargement du démon échoue : il est redémarré."
+
+[[release.changes]]
+kind = "correction"
+text = "`fleet-sessions-host.sh` : quand `ssh.socket` écoute, `systemctl try-restart ssh.service` au lieu d'un rechargement, qui échouait (vu sur le conteneur des sessions de pve3). Les sessions ouvertes restent (KillMode=process)."
+
+[[release]]
 version = "0.56.1"
 date = "2026-12-19"
 title = "Installation sur Debian 13 en conteneur"
