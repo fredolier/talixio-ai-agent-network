@@ -26,7 +26,7 @@ result() {
     [ -n "${2:-}" ] && echo "$2"
 }
 
-url=""; branch=""; minutes=120; gittoken=""; claudetoken=""; session=""; project=""; boardurl=""; boardtoken=""; continue=0; egress=""; openpr=""; forge="github"
+url=""; branch=""; minutes=120; gittoken=""; claudetoken=""; session=""; project=""; boardurl=""; boardtoken=""; continue=0; egress=""; openpr=""; forge="github"; gitemail="fleet@talixio.invalid"
 while IFS='=' read -r key value; do
     case "$key" in
         CODE_REPO_URL) url="$value" ;;
@@ -42,6 +42,7 @@ while IFS='=' read -r key value; do
         CODE_EGRESS_HOSTS) egress="$value" ;;
         CODE_OPEN_PR) [[ "$value" =~ ^(draft|ready)$ ]] && openpr="$value" ;;
         CODE_FORGE) [ "$value" = gitlab ] && forge=gitlab ;;
+        CODE_GIT_EMAIL) [[ "$value" =~ ^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}$ ]] && gitemail="$value" ;;
     esac
 done < "$S/session.env"
 rm -f "$S/session.env"
@@ -122,6 +123,8 @@ git_root -C "$W" remote remove origin
 mkdir -p "$O"
 chown -R "$AGENT_UID:$AGENT_UID" "$W" "$O"
 as_agent git -C "$W" checkout --quiet -B "$branch" || { result failed "the branch could not be made"; exit 1; }
+# the commits' author: Talixio Fleet, at the project's address when the operator gave one (rule email=…)
+as_agent git -C "$W" config user.name "Talixio Fleet" && as_agent git -C "$W" config user.email "$gitemail" || { result failed "the commits' author could not be set"; exit 1; }
 
 # the way out, when the operator restricts it: Claude Code's account reaches nothing but the
 # container's loopback (no name server either), and a proxy there, run by root, opens tunnels to
@@ -164,7 +167,7 @@ unset claudetoken
 
 # what Claude Code left uncommitted is kept, in one last commit made as the agent
 as_agent git -C "$W" add -A >/dev/null 2>&1 || true
-as_agent git -C "$W" -c user.name="Talixio Fleet" -c user.email=fleet@talixio.invalid commit --quiet --no-verify -m "Session $branch: work left uncommitted" >/dev/null 2>&1 || true
+as_agent git -C "$W" -c user.name="Talixio Fleet" -c user.email="$gitemail" commit --quiet --no-verify -m "Session $branch: work left uncommitted" >/dev/null 2>&1 || true
 as_agent git -C "$W" bundle create --quiet "$O/session.bundle" "HEAD" "^$base" >/dev/null 2>&1 || true
 
 # nothing of the agent's account runs any more while root works: a process left behind could

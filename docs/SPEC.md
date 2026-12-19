@@ -1558,7 +1558,7 @@ Demandé le 2026-11-20. Rien n'est codé.
     petit audit sur ce qu'on a fait avec 2-3 agents Fable » pendant la nuit du 19 au 20/12).
     - Trois relecteurs (sécurité du code et des paquets, consignes et orchestration, installation), sans le contexte
       de l'auteur. Constats et traitement : trente-sixième passe, section 7.
-    - `code-wait <session>` (paquet `code` v11) : `code/lead` n'avait aucun moyen d'attendre une session qui dure des
+    - `code-wait <session>` (paquet `code` v12) : `code/lead` n'avait aucun moyen d'attendre une session qui dure des
       heures : s'il finissait son tour, `after_turn` le relançait aussitôt, puis le déclarait « impossible » au
       troisième essai pendant que la session tournait ; s'il appelait `code-status` en boucle, chaque appel renvoyait
       toute la conversation au modèle. La commande attend la fin, dix minutes au plus (délai de la commande 720 s),
