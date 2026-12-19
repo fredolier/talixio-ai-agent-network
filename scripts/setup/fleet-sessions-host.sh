@@ -90,7 +90,12 @@ PasswordAuthentication no
 KbdInteractiveAuthentication no
 CONF
 sshd -t || die "the ssh configuration does not check: /etc/ssh/sshd_config.d/50-fleet.conf"
-systemctl reload ssh 2>/dev/null || systemctl reload sshd
+# Debian 13 starts sshd per connection from ssh.socket: ssh.service is then inactive and cannot be reloaded, and each
+# new login already reads the new file. Reload only the daemon that runs.
+if systemctl is-active -q ssh 2>/dev/null; then systemctl reload ssh
+elif systemctl is-active -q sshd 2>/dev/null; then systemctl reload sshd
+elif systemctl is-active -q ssh.socket 2>/dev/null; then echo "ssh is started per connection (ssh.socket): new logins read it"
+else die "no ssh service runs here (ssh, sshd or ssh.socket)"; fi
 echo "ok"
 [ -s /root/.ssh/authorized_keys ] || echo "NOTE: root has no ssh key here: keep your current session open until you have checked you can still log in."
 

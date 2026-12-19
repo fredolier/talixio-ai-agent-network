@@ -7,6 +7,24 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.56.1"
+date = "2026-12-19"
+title = "Installation sur Debian 13 en conteneur"
+summary = "Deux défauts vus lors de la première vraie installation (maître sur pve2, sessions sur pve3)."
+
+[[release.changes]]
+kind = "correction"
+text = "`fleet-sessions-host.sh` ne s'arrête plus sur une Debian 13 où ssh démarre à chaque connexion (`ssh.socket`) : il ne recharge que le service ssh qui tourne."
+
+[[release.changes]]
+kind = "correction"
+text = "`fleet-master.sh` exige la version 0.56.0 : une version plus ancienne installait un paquet `code` sans le rebond ssh, et les sessions derrière un autre Proxmox ne pouvaient pas démarrer."
+
+[[release.changes]]
+kind = "attention"
+text = "Publier une release 0.56.0 ou plus récente avant l'installation (ou passer `--from-source`) : la dernière publiée était la 0.53.0."
+
+[[release]]
 version = "0.56.0"
 date = "2026-12-19"
 title = "Des sessions derrière un autre Proxmox"
