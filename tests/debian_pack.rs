@@ -109,6 +109,18 @@ fn the_admin_machine_is_read_within_its_checkout_and_configuration() {
     std::os::unix::fs::symlink("/etc/passwd", a.dir.join("checkout/hosts/sneaky")).unwrap();
     let (code, out) = a.run("debian-look", &[a.dir.join("checkout/hosts/sneaky").to_str().unwrap()]);
     assert!(code != 0 && !out.contains("root:"), "{out}");
+    // a secret's value inside a readable file is hidden (32nd pass, I1): the enrolment token, an API token, a password in
+    // a URL, a private key block; the rest of the file stays readable
+    std::fs::write(
+        a.dir.join("checkout/hosts/enroll.toml"),
+        "server = \"https://backup.example:8443\"\ntoken = \"one-time-abc123\"\nrepo = \"https://bob:hunter2@git.example/x\"\nadmin: tbp_0123456789abcdef\n-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaA\n-----END OPENSSH PRIVATE KEY-----\ngroup: web\n",
+    )
+    .unwrap();
+    let (code, out) = a.run("debian-look", &[a.dir.join("checkout/hosts/enroll.toml").to_str().unwrap()]);
+    assert!(code == 0 && out.contains("group: web") && out.contains("backup.example") && out.contains("token = [hidden]"), "{out}");
+    for secret in ["one-time-abc123", "hunter2", "0123456789abcdef", "b3BlbnNzaA"] {
+        assert!(!out.contains(secret), "{secret}: {out}");
+    }
     // never an option, never a parent directory
     for bad in ["-oProxyCommand=touch /tmp/x", "/etc/talixio/../../etc/shadow", "relative/path"] {
         let (code, out) = a.run("debian-look", &[bad]);
@@ -188,4 +200,10 @@ fn a_dry_run_is_taken_only_for_a_plain_command() {
     // a command over two lines cannot be shown faithfully to the person
     let (code, out) = a.run("debian-simulate", &["id\nid"]);
     assert!(code != 0 && out.contains("one printable line"), "{out}");
+    // a run of spaces that would push the rest of the line out of the approval's sight (32nd pass, I2)
+    let hidden = format!("apt-get install openssl{}; touch {}", " ".repeat(300), marker.display());
+    for program in ["debian-simulate", "debian-run"] {
+        let (code, out) = a.run(program, &[&hidden]);
+        assert!(code != 0 && out.contains("run of three spaces") && !marker.exists(), "{program}: {out}");
+    }
 }

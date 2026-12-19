@@ -7,6 +7,20 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.53.1"
+date = "2026-12-19"
+title = "Relecture de sécurité de la fabrique d'équipe, du paquet debian et de l'audit de l'audit"
+summary = "Ce que debian-look montre ne porte plus la valeur d'un secret ; une commande à approuver se lit toujours en entier."
+
+[[release.changes]]
+kind = "sécurité"
+text = "`debian-look` masque la valeur des secrets rangés dans un fichier lisible (jeton d'inscription, jetons d'API, mot de passe dans une URL, bloc de clé privée) ; la forme du fichier reste lisible."
+
+[[release.changes]]
+kind = "sécurité"
+text = "`debian-simulate` et `debian-run` refusent une commande avec trois espaces de suite ou de plus de 500 caractères, pour que la personne qui approuve la voie en entier."
+
+[[release]]
 version = "0.53.0"
 date = "2026-12-18"
 title = "L'audit de l'audit, mesuré"
