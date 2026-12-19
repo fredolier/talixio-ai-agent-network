@@ -7,6 +7,16 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.56.5"
+date = "2026-12-19"
+title = "Le maître délègue la session de code"
+summary = "Le maître lançait lui-même code-start, que seul code/lead peut lancer, puis croyait l'installation incomplète."
+
+[[release.changes]]
+kind = "correction"
+text = "Les consignes du maître disent que les secrets d'un paquet vont à certains rôles seulement : une commande refusée faute de secret se confie à un enfant du rôle qui l'a (une session de code : code/lead), sans réclamer de secret à la personne. Premier essai réel : le maître avait créé un debian/operator et demandé CODE_SSH_KEY, déjà en place pour code/lead."
+
+[[release]]
 version = "0.56.4"
 date = "2026-12-19"
 title = "Le client docker sur le maître"
