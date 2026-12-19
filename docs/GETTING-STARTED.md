@@ -38,7 +38,8 @@ bash fleet-install.sh --master root@192.168.1.20 --sessions root@203.0.113.7 --f
 - `--from auto` accepts the master's key on the sessions' machine from the master's public address only.
 - `--admin local` (or `--admin root@host`) prepares the fleet's talixio-debian admin machine with
   `fleet-admin-host.sh` (below) and gives the master the `debian` pack's four settings; the master's key for it never
-  leaves the master.
+  leaves the master. `--admin-like <user>` names whose talixio-cli settings to copy there (local: you),
+  `--admin-key <file>` reuses a key the machines already accept.
 - The git token and the Claude Code token are asked for, hidden (or `FLEET_GIT_TOKEN`, `FLEET_CLAUDE_TOKEN`). They reach
   the master on ssh's standard input, never on a command line. Left empty, run the script again later with them.
 - It ends with `fleet-secrets.sh`, `fleet-check.sh` and the three values for the assistant. Running it again is safe.

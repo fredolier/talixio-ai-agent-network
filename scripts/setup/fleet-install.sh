@@ -6,7 +6,10 @@
 # runs fleet-secrets.sh and fleet-check.sh there. Running it again is safe: each script is.
 #
 #   bash fleet-install.sh --master root@192.168.1.20 --sessions root@203.0.113.7
-#        [--admin local | --admin root@192.168.1.30 [--admin-root /srv/talixio-debian]]   the pack "debian"
+#        [--admin local | --admin root@192.168.1.30]   the pack "debian", from this admin machine
+#        [--admin-root /srv/talixio-debian]    its talixio-debian checkout (found in the usual places otherwise)
+#        [--admin-like alice]                  whose talixio-cli settings to copy there (local: you)
+#        [--admin-key /home/alice/.ssh/id_ed25519]  reuse that key to reach the machines (otherwise a new key, to deploy)
 #        [--projects 'demo=https://github.com/me/demo;site=https://github.com/me/site']
 #        [--from auto | --from 198.51.100.4]   sessions' machine: the master's key accepted from that address only
 #                                              (auto: the master's public address, as api.ipify.org sees it)
@@ -21,17 +24,19 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RAW="https://raw.githubusercontent.com/fredolier/talixio-ai-agent-network/${FLEET_BRANCH:-claude/festive-einstein-nmuytx}/scripts/setup"
 SCRIPTS=(fleet-master.sh fleet-sessions-host.sh fleet-admin-host.sh fleet-secrets.sh fleet-check.sh fleet-measure.sh fleet.env.example)
-master="" sessions="" admin="" admin_root="" projects="" from="" from_source=""
+master="" sessions="" admin="" admin_root="" admin_like="" admin_key="" projects="" from="" from_source=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --master) master="${2:-}"; shift 2 ;;
         --sessions) sessions="${2:-}"; shift 2 ;;
         --admin) admin="${2:-}"; shift 2 ;;
         --admin-root) admin_root="${2:-}"; shift 2 ;;
+        --admin-like) admin_like="${2:-}"; shift 2 ;;
+        --admin-key) admin_key="${2:-}"; shift 2 ;;
         --projects) projects="${2:-}"; shift 2 ;;
         --from) from="${2:-}"; shift 2 ;;
         --from-source) from_source="--from-source"; shift ;;
-        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,/^set /p' "$0" | sed '$d'; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
 done
@@ -43,6 +48,8 @@ target='^[a-z_][a-z0-9_-]{0,31}@[A-Za-z0-9][A-Za-z0-9.:-]{0,252}$'
 [ -z "$admin" ] || [ "$admin" = local ] || [[ "$admin" =~ $target ]] || die "--admin local, or user@address"
 [ -z "$from" ] || [ "$from" = auto ] || [[ "$from" =~ ^[0-9a-fA-F.:/]{3,45}$ ]] || die "--from auto, or an IP address"
 [ -z "$admin_root" ] || [[ "$admin_root" =~ ^/[A-Za-z0-9/._-]+$ ]] || die "--admin-root: an absolute path"
+[ -z "$admin_like" ] || [[ "$admin_like" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "--admin-like: an account name"
+[ -z "$admin_key" ] || [[ "$admin_key" =~ ^/[A-Za-z0-9/._-]+$ ]] || die "--admin-key: an absolute path"
 [[ "$projects" != *$'\n'* ]] || die "--projects: one line"
 command -v ssh >/dev/null && command -v scp >/dev/null || die "ssh and scp are needed here"
 host_of() { local h="${1#*@}"; echo "${h%%:*}"; }
@@ -101,11 +108,11 @@ if [ -n "$admin" ]; then
     on "$master" "$sudo_m sh -c '[ -f /root/fleet-setup/debian-key ] || ssh-keygen -q -t ed25519 -N \"\" -C fleet-debian@\$(hostname) -f /root/fleet-setup/debian-key'"
     dpub="$(on "$master" "$sudo_m cat /root/fleet-setup/debian-key.pub")"
     if [ "$admin" = local ]; then
-        out="$(cd "$work" && sudo bash fleet-admin-host.sh "$dpub" ${admin_root:+--root "$admin_root"})"
+        out="$(cd "$work" && sudo bash fleet-admin-host.sh "$dpub" ${admin_root:+--root "$admin_root"} ${admin_like:+--like "$admin_like"} ${admin_key:+--key "$admin_key"})"
         printf '%s\n' "$out"
         admin_addr="$(hostname -I | awk '{ print $1 }')"
     else
-        out="$(on "$admin" "cd fleet-setup-scripts && $(as_root "$admin") fleet-admin-host.sh '$dpub'${admin_root:+ --root $admin_root}")"
+        out="$(on "$admin" "cd fleet-setup-scripts && $(as_root "$admin") fleet-admin-host.sh '$dpub'${admin_root:+ --root $admin_root}${admin_like:+ --like $admin_like}${admin_key:+ --key $admin_key}")"
         printf '%s\n' "$out"
         admin_addr="$(host_of "$admin")"
     fi
