@@ -12,7 +12,7 @@
 # A private repository: TALIXIO_GITHUB_TOKEN=github_pat_… (read only), see below.
 set -euo pipefail
 
-NEED="0.56.7"                       # the first version with every pack this setup installs (code v10: iptables by its full path)
+NEED="0.56.8"                       # the first version with every pack this setup installs (code v11: the commits' address)
 REPO="${TALIXIO_REPO:-fredolier/talixio-ai-agent-network}"   # owner/name
 # A private repository: TALIXIO_GITHUB_TOKEN, a fine-grained token with Contents: Read on it alone (fleet-install.sh
 # passes it on standard input). It goes to api.github.com and to git over https, from a file or the environment, never

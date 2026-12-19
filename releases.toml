@@ -7,6 +7,20 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.56.8"
+date = "2026-12-19"
+title = "L'adresse des commits des sessions"
+summary = "Une règle de projet donne l'adresse des commits d'une session, pour que la forge les rattache au bon compte."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `code` v11 : la règle de projet `email=…` dans `CODE_PROJECTS` (`demo=https://github.com/moi/demo|email=moi@exemple.fr`) donne l'adresse des commits d'une session, ceux de Claude Code comme celui du travail laissé ; le nom reste Talixio Fleet. Sans elle : fleet@talixio.invalid, comme avant. Une règle plutôt qu'une variable : `code-start` a déjà ses 12 variables."
+
+[[release.changes]]
+kind = "attention"
+text = "Nouvelle image : relancer `fleet-master.sh` (il exige 0.56.8), puis « run code-image »."
+
+[[release]]
 version = "0.56.7"
 date = "2026-12-19"
 title = "Le pare-feu des sessions de code"

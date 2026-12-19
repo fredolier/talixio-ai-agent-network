@@ -28,8 +28,8 @@ for entry in ${entries[@]+"${entries[@]}"}; do
     [ "${entry%%=*}" = "$project" ] && url="${entry#*=}"
 done
 [ -n "$url" ] || die "no project \"$project\" in the operator's list (CODE_PROJECTS): ask your parent which projects exist (code-status lists them)"
-# the operator's rules for this project, after the address: name=https://…|client|europe|max=N|pr=draft|gitlab
-client=0; europe=0; projmax=""; projpr=""; forge=""
+# the operator's rules for this project, after the address: name=https://…|client|europe|max=N|pr=draft|gitlab|email=…
+client=0; europe=0; projmax=""; projpr=""; forge=""; projemail=""
 IFS='|' read -r -a flags <<< "$url"; url="${flags[0]}"
 for flag in ${flags[@]+"${flags[@]:1}"}; do
     case "$flag" in
@@ -38,7 +38,10 @@ for flag in ${flags[@]+"${flags[@]:1}"}; do
         max=[1-9] | max=1[0-6]) projmax="${flag#max=}" ;;
         pr=draft | pr=ready | pr=off) projpr="${flag#pr=}" ;;
         gitlab | github) forge="$flag" ;;
-        *) die "CODE_PROJECTS: \"$flag\" is not a project rule (client, europe, max=N, pr=draft|ready|off, gitlab): this is for the operator" ;;
+        # who the commits are by: an address the forge knows ties them to that account (the name stays Talixio Fleet)
+        email=*) [[ "${flag#email=}" =~ ^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}$ ]] && projemail="${flag#email=}" \
+                 || die "CODE_PROJECTS: \"$flag\" is not an email address: this is for the operator" ;;
+        *) die "CODE_PROJECTS: \"$flag\" is not a project rule (client, europe, max=N, pr=draft|ready|off, gitlab, email=…): this is for the operator" ;;
     esac
 done
 [ "$europe" = 0 ] || die "project \"$project\" stays in Europe by its owner's rule: Claude Code (Anthropic, outside Europe) never works on it; tell your parent"
@@ -103,6 +106,7 @@ if [ "$continue" = 1 ]; then branch="$topic"; else branch="fleet/$topic-$(date -
   if [ -n "$egress" ]; then printf 'CODE_EGRESS_HOSTS=%s\n' "$egress" >> "$work/session.env"; fi
   if [ -n "$openpr" ]; then printf 'CODE_OPEN_PR=%s\nCODE_FORGE=%s\n' "$openpr" "$forge" >> "$work/session.env"; fi
   if [ "$client" = 1 ]; then printf 'CODE_CLIENT=1\n' >> "$work/session.env"; fi
+  if [ -n "$projemail" ]; then printf 'CODE_GIT_EMAIL=%s\n' "$projemail" >> "$work/session.env"; fi
   mkdir "$work/in"; cp "$work/session.env" "$work/in/session.env"
   # a client's repository: the session is told the rule before the brief (the agent's brief cannot remove it)
   if [ "$client" = 1 ]; then
