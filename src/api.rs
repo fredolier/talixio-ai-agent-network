@@ -79,6 +79,8 @@ pub async fn start_listener(
             .route("/api/improvements/{id}", post(improvement_decide))
             .route("/api/teams", get(teams))
             .route("/api/teams/proposals/{id}", post(team_decide))
+            .route("/api/teams/drills", post(team_drill))
+            .route("/api/teams/trials/{name}", post(team_trial))
             .route("/api/approvals", get(approvals))
             .route("/api/approvals/{id}", post(approval_answer))
             .route("/api/providers/{id}/connect", post(provider_connect))
@@ -656,6 +658,46 @@ async fn teams(State(app): State<App>, headers: HeaderMap) -> Response {
     Json(crate::staffing::overview(&app.node)).into_response()
 }
 
+/// A drill for the reviewer (decision 70): a proposal with a planted defect, or a clean one, and a mission for the
+/// master to have it reviewed; scored in `GET /api/teams`. `{"kind": …}` optional. Scope `message`, like a mission.
+async fn team_drill(State(app): State<App>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    let caller = match authorize(&app, &headers, Scope::Message) {
+        Ok(caller) => caller,
+        Err(denied) => return denied,
+    };
+    let made = if body["for"].as_str() == Some("auditor") {
+        crate::staffing::audit_drill(&app.node, body["kind"].as_str(), &caller.name)
+    } else {
+        crate::staffing::drill(&app.node, body["kind"].as_str(), &caller.name)
+    };
+    match made {
+        Ok(out) => (StatusCode::CREATED, Json(out)).into_response(),
+        Err(message) => error(StatusCode::BAD_REQUEST, &message),
+    }
+}
+
+/// A person ends an A/B trial: `{"decision": "adopt" | "drop", "note": "…", "force": false}`. Scope `approve`.
+async fn team_trial(State(app): State<App>, headers: HeaderMap, Path(name): Path<String>, Json(body): Json<Value>) -> Response {
+    let caller = match authorize(&app, &headers, Scope::Approve) {
+        Ok(caller) => caller,
+        Err(denied) => return denied,
+    };
+    let adopt = match body["decision"].as_str().unwrap_or("") {
+        "adopt" => true,
+        "drop" => false,
+        _ => return error(StatusCode::BAD_REQUEST, "decision: adopt or drop"),
+    };
+    let note = crate::clean(body["note"].as_str().unwrap_or(""), 1000, true);
+    match crate::staffing::trial_decide(&app.node, &name, adopt, body["force"].as_bool().unwrap_or(false), &note) {
+        Ok(()) => {
+            let name = crate::clean(&name, 80, false);
+            app.node.emit("message", format!("A/B trial of {name} {} by {}", if adopt { "adopted" } else { "dropped" }, caller.name));
+            Json(json!({ "name": name, "state": if adopt { "adopted" } else { "dropped" } })).into_response()
+        }
+        Err((code, message)) => error(StatusCode::from_u16(code).unwrap_or(StatusCode::CONFLICT), &message),
+    }
+}
+
 /// A person decides on a team proposal: `{"decision": "approve" | "refuse", "note": "…", "force": false}`.
 /// Approved, its roles take effect at once (no restart); unreviewed, only with `force`.
 async fn team_decide(State(app): State<App>, headers: HeaderMap, Path(id): Path<i64>, Json(body): Json<Value>) -> Response {
@@ -670,7 +712,8 @@ async fn team_decide(State(app): State<App>, headers: HeaderMap, Path(id): Path<
     };
     let note = crate::clean(body["note"].as_str().unwrap_or(""), 1000, true);
     let force = body["force"].as_bool().unwrap_or(false);
-    match crate::staffing::decide(&app.node, id, approve, force, &note) {
+    let skip_trial = body["skip_trial"].as_bool().unwrap_or(false);
+    match crate::staffing::decide(&app.node, id, approve, force, skip_trial, &note) {
         Ok(changed) => {
             app.node.emit(
                 "message",

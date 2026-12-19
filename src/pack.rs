@@ -435,7 +435,7 @@ impl Pack {
             bail!("nom de paquet invalide : « {} »", crate::clean(&manifest.name, 80, false));
         }
         // "team/<role>" names the roles the person approved (decision 70): no pack takes that name
-        if manifest.name.eq_ignore_ascii_case(crate::staffing::PREFIX) {
+        if manifest.name.eq_ignore_ascii_case(crate::staffing::PREFIX) || manifest.name.eq_ignore_ascii_case(crate::staffing::TRIAL) {
             bail!("the pack name \"{}\" is reserved for the team's roles", crate::staffing::PREFIX);
         }
         if !plain_name(&manifest.version) {

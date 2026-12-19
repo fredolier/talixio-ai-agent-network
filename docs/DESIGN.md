@@ -93,6 +93,18 @@ that template accepts; any other carries none. Existing roles (`publish/publishe
 `infra/watcher`…) are the starting templates. `GET /api/teams` shows proposals, roles with how their
 agents did, and the history.
 
+**The audit of the audit** (Decision 72, 0.53.0) rests on figures, not on another opinion. A role ledger at the
+master keeps one line per agent (role, version, missions, achieved, impossible, retries, errors, questions, tokens,
+time), from the journal; the dashboard sums it per role, version and team, and sets the real tokens a mission
+against the estimate the approved role carries. The reviewer is judged on drills (`POST /api/teams/drills`):
+proposals the master builds itself from an installed role, clean or with one planted defect, indistinguishable to
+the master and the reviewer, never applied; detection and false-alarm rates show per version of the reviewer role.
+A new version of a team role in force runs beside the current one as `team-trial/<name>` until the person adopts
+or drops it (`POST /api/teams/trials/{name}`, three missions each unless forced). Auditors get drills too
+(`"for": "auditor"`): a made-up branch with one agent planted to stop, or none, handed to an `oversight/auditor`;
+naming the planted agent to stop counts as caught, naming a healthy one as a false alarm. The ledger keeps each
+agent's model, so the dashboard gives tokens per model, which the assistant prices.
+
 The person's Talixio assistant is the team's long memory: the `assistant` pack's command
 `assistant-library` searches by keywords and reads one file of the folder the assistant opens to the
 team (`GET /api/team/library`, a token the assistant holds and the operator gives to that command
@@ -767,6 +779,8 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | GET | `/api/missions/review` | The monthly review: up to `n` (default 5) missions closed in the last `days` (default 30), drawn at random, each with result, evidence and the master's thread. Scope `read`. |
 | GET | `/api/improvements` | The improvement notebook: the agents' proposals (target, proposal, evidence, state), newest first. Scope `read`. |
 | GET | `/api/teams` | The team factory: proposals (with problems and review), team roles in force (version, offered, how their agents did) and the history of versions. Scope `read`. |
+| POST | `/api/teams/drills` | A drill for the reviewer, or for an auditor with `"for": "auditor"` (`kind` optional); scored in `GET /api/teams`. Scope `message`. |
+| POST | `/api/teams/trials/{name}` | Ends an A/B trial (`decision`: `adopt` or `drop`, `note`, `force`). Scope `approve`. |
 | POST | `/api/teams/proposals/{id}` | A person decides on a team proposal (`decision`: `approve` or `refuse`, `note`, `force` to approve one not reviewed). Scope `approve`. |
 | POST | `/api/improvements/{id}` | A person decides on an open proposal (`decision`: `accepted` or `refused`, `note`). Scope `approve`. Applying it stays a person's act. |
 | GET | `/api/audit` | The tree's indicators, computed without a model: per agent its state, depth, tokens, calls, silence, and from the journal its missions done or impossible, questions and errors; a short synthesis (`summary`). Scope `read`. |
@@ -811,6 +825,7 @@ Scopes (section 3.7): every read route except `/api/secrets` needs `read`; `/api
 | 63 | The assistant's library is read with one token per role, its folders, and optionally the person's yes for each new file; the assistant journals each request. | The team's memory follows the least privilege per agent, and the person sees and decides what is read. |
 | 64 | Each code project carries the operator's rules (`client`, `europe`, `max=N`, `pr=`, `gitlab`); a Europe-only project is never given to Claude Code; a client's repository gets its rule before the agent's brief; GitLab merge requests as well as GitHub pull requests. | Client work goes through the same sessions under per-project limits the owner sets, without a separate system. |
 | 70 | Teams are composed by predefined, versioned roles (`staffing/architect`, `staffing/reviewer`), reviewed, then approved by the person; team roles only reuse installed commands and inherit secrets only from their template. | The fleet grows with the objectives without anyone writing roles by hand, and nothing changes a team or widens a right without the person. |
+| 72 | Team roles and their reviewer are judged on measured figures: a role ledger, drills with known answers, and an A/B trial before a new version is adopted. | Each level of audit is bounded by numbers the person reads, not by one more opinion. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews
@@ -849,6 +864,7 @@ reviewer's.
 | 25 | `GET /api/catalogue`, the shelf reader and the new pages | 5: 2 medium, 3 low | 5 fixed (one reading of the shelf could cost tens of megabytes and walk an unbounded directory: names looked at, entries and review text are bounded, a reading is kept ten seconds, and the page says when something is left out; the page stated as fact what an agent's status file claims: it now says that nothing was checked and that nothing on the shelf is in service; a folder swapped for a link during the reading, and a review with a second name elsewhere, are no longer shown) |
 | 24 | Files taken by a parent from its child over the link (`fetch_from_agent`, `file_list`, `file_read`) | 9: 2 medium, 4 low, 3 info | 8 fixed (a link planted below the destination during a transfer made the parent write beside it: every level and file must now be exactly at its own name, created by the transfer; a child answering a byte at a time could hold its parent: whole pieces only and a deadline on the whole transfer; child-chosen names no longer appear in errors and a child's refusal is quoted as another agent's words; new files only, by exclusive creation; a reserved directory is no longer walked; links and files with several names are not sent; a read must follow a listing, which the child journals); 1 noted: this opens a path for bytes that only carried model-reported text before |
 | 29 | Team factory: `propose_team`, `review_team`, `team_view`, `/api/teams`, team roles applied at run time (by the author; an independent pass is still due) | 8: 2 high, 3 medium, 2 low, 1 info | 7 fixed (a deep branch could claim the reviewer role: only a direct child the master created with it counts), 1 noted (children keep the team roles they received at creation) |
+| 31 | Role ledger, drills, A/B trials of team roles (by the author; an independent pass is still due) | 6: 3 medium, 2 low, 1 info | 5 fixed or bounded, 1 noted (figures come from each branch's journal and tokens) |
 
 Findings knowingly left open:
 
