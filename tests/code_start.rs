@@ -18,13 +18,17 @@ case "$1" in
   ps) case "$*" in *code-project=*) i=0; while [ $i -lt {n} ]; do i=$((i+1)); echo c$i; done ;; esac ;;
   create) echo 0123456789abcdef ;;
   cp) cp -r "${{2%/.}}/." {copied}/ ;;
+  inspect) [ -f {state} ] || exit 1; n=$(wc -l < {calls_inspect} 2>/dev/null || echo 0); echo x >> {calls_inspect}; sed -n "$((n+1))p" {state} | grep . || tail -n 1 {state} ;;
+  logs) echo "last line" ;;
   *) ;;
 esac
 "#,
         log = dir.join("calls").display(),
         pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/pack.toml").display(),
         n = running_on_project,
-        copied = dir.join("copied").display()
+        copied = dir.join("copied").display(),
+        state = dir.join("state").display(),
+        calls_inspect = dir.join("inspected").display()
     );
     std::fs::create_dir_all(dir.join("bin")).unwrap();
     std::fs::create_dir_all(dir.join("copied")).unwrap();
@@ -97,4 +101,47 @@ fn the_operators_rules_per_project_hold_before_any_container() {
     fake_docker(t.path(), 0);
     let (ok, out) = start(t.path(), "a=https://github.com/acme/a|merge", "a");
     assert!(!ok && out.contains("is not a project rule") && !calls(t.path()).lines().any(|l| l.starts_with("create")), "{out}");
+}
+
+fn wait(dir: &Path, id: &str) -> (bool, String) {
+    let out = Command::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/code-wait"))
+        .arg(id)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("TALIXIO_CODE_DOCKER", dir.join("bin/docker"))
+        .env("TMPDIR", dir)
+        .env("TALIXIO_AGENT", "/opt/talixio-agent")
+        .env("CODE_SSH_KEY", "this-machine")
+        .env("TALIXIO_CODE_WAIT", "3")
+        .output()
+        .unwrap();
+    (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+}
+
+#[test]
+fn code_wait_returns_when_the_session_ends_or_after_its_limit() {
+    if Command::new("bash").arg("--version").output().is_err() {
+        return;
+    }
+    // the session runs twice more, then ends: code-wait says it ended and points to code-result
+    let t = tempfile::tempdir().unwrap();
+    fake_docker(t.path(), 0);
+    std::fs::write(t.path().join("state"), "running\nrunning\nexited\n").unwrap();
+    let (ok, out) = wait(t.path(), "cs-0123456789ab");
+    assert!(ok && out.contains("has ended (exited)") && out.contains("code-result cs-0123456789ab"), "{out}");
+
+    // still running at the limit: says so, and to call it again
+    let t = tempfile::tempdir().unwrap();
+    fake_docker(t.path(), 0);
+    std::fs::write(t.path().join("state"), "running\n").unwrap();
+    let (ok, out) = wait(t.path(), "cs-0123456789ab");
+    assert!(ok && out.contains("is still running") && out.contains("call code-wait cs-0123456789ab again"), "{out}");
+
+    // no such session, and an id that is not one: refused
+    let t = tempfile::tempdir().unwrap();
+    fake_docker(t.path(), 0);
+    let (ok, out) = wait(t.path(), "cs-0123456789ab");
+    assert!(!ok && out.contains("no session"), "{out}");
+    let (ok, out) = wait(t.path(), "cs-0123;rm -rf /");
+    assert!(!ok && out.contains("a session id looks like"), "{out}");
 }

@@ -156,3 +156,27 @@ fn a_private_repository_is_read_with_a_token_that_stays_off_command_lines_and_of
     let one = std::fs::read_to_string(root.join("scripts/setup/fleet-install.sh")).unwrap();
     assert!(one.contains(r#"printf '%s\n' "${TALIXIO_GITHUB_TOKEN:-}" | on "$master""#) && one.contains("--preserve-env=TALIXIO_GITHUB_TOKEN"));
 }
+
+#[test]
+fn a_public_key_is_checked_whole_before_it_is_quoted_and_revoking_ends_every_connection() {
+    // 36th pass, V3: a key read from the master is put between quotes in root's commands on the other machines;
+    // a comment with a quote or a tab would end the quoting. V2: on OpenSSH 9.8 and later, a connection's process
+    // is `sshd-session`, so `pkill -x sshd` left the revoked account's connections open.
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/setup");
+    let strict = r"[A-Za-z0-9+/=]{60,}(\ [A-Za-z0-9@._-]+)?$";
+    let install = std::fs::read_to_string(dir.join("fleet-install.sh")).unwrap();
+    assert!(install.contains(strict) && install.contains(r#"[[ "$pub" =~ $keyline ]]"#) && install.contains(r#"[[ "$dpub" =~ $keyline ]]"#));
+    for name in ["fleet-sessions-host.sh", "fleet-jump-host.sh", "fleet-admin-host.sh"] {
+        let text = std::fs::read_to_string(dir.join(name)).unwrap();
+        assert!(text.contains(strict) && !text.contains(r"(\ [^\ ]+)?$"), "{name}: the key's comment is not checked by its characters");
+        assert!(!text.contains("-x sshd"), "{name}: pkill -x sshd misses sshd-session");
+    }
+    let master = std::fs::read_to_string(dir.join("fleet-master.sh")).unwrap();
+    assert!(master.contains(r#"trap 'rm -f "$SETUP/github-auth"' EXIT"#), "the read token stays on the master's disk");
+    // the pattern itself: a plain key passes, one with a quote or a command in its comment does not
+    let key = format!("ssh-ed25519 {} fleet-code@ct-9801", "A".repeat(68));
+    for (line, ok) in [(key.clone(), true), (format!("{key}';id;'"), false), (format!("{key}\tx"), false)] {
+        let out = Command::new("bash").args(["-c", &format!(r#"re='^ssh-ed25519\ {strict}'; [[ "$1" =~ $re ]]"#), "_", &line]).status().unwrap();
+        assert_eq!(out.success(), ok, "{line:?}");
+    }
+}

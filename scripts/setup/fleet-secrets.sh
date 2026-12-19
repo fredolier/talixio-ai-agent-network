@@ -58,6 +58,7 @@ plan = [
     ("code-start-git", "code/code-start", "CODE_GIT_TOKEN", env["CODE_GIT_TOKEN"], lead, {}),
     ("code-start-claude", "code/code-start", "CODE_CLAUDE_TOKEN", env["CODE_CLAUDE_TOKEN"], lead, {}),
     ("code-status-ssh", "code/code-status", "CODE_SSH_KEY", key, lead, ssh_env),
+    ("code-wait-ssh", "code/code-wait", "CODE_SSH_KEY", key, lead, ssh_env),
     ("code-result-ssh", "code/code-result", "CODE_SSH_KEY", key, lead, ssh_env),
 ]
 if env.get("CODE_BOARD_TOKEN"):

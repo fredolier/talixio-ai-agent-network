@@ -13,7 +13,7 @@
 #        [--projects 'demo=https://github.com/me/demo;site=https://github.com/me/site']
 #        [--from auto | --from 198.51.100.4]   sessions' machine: the master's key accepted from that address only
 #                                              (auto: the master's public address, as api.ipify.org sees it)
-#        [--from-source]                       build the master when no release 0.56.7+ is published
+#        [--from-source]                       build the master when no release 0.57.0+ is published
 #        [--jump root@proxmox.example.org]     reach the master through that host (a VM without a public address,
 #                                              behind its Proxmox host): ssh -J. The assistant gets the master's own
 #                                              address, which it reaches on the same private network
@@ -117,7 +117,9 @@ say "2. The master ($master)"
 printf '%s\n' "${TALIXIO_GITHUB_TOKEN:-}" | on "$master" "cd fleet-setup-scripts && IFS= read -r t && TALIXIO_GITHUB_TOKEN=\"\$t\" TALIXIO_REPO='$REPO' FLEET_BRANCH='$BRANCH' $(as_root "$master" keep) fleet-master.sh $from_source"
 sudo_m="$( [ "${master%%@*}" = root ] || echo sudo )"
 pub="$(on "$master" "$sudo_m cat /root/fleet-setup/fleet-code.pub")"
-[[ "$pub" =~ ^ssh-ed25519\  ]] || die "no key from the master"
+# the whole line, by pattern: it is put between quotes in root's commands on the other machines
+keyline='^ssh-ed25519\ [A-Za-z0-9+/=]{60,}(\ [A-Za-z0-9@._-]+)?$'
+[[ "$pub" =~ $keyline ]] || die "no key from the master (or not a plain ssh-ed25519 line)"
 
 say "3. The code sessions' machine ($sessions)"
 if [ "$from" = auto ]; then
@@ -155,6 +157,7 @@ if [ -n "$admin" ]; then
     say "4. The admin machine (${admin})"
     on "$master" "$sudo_m sh -c '[ -f /root/fleet-setup/debian-key ] || ssh-keygen -q -t ed25519 -N \"\" -C fleet-debian@\$(hostname) -f /root/fleet-setup/debian-key'"
     dpub="$(on "$master" "$sudo_m cat /root/fleet-setup/debian-key.pub")"
+    [[ "$dpub" =~ $keyline ]] || die "no admin key from the master (or not a plain ssh-ed25519 line)"
     if [ "$admin" = local ]; then
         out="$(cd "$work" && sudo bash fleet-admin-host.sh "$dpub" ${admin_root:+--root "$admin_root"} ${admin_like:+--like "$admin_like"} ${admin_key:+--key "$admin_key"})"
         printf '%s\n' "$out"

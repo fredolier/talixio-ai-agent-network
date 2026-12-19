@@ -18,7 +18,7 @@ if [ "${1:-}" = --revoke ]; then
     [ "$(id -u)" = 0 ] || { echo "STOP: run as root" >&2; exit 1; }
     home="$(getent passwd "$ACCOUNT" | cut -d: -f6)" || { echo "no account $ACCOUNT here: nothing to revoke"; exit 0; }
     [ -f "$home/.ssh/authorized_keys" ] && : > "$home/.ssh/authorized_keys"
-    pkill -u "$ACCOUNT" -x sshd 2>/dev/null || true   # its open connections, if any
+    pkill -u "$ACCOUNT" 2>/dev/null || true   # its open connections, if any
     if command -v docker >/dev/null; then
         ids="$(docker ps -q --filter label=talixio.code)"
         # shellcheck disable=SC2086
@@ -44,7 +44,7 @@ die() { printf 'STOP: %s\n' "$*" >&2; exit 1; }
 say "Checks"
 [ "$(id -u)" = 0 ] || die "run as root"
 command -v apt-get >/dev/null || die "this script uses apt-get (Debian or Ubuntu)"
-[[ "$key" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]{60,}(\ [^\ ]+)?$ ]] || die "give the master's public key, the line fleet-master.sh printed (ssh-ed25519 AAAA…)"
+[[ "$key" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]{60,}(\ [A-Za-z0-9@._-]+)?$ ]] || die "give the master's public key, the line fleet-master.sh printed (ssh-ed25519 AAAA…)"
 if [ -n "$from" ]; then
     [[ "$from" =~ ^[0-9a-fA-F.:/]{3,45}$ ]] || die "--from takes an IP address or a network (203.0.113.7, 203.0.113.0/24)"
 fi

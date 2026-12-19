@@ -13,7 +13,9 @@ export PATH="${TALIXIO_CODE_PATH:-/usr/local/bin:/usr/bin:/bin}" LC_ALL=C.UTF-8 
 S="${TALIXIO_CODE_RUN:-/run/talixio}"
 WORK="${TALIXIO_CODE_WORK:-/work}"
 W="$WORK/repo"        # Claude Code's tree, which it owns
-R="$WORK/origin.git"  # root's copy, which only root reads and writes
+# root's copy, which only root reads and writes: under $S (root, 700), never in $WORK, where a
+# directory the agent could rename or replace by a link would hand root's git a config it wrote
+R="$S/origin.git"
 O="$WORK/out"         # where Claude Code's work comes back, as a bundle
 AGENT_UID=65532
 say() { echo "[talixio-code] $*"; }
@@ -61,7 +63,7 @@ case "$1" in Username*) echo x-access-token ;; *) cat "$dir/git-token" ;; esac
 ASK
 chmod 700 "$S/askpass"
 # root's git reads no system or global configuration, runs no hook, keeps no credential
-git_root() { GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ASKPASS="$S/askpass" git -c credential.helper= -c core.hooksPath=/dev/null "$@"; }
+git_root() { GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ASKPASS="$S/askpass" git -c credential.helper= -c core.hooksPath=/dev/null -c protocol.ext.allow=never "$@"; }
 
 # the assistant's agent board (optional): root tells it when the session starts, ends its work and
 # ends, as a hook of Claude Code would. The board token stays in a file only root reads; Claude
@@ -104,7 +106,9 @@ as_agent() {
 
 say "cloning the project"
 mkdir -p "$WORK"
-( umask 077; mkdir -p "$R" )
+# $WORK belongs to root: the agent owns only its tree and its outbox, never the folder that holds them
+chown 0:0 "$WORK" && chmod 755 "$WORK" || { result failed "the work folder could not be made root's"; exit 1; }
+rm -rf "$R"; ( umask 077; mkdir -p "$R" )
 # a continued session clones its branch, which must exist: it goes on from where the last one stopped
 from=(); [ "$continue" = 1 ] && from=(--branch "$branch")
 if ! git_root clone --quiet --bare --depth 50 "${from[@]}" -- "$url" "$R" 2>"$S/clone.err"; then
