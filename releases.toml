@@ -7,6 +7,24 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.55.0"
+date = "2026-12-19"
+title = "Prêt pour un dépôt privé"
+summary = "Les scripts d'installation savent lire un dépôt privé avec un jeton en lecture seule, et la CI des pull requests tourne sur Linux seul (les minutes sont payantes en privé)."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`TALIXIO_GITHUB_TOKEN` (jeton fine-grained, Contents : Read sur le seul dépôt) : `install.sh`, `install.ps1`, `fleet-master.sh` et `fleet-install.sh` lisent alors les versions et les scripts par l'API de GitHub. Le jeton ne va qu'à api.github.com (et à git en https pour `--from-source`), jamais à l'adresse de stockage vers laquelle l'API redirige, jamais sur une ligne de commande ; `fleet-install.sh` le passe au maître sur l'entrée standard."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`TALIXIO_REPO=propriétaire/nom` : le dépôt d'où viennent les versions (pour le renommage prévu, ou un fork)."
+
+[[release.changes]]
+kind = "amélioration"
+text = "CI : une pull request ne lance plus que Linux ; `main` et un lancement à la main (Actions → tests → Run workflow) lancent les trois systèmes. Les poussées sur les branches `claude/**` ne lancent plus rien en double de leur pull request."
+
+[[release]]
 version = "0.54.0"
 date = "2026-12-19"
 title = "L'installation en une commande"

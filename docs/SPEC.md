@@ -1507,6 +1507,24 @@ Demandé le 2026-11-20. Rien n'est codé.
     - La commande `talixio-cli` qui enveloppe `fleet-install.sh` vit dans le dépôt talixio-debian.
     - Revue de sécurité : trente-deuxième passe, section 7.
 
+74. **Prêt pour un dépôt privé** (2026-12-19, v0.55.0 ; demande de Fred : passer ses dépôts Talixio en privé et
+    renommer celui-ci talixio-ai-agent-fleet ; étude d'impact faite avant).
+    - `TALIXIO_GITHUB_TOKEN` : un jeton fine-grained en lecture seule (Contents : Read, ce seul dépôt). Avec lui,
+      `install.sh` et `install.ps1` lisent la version par l'API (`releases/latest` ou `releases/tags/vX.Y.Z`), puis
+      chaque fichier par son adresse d'API ; l'API redirige vers un lien de stockage signé, suivi **sans** le jeton
+      (`install.sh` suit la redirection lui-même ; PowerShell/.NET retire l'en-tête `Authorization` sur redirection).
+      `fleet-master.sh` lit de même la dernière version et le `install.sh` de cette version (API `contents`), et clone
+      pour `--from-source` avec l'en-tête git passé par l'environnement (`GIT_CONFIG_*`). `fleet-install.sh` lit les
+      scripts par l'API et passe le jeton au maître sur l'entrée standard de ssh (`sudo --preserve-env` pour un compte
+      non root).
+    - `TALIXIO_REPO=propriétaire/nom` (validé par motif) : le dépôt des versions, pour le renommage ; sa valeur par
+      défaut reste l'ancien nom jusqu'au renommage (les redirections de GitHub couvrent l'ancien nom ensuite).
+    - CI : `pull_request` sur Linux seul, `main` et `workflow_dispatch` sur les trois systèmes ; plus de `push` sur
+      `claude/**` (doublon de la pull request). En privé, macOS coûte environ dix fois Linux.
+    - Pas encore fait : le renommage lui-même (adresses du README, de Cargo.toml, des scripts) et la règle de `main`
+      publique dans CLAUDE.md, à changer le jour de la bascule.
+    - Revue de sécurité : trente-troisième passe, section 7.
+
 ## 5. Architecture
 
 ```
@@ -1735,6 +1753,18 @@ ce que les machines impriment et le contenu du dépôt lu.
 | G5 | Moyenne | La clé ssh visible sur la ligne de commande ou laissée sur le disque. | ✅ Fichier 0600 dans un dossier temporaire privé, effacé à la sortie ; jamais en argument. Test. |
 | G6 | Moyenne | Une nouvelle machine acceptée sans vérification de sa clé d'hôte (homme du milieu). | ✅ `StrictHostKeyChecking=yes` côté agent et côté machine d'admin ; une clé inconnue est signalée à la personne. |
 | G7 | Résiduel | Une commande approuvée agit avec tous les droits du compte ; le journal est dans ce compte, donc modifiable par une commande approuvée. | Accepté : l'approbation est la garde, le `sudo` étroit la limite (guide) ; le journal du maître garde chaque approbation hors d'atteinte. |
+
+### Trente-troisième passe (2026-12-19) : lecture d'un dépôt privé (décision 74)
+
+Passe de l'auteur. Hypothèses : le jeton ne lit qu'un dépôt ; la machine qui l'utilise est à la personne.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| J1 | Haute | Le jeton envoyé à l'adresse vers laquelle l'API redirige (stockage tiers, lien signé) fuirait hors de GitHub. | ✅ `install.sh` lit la redirection (`%{redirect_url}`) et la suit sans en-tête ; essayé contre une fausse API en https (le stockage ne reçoit aucun `Authorization`). PowerShell s'appuie sur .NET, qui retire l'en-tête sur redirection (pas essayé ici). Test qui refuse `--location-trusted` et un jeton dans une URL. |
+| J2 | Haute | Le jeton sur une ligne de commande (`curl -H "Authorization: …"`, `git -c …`, `ssh … TOKEN=…`) visible par `ps`. | ✅ `curl -H @fichier` (0600), `GIT_CONFIG_*` dans l'environnement, entrée standard pour ssh. Test. |
+| J3 | Moyenne | Une adresse de fichier venue de la réponse de l'API, qui enverrait le jeton ailleurs. | ✅ Seule une adresse commençant par `https://api.github.com/repos/` reçoit le jeton. |
+| J4 | Moyenne | `TALIXIO_REPO`/`FLEET_BRANCH` cités dans une commande distante (injection). | ✅ Validés par motif, `..` refusé. |
+| J5 | Info | Un jeton en lecture seule reste un accès au code : à révoquer sur GitHub si la machine est perdue. | Dit dans GETTING-STARTED. |
 
 ### Trente-deuxième passe (2026-12-19) : l'installation en une commande, la machine d'admin (décision 73)
 

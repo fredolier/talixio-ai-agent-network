@@ -109,3 +109,28 @@ fn the_one_command_installation_carries_every_script_and_keeps_secrets_off_comma
         assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("STOP"), "fleet-install.sh accepted {why}");
     }
 }
+
+#[test]
+fn a_private_repository_is_read_with_a_token_that_stays_off_command_lines_and_off_redirects() {
+    // 0.55.0 (decision 74, 33rd pass J1-J3): TALIXIO_GITHUB_TOKEN, a read-only token, for a private repository
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for name in ["scripts/install.sh", "scripts/setup/fleet-master.sh", "scripts/setup/fleet-install.sh"] {
+        let text = std::fs::read_to_string(root.join(name)).unwrap();
+        assert!(text.contains("TALIXIO_GITHUB_TOKEN"), "{name} does not read a private repository");
+        for line in text.lines().filter(|l| !l.trim_start().starts_with('#')) {
+            // the header goes from a 0600 file (curl -H @file) or git's environment, never as an argument ps would show
+            assert!(!(line.contains("curl") && line.contains("Authorization")), "{name}: a token on curl's command line: {line}");
+            assert!(!line.contains("--location-trusted"), "{name}: the token would follow a redirect: {line}");
+            assert!(!line.contains("git -c") || !line.contains("TOKEN"), "{name}: a token on git's command line: {line}");
+            assert!(!line.contains("x-access-token:$") || line.contains("printf"), "{name}: a token inside an address: {line}");
+        }
+    }
+    // install.sh follows the API's redirect itself, without the token, and gives the token to api.github.com only
+    let install = std::fs::read_to_string(root.join("scripts/install.sh")).unwrap();
+    assert!(install.contains("%{redirect_url}") && install.contains(r#""$API/repos/"*) ;;"#));
+    let follow = install.lines().find(|l| l.contains(r#"-o "$2" "$loc""#)).expect("the redirect is followed");
+    assert!(!follow.contains("auth"), "the storage would receive the token: {follow}");
+    // fleet-install.sh hands it to the master on standard input, and sudo keeps it
+    let one = std::fs::read_to_string(root.join("scripts/setup/fleet-install.sh")).unwrap();
+    assert!(one.contains(r#"printf '%s\n' "${TALIXIO_GITHUB_TOKEN:-}" | on "$master""#) && one.contains("--preserve-env=TALIXIO_GITHUB_TOKEN"));
+}

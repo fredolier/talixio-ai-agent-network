@@ -15,6 +15,8 @@
 #                                              (auto: the master's public address, as api.ipify.org sees it)
 #        [--from-source]                       build the master when no release 0.49.0+ is published
 #
+# A private repository: TALIXIO_GITHUB_TOKEN, a fine-grained token with Contents: Read on it alone. The scripts are then
+# read through GitHub's API, and the token goes to the master on standard input (fleet-master.sh reads the release).
 # The git token and the Claude Code token are asked for (hidden) unless FLEET_GIT_TOKEN / FLEET_CLAUDE_TOKEN are set;
 # leave them empty to give them later. They travel only inside ssh, on standard input, never on a command line.
 # What stays by hand at the end: a model provider on the master's web page, « run code-image », and three values in
@@ -22,7 +24,9 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-RAW="https://raw.githubusercontent.com/fredolier/talixio-ai-agent-network/${FLEET_BRANCH:-claude/festive-einstein-nmuytx}/scripts/setup"
+REPO="${TALIXIO_REPO:-fredolier/talixio-ai-agent-network}"   # owner/name
+BRANCH="${FLEET_BRANCH:-claude/festive-einstein-nmuytx}"
+RAW="https://raw.githubusercontent.com/$REPO/$BRANCH/scripts/setup"
 SCRIPTS=(fleet-master.sh fleet-sessions-host.sh fleet-admin-host.sh fleet-secrets.sh fleet-check.sh fleet-measure.sh fleet.env.example)
 master="" sessions="" admin="" admin_root="" admin_like="" admin_key="" projects="" from="" from_source=""
 while [ $# -gt 0 ]; do
@@ -51,6 +55,8 @@ target='^[a-z_][a-z0-9_-]{0,31}@[A-Za-z0-9][A-Za-z0-9.:-]{0,252}$'
 [ -z "$admin_like" ] || [[ "$admin_like" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "--admin-like: an account name"
 [ -z "$admin_key" ] || [[ "$admin_key" =~ ^/[A-Za-z0-9/._-]+$ ]] || die "--admin-key: an absolute path"
 [[ "$projects" != *$'\n'* ]] || die "--projects: one line"
+[[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] && [[ "$REPO" != *..* ]] || die "TALIXIO_REPO: owner/name"
+[[ "$BRANCH" =~ ^[A-Za-z0-9_./-]+$ ]] && [[ "$BRANCH" != *..* ]] || die "FLEET_BRANCH: a branch name"
 command -v ssh >/dev/null && command -v scp >/dev/null || die "ssh and scp are needed here"
 host_of() { local h="${1#*@}"; echo "${h%%:*}"; }
 
@@ -58,12 +64,18 @@ host_of() { local h="${1#*@}"; echo "${h%%:*}"; }
 CTL="$(mktemp -d)"; trap 'for h in "$master" "$sessions" "$admin"; do [ -n "$h" ] && [ "$h" != local ] && ssh -o ControlPath="$CTL/%C" -O exit "$h" 2>/dev/null || true; done; rm -rf "$CTL"' EXIT
 SSHO=(-o ControlMaster=auto -o ControlPath="$CTL/%C" -o ControlPersist=15m -o ServerAliveInterval=30)
 on() { local h="$1"; shift; ssh "${SSHO[@]}" "$h" "$@"; }
-as_root() { [ "${1%%@*}" = root ] && echo "bash" || echo "sudo bash"; }
+# as_root <host> [keep]: keep = sudo passes on the read token and the repository (sudo drops the environment otherwise)
+as_root() { [ "${1%%@*}" = root ] && echo "bash" || { [ "${2:-}" = keep ] && echo "sudo --preserve-env=TALIXIO_GITHUB_TOKEN,TALIXIO_REPO,FLEET_BRANCH bash" || echo "sudo bash"; }; }
 
 say "0. The scripts"
 work="$(mktemp -d)"
 for f in "${SCRIPTS[@]}"; do
-    if [ -f "$HERE/$f" ]; then cp "$HERE/$f" "$work/$f"; else curl -fsSL "$RAW/$f" -o "$work/$f" || die "cannot fetch $f"; fi
+    if [ -f "$HERE/$f" ]; then cp "$HERE/$f" "$work/$f"
+    elif [ -n "${TALIXIO_GITHUB_TOKEN:-}" ]; then
+        (umask 077 && printf 'Authorization: Bearer %s\n' "$TALIXIO_GITHUB_TOKEN" > "$CTL/github-auth")
+        curl -fsSL -H @"$CTL/github-auth" -H 'Accept: application/vnd.github.raw' -o "$work/$f" \
+            "https://api.github.com/repos/$REPO/contents/scripts/setup/$f?ref=$BRANCH" || die "cannot fetch $f (does the token read $REPO?)"
+    else curl -fsSL "$RAW/$f" -o "$work/$f" || die "cannot fetch $f"; fi
 done
 echo "ok: ${SCRIPTS[*]}"
 
@@ -82,7 +94,8 @@ for h in "$master" "$sessions" ${admin:+$( [ "$admin" != local ] && echo "$admin
 done
 
 say "2. The master ($master)"
-on "$master" "cd fleet-setup-scripts && $(as_root "$master") fleet-master.sh $from_source"
+# the read token, if any, on standard input: never on a command line, here or there
+printf '%s\n' "${TALIXIO_GITHUB_TOKEN:-}" | on "$master" "cd fleet-setup-scripts && IFS= read -r t && TALIXIO_GITHUB_TOKEN=\"\$t\" TALIXIO_REPO='$REPO' FLEET_BRANCH='$BRANCH' $(as_root "$master" keep) fleet-master.sh $from_source"
 sudo_m="$( [ "${master%%@*}" = root ] || echo sudo )"
 pub="$(on "$master" "$sudo_m cat /root/fleet-setup/fleet-code.pub")"
 [[ "$pub" =~ ^ssh-ed25519\  ]] || die "no key from the master"
