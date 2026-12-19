@@ -21,6 +21,34 @@ checks the result. Each script is safe to run again.
 What stays by hand: a model provider on the master's interface, the three values in the assistant,
 the git token and branch protection on the forge, `claude setup-token`, and « run code-image ».
 
+### All of it in one command (0.54.0)
+
+From a Linux machine of yours that reaches the new VMs over ssh as root (the fleet's talixio-debian admin machine is a
+good place), `fleet-install.sh` runs the scripts above on each machine, in order, and writes the master's `fleet.env`
+from what they print:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/fredolier/talixio-ai-agent-network/claude/festive-einstein-nmuytx/scripts/setup/fleet-install.sh
+bash fleet-install.sh --master root@192.168.1.20 --sessions root@203.0.113.7 --from auto \
+    --admin local --projects 'demo=https://github.com/me/demo'
+```
+
+- It copies `scripts/setup/` to each machine, gives your ssh key to a machine that only knows your password (the
+  sessions' machine turns password logins off), and reuses one connection per machine.
+- `--from auto` accepts the master's key on the sessions' machine from the master's public address only.
+- `--admin local` (or `--admin root@host`) prepares the fleet's talixio-debian admin machine with
+  `fleet-admin-host.sh` (below) and gives the master the `debian` pack's four settings; the master's key for it never
+  leaves the master. `--admin-like <user>` names whose talixio-cli settings to copy there (local: you),
+  `--admin-key <file>` reuses a key the machines already accept.
+- The git token and the Claude Code token are asked for, hidden (or `FLEET_GIT_TOKEN`, `FLEET_CLAUDE_TOKEN`). They reach
+  the master on ssh's standard input, never on a command line. Left empty, run the script again later with them.
+- It ends with `fleet-secrets.sh`, `fleet-check.sh` and the three values for the assistant. Running it again is safe.
+
+| Where | Command | What it does |
+|---|---|---|
+| admin machine (root) | `bash fleet-admin-host.sh '<key>' [--root <checkout>] [--like <user>] [--key <file>] [--from <address>]` | an account `fleet` that logs in by key only, a copy of talixio-cli's configuration and the known host keys of `<user>`, a key of its own to reach the machines (printed, to deploy) or `--key` to reuse one, sudo rules checked with `visudo` (apt-get, `systemctl restart`/`status`, talixio-cli; a shell or an editor is refused); prints `DEBIAN_SSH_HOST`, `DEBIAN_SSH_HOSTKEY`, `DEBIAN_ROOT` |
+| admin machine (root) | `bash fleet-admin-host.sh --revoke` | the master's key no longer logs in, its connections are closed |
+
 ## 0. Choose the machines
 
 | Role | What it needs | A good fit |

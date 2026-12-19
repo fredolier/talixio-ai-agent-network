@@ -1481,6 +1481,32 @@ Demandé le 2026-11-20. Rien n'est codé.
       dépense du même modèle (une estimation, dite comme telle).
     - Revue de sécurité : trente et unième passe, section 7.
 
+73. **L'installation en une commande, et la machine d'admin préparée par script** (2026-12-19, v0.54.0 ; demande de
+    Fred : « plus tu mâches le travail, plus tu automatises, mieux c'est », idéalement depuis le CLI de talixio-debian).
+    - `scripts/setup/fleet-install.sh` tourne sur une machine de la personne qui joint les VM en ssh comme root (la
+      machine d'admin talixio-debian s'y prête) : copie `scripts/setup/` sur chaque machine, lance `fleet-master.sh`,
+      `fleet-sessions-host.sh` (avec `--from` : l'adresse publique du maître, `auto` la demande à api.ipify.org depuis
+      le maître), au choix `fleet-admin-host.sh`, écrit `fleet.env` du maître (fusion : une valeur vide garde l'ancienne),
+      puis `fleet-secrets.sh` et `fleet-check.sh`, et affiche les trois valeurs pour l'assistant.
+    - **Jetons** (git, Claude Code) : demandés masqués ou pris dans `FLEET_GIT_TOKEN`/`FLEET_CLAUDE_TOKEN`, envoyés au
+      maître sur l'entrée standard de ssh, jamais sur une ligne de commande ; `fleet.env` écrit 0600 par fichier
+      temporaire puis renommé. La clé du maître pour la machine d'admin est créée sur le maître et n'en sort pas
+      (`DEBIAN_SSH_KEY` encodée sur place).
+    - **Adresse des sessions** : celle par laquelle la personne joint la VM (une VM derrière NAT liste son adresse
+      privée en premier). Une connexion ssh par machine, réutilisée ; la clé d'hôte est vérifiée comme d'habitude
+      (la première fois, ssh la montre à la personne). Si la machine ne connaît que le mot de passe, la clé de la
+      personne y est ajoutée d'abord (la machine des sessions coupe les mots de passe).
+    - `scripts/setup/fleet-admin-host.sh` : compte `fleet` à clé seulement (mot de passe verrouillé), clé du maître avec
+      `no-port-forwarding` etc. et `from=` au choix ; copie de `~/.config/talixio-cli`, `~/.ssh/known_hosts` et
+      `~/.ssh/config` de la personne (`--like`, par défaut celle qui a lancé `sudo`) ; une clé propre au compte pour
+      joindre les machines (affichée, à déployer) ou `--key` pour en reprendre une ; règles `sudo` dans
+      `/etc/sudoers.d/fleet`, vérifiées par `visudo` avant d'être posées : par défaut `apt-get`, `systemctl restart *`,
+      `systemctl status *`, `talixio-cli` ; un shell, un éditeur, `cp`/`tee`/`find`… refusés ; tout est vérifié avant le
+      moindre changement. `--revoke` vide la clé et ferme ses connexions. La configuration de sshd n'est pas touchée
+      (c'est la machine de la personne).
+    - La commande `talixio-cli` qui enveloppe `fleet-install.sh` vit dans le dépôt talixio-debian.
+    - Revue de sécurité : trente-deuxième passe, section 7.
+
 ## 5. Architecture
 
 ```
@@ -1709,6 +1735,22 @@ ce que les machines impriment et le contenu du dépôt lu.
 | G5 | Moyenne | La clé ssh visible sur la ligne de commande ou laissée sur le disque. | ✅ Fichier 0600 dans un dossier temporaire privé, effacé à la sortie ; jamais en argument. Test. |
 | G6 | Moyenne | Une nouvelle machine acceptée sans vérification de sa clé d'hôte (homme du milieu). | ✅ `StrictHostKeyChecking=yes` côté agent et côté machine d'admin ; une clé inconnue est signalée à la personne. |
 | G7 | Résiduel | Une commande approuvée agit avec tous les droits du compte ; le journal est dans ce compte, donc modifiable par une commande approuvée. | Accepté : l'approbation est la garde, le `sudo` étroit la limite (guide) ; le journal du maître garde chaque approbation hors d'atteinte. |
+
+### Trente-deuxième passe (2026-12-19) : l'installation en une commande, la machine d'admin (décision 73)
+
+Passe de l'auteur (revue indépendante à faire). Hypothèses : les VM sont neuves, la machine qui lance le script est à
+la personne ; ce que les machines impriment est lu comme donnée.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| I1 | Haute | Les jetons (git, Claude Code) en argument d'une commande ssh auraient été visibles par `ps` sur le maître, et dans l'historique. | ✅ Entrée standard de ssh seulement ; test qui refuse un jeton sur une ligne `ssh`/`on "$master"`. |
+| I2 | Haute | Une règle `sudo` trop large (`systemctl edit`, un shell, un éditeur) donnerait root à toute commande approuvée de travers. | ✅ `systemctl` limité à `restart`/`status`, liste de programmes refusés (shells, éditeurs, `cp`, `tee`, `find`, `env`…), chemins absolus, `visudo -cf` avant de poser le fichier. Test. Résiduel : `apt-get` peut lancer des crochets en root ; l'approbation de la commande exacte reste la garde (dit à la personne par le script). |
+| I3 | Moyenne | Des arguments mal formés (`--master 'root@h;id'`, `--from '$(id)'`) injectés dans les commandes distantes. | ✅ Cibles, adresses et chemins validés par motif avant toute connexion ; la clé publique validée (ed25519) avant d'être citée. Test. |
+| I4 | Moyenne | Un échec à mi-chemin (`--sudo` refusé) laisserait un compte et une clé posés. | ✅ Tout `fleet-admin-host.sh` est vérifié avant le premier changement. Test. |
+| I5 | Moyenne | `fleet.env` lisible un instant ou à moitié écrit. | ✅ Écrit 0600 dans un fichier temporaire puis renommé ; noms de réglages validés, retour chariot refusé. Test. |
+| I6 | Basse | `--from auto` demande l'adresse publique du maître à un service extérieur (api.ipify.org). | Facultatif et dit dans l'aide ; `--from <adresse>` pour s'en passer. |
+| I7 | Basse | La copie de `~/.ssh/config` de la personne peut nommer ses fichiers de clés ou des commandes (`ProxyCommand`). | Signalé par le script ; le compte `fleet` ne peut pas lire les clés de la personne (droits du fichier). |
+| I8 | Info | La clé propre au compte `fleet` doit être acceptée par les machines du parc : à déployer par la personne. | Affichée par le script ; `--key` pour reprendre une clé existante. |
 
 ### Trente et unième passe (2026-12-18) : registre des rôles, exercices pièges, essais A/B (décision 72)
 

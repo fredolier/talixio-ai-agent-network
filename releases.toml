@@ -7,6 +7,20 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.54.0"
+date = "2026-12-19"
+title = "L'installation en une commande"
+summary = "fleet-install.sh installe l'équipe d'agents depuis une de vos machines : le maître, la machine des sessions et, au choix, la machine d'admin talixio-debian, puis écrit les réglages du maître et les vérifie."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`scripts/setup/fleet-install.sh --master root@… --sessions root@… [--admin local|root@…]` : lance les scripts d'installation sur chaque machine par ssh, remplit `fleet.env` du maître avec ce qu'ils affichent (les jetons passent par l'entrée standard, jamais sur une ligne de commande), puis `fleet-secrets.sh` et `fleet-check.sh`."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`scripts/setup/fleet-admin-host.sh` prépare la machine d'admin talixio-debian pour le paquet `debian` : compte `fleet` à clé seulement, copie de la configuration de talixio-cli et des clés d'hôte connues, sa propre clé pour joindre les machines, règles `sudo` étroites vérifiées (jamais un shell), `--revoke`."
+
+[[release]]
 version = "0.53.0"
 date = "2026-12-18"
 title = "L'audit de l'audit, mesuré"

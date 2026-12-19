@@ -203,7 +203,9 @@ distribution does not matter (Decision 21).
 
 A first setup with Talixio AI Assistant and code sessions is scripted in `scripts/setup/` (master as a service, the sessions'
 machine, the secrets from one file, an end-to-end check, a load measure for the sessions' machine, the master's key
-revoked there in one command): see `docs/GETTING-STARTED.md`. The whole installation is rehearsed in CI on the runner and on
+revoked there in one command, the fleet's talixio-debian admin machine prepared for the `debian` pack): see
+`docs/GETTING-STARTED.md`. `fleet-install.sh` chains them from one of the person's machines over ssh and fills the
+master's settings from what each prints; tokens reach the master on standard input, never on a command line (0.54.0). The whole installation is rehearsed in CI on the runner and on
 fresh Debian 12 and 13 VMs (`.github/workflows/rehearsal.yml`), through to a draft merge request on a stand-in forge.
 
 ### 2.5 State on disk
