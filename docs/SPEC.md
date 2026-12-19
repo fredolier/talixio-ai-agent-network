@@ -1504,6 +1504,13 @@ Demandé le 2026-11-20. Rien n'est codé.
       `systemctl status *`, `talixio-cli` ; un shell, un éditeur, `cp`/`tee`/`find`… refusés ; tout est vérifié avant le
       moindre changement. `--revoke` vide la clé et ferme ses connexions. La configuration de sshd n'est pas touchée
       (c'est la machine de la personne).
+    - **Maître sans adresse publique** (v0.54.2, cas de Fred : VM du Proxmox OVH qui porte l'assistant, derrière un
+      Caddy qui sert les VM) : `--jump` joint le maître par `ssh -J`. Aucun flux n'entre vers le maître : l'assistant
+      l'appelle sur le réseau privé (certificat épinglé : un proxy inverse qui termine TLS casserait l'épinglage, et
+      l'API ne doit jamais être ouverte sur Internet) ; le maître sort vers la machine des sessions et la machine
+      d'admin (ssh), les forges et les modèles ; les enfants sont locaux au maître (le lien n'est joint de l'extérieur
+      que par un agent déployé sur une cible, non utilisé ici) ; les sessions de code écrivent au tableau de
+      l'assistant, pas au maître. L'interface du maître se lit par un tunnel ssh. Donc : aucune entrée Caddy.
     - La commande `talixio-cli` qui enveloppe `fleet-install.sh` vit dans le dépôt talixio-debian.
     - Revue de sécurité : trente-deuxième passe, section 7.
 

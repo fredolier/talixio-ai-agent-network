@@ -104,6 +104,7 @@ fn the_one_command_installation_carries_every_script_and_keeps_secrets_off_comma
         (vec!["--master", "root@1.2.3.4;id", "--sessions", "root@h"], "a master that is not user@address"),
         (vec!["--master", "root@h", "--sessions", "root@h", "--admin-root", "../x"], "a relative checkout path"),
         (vec!["--master", "root@h", "--sessions", "root@h", "--from", "$(id)"], "a bad --from"),
+        (vec!["--master", "root@h", "--sessions", "root@h", "--jump", "root@h;id"], "a bad --jump"),
     ] {
         let out = Command::new("bash").arg(dir.join("fleet-install.sh")).args(&args).output().unwrap();
         assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("STOP"), "fleet-install.sh accepted {why}");
