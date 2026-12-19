@@ -16,6 +16,10 @@ summary = "Sur une Debian 13 où ssh écoute par ssh.socket, le rechargement du 
 kind = "correction"
 text = "`fleet-sessions-host.sh` : quand `ssh.socket` écoute, `systemctl try-restart ssh.service` au lieu d'un rechargement, qui échouait (vu sur le conteneur des sessions de pve3). Les sessions ouvertes restent (KillMode=process)."
 
+[[release.changes]]
+kind = "correction"
+text = "Paquet `code` v9 : la clé d'hôte de `CODE_SSH_HOSTKEY` est de nouveau acceptée sur macOS (la répétition {40,1000} dépassait la limite de 255 des expressions de macOS ; la longueur est vérifiée à part)."
+
 [[release]]
 version = "0.56.1"
 date = "2026-12-19"
