@@ -285,6 +285,21 @@ impl Provider {
     }
 }
 
+/// Is a model at this address hosted and governed in Europe? A model on this machine or the
+/// local network counts as such; otherwise the catalogue's provider for that address says;
+/// an address no provider claims is not.
+pub fn europe_at(host: &str) -> bool {
+    let name = host.rsplit_once(':').filter(|(_, p)| p.bytes().all(|b| b.is_ascii_digit())).map_or(host, |(n, _)| n);
+    let name = name.trim_matches(|c| c == '[' || c == ']').to_ascii_lowercase();
+    let local = name == "localhost"
+        || name.ends_with(".local")
+        || name.parse::<std::net::IpAddr>().is_ok_and(|ip| match ip {
+            std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local(),
+            std::net::IpAddr::V6(v6) => v6.is_loopback() || (v6.segments()[0] & 0xfe00) == 0xfc00,
+        });
+    local || catalog().provider.iter().find(|p| p.serves(host)).is_some_and(|p| p.europe)
+}
+
 pub fn provider(id: &str) -> Option<&'static Provider> {
     catalog().provider.iter().find(|p| p.id == id)
 }

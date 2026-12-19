@@ -1,0 +1,20 @@
+#!/bin/bash
+# Builds the image code sessions run in, talixio-code:<pack version>, from this pack's own
+# Dockerfile (git, Claude Code at a pinned version, the session script and its managed
+# settings). On the Docker the operator chose. Nothing an agent wrote goes into it.
+# Usage: code-image
+ME=code-image
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+[ $# -eq 0 ] || die "usage: code-image"
+mkdir "$work/context"
+for f in Dockerfile session.sh egress.js open-pr.js managed-settings.json; do
+    [ -f "$here/$f" ] && [ ! -L "$here/$f" ] || die "the pack is missing $f"
+    cp "$here/$f" "$work/context/$f"
+done
+chmod -R u+rwX,go+rX,go-w "$work/context"
+if limited 1500 "$DOCKER_BIN" build --label "talixio.code-image=$version" -t "$image" "$work/context" > "$work/log" 2>&1; then
+    echo "image $image built on $where"
+else
+    tail -n 20 "$work/log" | cut -c1-300 | plain >&2
+    die "the image could not be built"
+fi

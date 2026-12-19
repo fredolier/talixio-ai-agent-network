@@ -1,0 +1,21 @@
+# The image code sessions run in: git, Claude Code at a pinned version, the session script and
+# the managed settings Claude Code cannot override. Built by code-image as talixio-code:<pack version>.
+FROM node:22-bookworm-slim
+ARG CLAUDE_CODE_VERSION=2.1.352
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates git iptables python3 ripgrep util-linux \
+ && rm -rf /var/lib/apt/lists/* \
+ && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+ && npm cache clean --force \
+ && useradd --uid 65532 --create-home --home-dir /home/agent agent \
+ && mkdir -p /run/talixio /work /etc/claude-code \
+ && chmod 700 /run/talixio \
+ && chown 65532:65532 /work
+COPY managed-settings.json /etc/claude-code/managed-settings.json
+COPY session.sh /usr/local/bin/talixio-code-session
+COPY egress.js /usr/local/lib/talixio/egress.js
+COPY open-pr.js /usr/local/lib/talixio/open-pr.js
+RUN chmod 0644 /etc/claude-code/managed-settings.json && chmod 0755 /usr/local/bin/talixio-code-session && chmod 0644 /usr/local/lib/talixio/egress.js /usr/local/lib/talixio/open-pr.js
+USER 0:0
+WORKDIR /work
+ENTRYPOINT ["/usr/local/bin/talixio-code-session"]

@@ -1,0 +1,61 @@
+# Rehearsal of the weekend's installation on a disposable runner: the setup scripts as Fred runs them, a real Docker,
+# a real code session in a real container, through to a draft merge request on a stand-in forge
+# (scripts/ci/rehearsal/rehearse.sh). Slow (it builds the master from source, then the session image): run when the
+# setup scripts or the code pack change, and on demand.
+name: rehearsal
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "scripts/setup/**"
+      - "scripts/ci/rehearsal/**"
+      - "packs/code/**"
+      - ".github/workflows/rehearsal.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  weekend-install:
+    name: installation du week-end, de bout en bout
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: rehearse
+        env:
+          FLEET_BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: sudo --preserve-env=FLEET_BRANCH,GITHUB_ACTIONS bash scripts/ci/rehearsal/rehearse.sh
+      - name: keep what the stand-ins saw
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rehearsal
+          path: /tmp/rehearsal/*.jsonl
+          if-no-files-found: ignore
+
+  # The same rehearsal on a fresh Debian VM (cloud image under KVM, nothing preinstalled), as on Fred's NAS or LeaseWeb.
+  debian-vm:
+    name: installation du week-end, VM Debian ${{ matrix.release }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ["12", "13"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: rehearse in a Debian VM
+        env:
+          FLEET_BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: bash scripts/ci/rehearsal/debian-vm.sh ${{ matrix.release }}
+      - name: keep what the stand-ins saw, and the VM's console
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rehearsal-debian-${{ matrix.release }}
+          path: |
+            /tmp/rehearsal/*.jsonl
+            /tmp/debian-vm/console.log
+          if-no-files-found: ignore

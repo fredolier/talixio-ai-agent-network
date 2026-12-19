@@ -1,0 +1,110 @@
+#!/usr/bin/python3 -I
+"""Publishes one post on Mastodon, on the account and the server the operator chose.
+The text is the caller's (a file it may read); which account, on which server and with which token
+is the operator's. Publishing is autonomous (the person's rule for their networks), within a cap a
+day; the same text is never posted twice. Each post is written to the journal.
+Usage: mastodon-post <text file>"""
+import fcntl, hashlib, json, os, re, stat, sys, time, urllib.error, urllib.request
+
+NAME = "mastodon-post"
+MAX_FILE = 64 * 1024
+
+
+def stop(why):
+    sys.exit(f"{NAME}: {why}")
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def read_text(path):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        stop("the file cannot be opened (a link is refused)")
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        stop("not a plain file")
+    with os.fdopen(fd, "rb") as f:
+        data = f.read(MAX_FILE + 1)
+    if len(data) > MAX_FILE:
+        stop("the file is too long for a post")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        stop("not a text file")
+    return "".join(c if c.isprintable() or c in "\n" else " " for c in text.replace("\r\n", "\n").replace("\t", " ")).strip()
+
+
+def journal(kind, digest, cap):
+    """The day's posts of this kind, and a lock held until the end: two runs cannot both pass the cap."""
+    folder = os.environ.get("PUBLISH_STATE_DIR") or os.path.join(os.path.expanduser("~"), ".talixio-publish")
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    f = open(os.path.join(folder, "journal.jsonl"), "a+", encoding="utf-8")
+    fcntl.flock(f, fcntl.LOCK_EX)
+    f.seek(0)
+    lines = []
+    for line in f.read().splitlines()[-2000:]:
+        try:
+            lines.append(json.loads(line))
+        except ValueError:
+            pass
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    if any(e.get("sha256") == digest for e in lines):
+        stop("this very text was already published: nothing is posted twice")
+    today = sum(1 for e in lines if e.get("kind") == kind and str(e.get("at", "")).startswith(day))
+    if today >= cap:
+        stop(f"{today} {kind} post(s) already today, the cap the operator set (PUBLISH_MAX_PER_DAY={cap}): try tomorrow")
+    return f
+
+
+def record(f, entry):
+    entry["at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    f.flush()
+    f.close()
+
+
+if len(sys.argv) != 2:
+    stop("usage: mastodon-post <text file>")
+token, server = os.environ.get("PUBLISH_MASTODON_TOKEN", ""), os.environ.get("PUBLISH_MASTODON_URL", "").rstrip("/")
+if not token or not server:
+    stop("Mastodon was not given to this command (the operator adds PUBLISH_MASTODON_TOKEN as a secret and PUBLISH_MASTODON_URL on the master)")
+if not re.fullmatch(r"https://[a-z0-9.-]+\.[a-z]{2,}(:\d{1,5})?|http://127\.0\.0\.1:\d{1,5}", server):
+    stop("PUBLISH_MASTODON_URL must be the server's https address, nothing after it")
+try:
+    limit = int(os.environ.get("PUBLISH_MASTODON_MAX", "500"))
+    cap = int(os.environ.get("PUBLISH_MAX_PER_DAY", "2"))
+except ValueError:
+    stop("PUBLISH_MASTODON_MAX and PUBLISH_MAX_PER_DAY are numbers")
+text = read_text(sys.argv[1])
+if not text:
+    stop("the post has no text")
+if len(text) > limit:
+    stop(f"the post is {len(text)} characters, this server takes {limit}: shorten it")
+digest = hashlib.sha256(f"mastodon\n{text}".encode()).hexdigest()
+f = journal("mastodon", digest, cap)
+if os.environ.get("PUBLISH_DRY_RUN") == "1":
+    f.close()
+    print(f"not published (PUBLISH_DRY_RUN=1): {len(text)} characters on {server}")
+    sys.exit(0)
+body = json.dumps({"status": text, "visibility": "public"}, ensure_ascii=False).encode()
+request = urllib.request.Request(server + "/api/v1/statuses", data=body, method="POST",
+                                 headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json",
+                                          "Idempotency-Key": digest, "User-Agent": "talixio-publish/1"})
+try:
+    with urllib.request.build_opener(NoRedirect, urllib.request.ProxyHandler({}) if server.startswith("http://") else urllib.request.ProxyHandler()).open(request, timeout=30) as answer:
+        post = json.loads(answer.read(256 * 1024) or b"{}")
+except urllib.error.HTTPError as e:
+    f.close()
+    stop({401: "the server refused the token", 403: "the token may not post (it needs the write:statuses scope)", 422: "the server refused the text",
+          429: "the server asks to wait: try later"}.get(e.code, f"not published: the server answered {e.code}"))
+except (OSError, ValueError) as e:
+    f.close()
+    stop("not published: " + type(e).__name__)
+link = str(post.get("url") or "")
+if not re.fullmatch(r"https?://[\x21-\x7e]{1,500}", link):
+    link = ""
+record(f, {"kind": "mastodon", "sha256": digest, "size": len(text), "link": link})
+print(f"published on Mastodon ({len(text)} characters)" + (f": {link}" if link else ""))

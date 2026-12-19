@@ -69,6 +69,7 @@ pub struct Uplink {
     pending: Mutex<HashMap<String, oneshot::Sender<ModelReply>>>,
     pending_services: Mutex<HashMap<String, oneshot::Sender<ServiceReply>>>,
     pending_secrets: Mutex<HashMap<String, oneshot::Sender<Result<String, String>>>>,
+    pending_approvals: Mutex<HashMap<String, oneshot::Sender<Result<(), String>>>>,
     last_recv_seq: AtomicU64,
 }
 
@@ -88,6 +89,7 @@ impl Uplink {
             pending: Mutex::new(HashMap::new()),
             pending_services: Mutex::new(HashMap::new()),
             pending_secrets: Mutex::new(HashMap::new()),
+            pending_approvals: Mutex::new(HashMap::new()),
             last_recv_seq: AtomicU64::new(0),
         }
     }
@@ -180,8 +182,30 @@ impl Uplink {
         }
     }
 
+    /// Asks the parent for a person's approval of a run, and waits (D9). Not asked twice: a cut
+    /// link refuses the run, which the agent may ask again.
+    pub async fn approval_request(&self, ask: crate::approvals::Ask, via: String) -> Result<(), String> {
+        let request_id = random_hex(1);
+        let (tx, rx) = oneshot::channel();
+        self.pending_approvals.lock().unwrap().insert(request_id.clone(), tx);
+        if !self.is_connected() {
+            self.pending_approvals.lock().unwrap().remove(&request_id);
+            return Err("parent out of reach: the run needs a person's approval, ask again later".into());
+        }
+        self.send(Msg::ApprovalRequest { request_id: request_id.clone(), ask: Box::new(ask), via });
+        match tokio::time::timeout(crate::approvals::TIMEOUT + Duration::from_secs(60), rx).await {
+            Ok(Ok(reply)) => reply,
+            Ok(Err(_)) => Err("the link to the parent was cut while waiting for an approval: the run was not started".into()),
+            Err(_) => {
+                self.pending_approvals.lock().unwrap().remove(&request_id);
+                Err("no answer to the approval in time: the run was not started".into())
+            }
+        }
+    }
+
     fn fail_pending(&self) {
         self.pending_secrets.lock().unwrap().clear();
+        self.pending_approvals.lock().unwrap().clear();
         for (_, tx) in self.pending_services.lock().unwrap().drain() {
             let _ = tx.send(Err(ServiceFail { reason: LINK_CUT.into(), spent: true }));
         }
@@ -412,6 +436,11 @@ fn child_receive(node: &Arc<Node>, uplink: &Arc<Uplink>, frame: Frame, ended: &m
                 let _ = tx.send(reply);
             }
         }
+        Msg::ApprovalResponse { request_id, approved, error } => {
+            if let Some(tx) = uplink.pending_approvals.lock().unwrap().remove(&request_id) {
+                let _ = tx.send(if approved { Ok(()) } else { Err(crate::clean(&error.unwrap_or_else(|| "refused".into()), 1000, false)) });
+            }
+        }
         Msg::SecretResponse { request_id, sealed, error } => {
             if let Some(tx) = uplink.pending_secrets.lock().unwrap().remove(&request_id) {
                 let _ = tx.send(sealed.filter(|s| s.len() <= 64 * 1024).ok_or_else(|| crate::clean(&error.unwrap_or_else(|| "empty answer".into()), 300, false)));
@@ -501,7 +530,9 @@ fn record_child_event(node: &Arc<Node>, name: String, mut event: crate::protocol
     if !crate::protocol::EVENT_KINDS.contains(&event.kind.as_str()) {
         event.kind = "autre".into();
     }
-    event.text = crate::clean(&event.text, 4000, true);
+    // a team proposal (decision 70) is longer than the usual line, and filed whole at the master
+    let max = if event.kind == "proposal" { crate::staffing::MAX_EVENT } else { 4000 };
+    event.text = crate::clean(&event.text, max, true);
     node.record(event);
 }
 
@@ -860,6 +891,20 @@ fn parent_receive(node: &Arc<Node>, child_id: &str, frame: Frame) -> Vec<Frame> 
                 (None, None) => Err("the child's answer is empty".into()),
             };
             node.file_answer(child_id, &request_id, answer);
+        }
+        Msg::ApprovalRequest { request_id, ask, via } => {
+            if request_id.len() > 64 {
+                return replies;
+            }
+            let node = node.clone();
+            let child_id = child_id.to_string();
+            tokio::spawn(async move {
+                let msg = match node.approval_for_child(&child_id, *ask, &via).await {
+                    Ok(()) => Msg::ApprovalResponse { request_id, approved: true, error: None },
+                    Err(error) => Msg::ApprovalResponse { request_id, approved: false, error: Some(error) },
+                };
+                let _ = node.send_child(&child_id, msg, false);
+            });
         }
         Msg::SecretRequest { request_id, ask } => {
             if request_id.len() > 64 {

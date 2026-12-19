@@ -86,6 +86,15 @@ est conçu.
 - **Envoyer un travail au dehors.** Le paquet `notify` livré envoie un fichier par e-mail ou
   publie un texte dans un salon Slack, Discord ou Teams. Un agent choisit le fichier ; les
   destinataires et le salon sont les vôtres, fixés une fois avec le secret.
+- **Développer par des sessions Claude Code.** Le paquet `code` livré lance des sessions Claude
+  Code sur les projets que vous listez, chacune dans un conteneur jetable avec un clone neuf et
+  sa propre branche ; la session ne pousse que cette branche, vous relisez et fusionnez. Un
+  plafond de sessions simultanées partage l'abonnement.
+- **Mise en route** avec Talixio AI Assistant et les sessions Claude Code : [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md) (en anglais).
+- **Choisir où héberger.** Le paquet `inventory` livré lit un
+  [Talixio Inventory](https://github.com/fredolier/talixio-cloud-inventory) (offres cloud et
+  serveurs dédiés européens : prix, taille, région, disponibilité) et son rôle `scout` propose
+  deux ou trois endroits où héberger un travail. En lecture seule : rien n'est commandé.
 - **Des conteneurs que le maître construit.** Le paquet `docker` livré donne au maître une
   commande, `build-image <paquet>` : elle construit l'image des outils d'un paquet à partir du
   Dockerfile que vous avez installé avec lui, et le maître y lance ses agents. Lui reste nu.

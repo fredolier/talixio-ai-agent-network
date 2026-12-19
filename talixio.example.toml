@@ -56,10 +56,28 @@ api_key_env = "ANTHROPIC_API_KEY"
 # base_url = "http://localhost:11434/v1"
 # model = "qwen3"
 
+# Daily caps (UTC) and region of a model: past a cap, a route goes to its next model and a
+# direct call is refused until the next day. `europe` defaults to what the catalogue says of
+# the provider at its address (this machine or the local network: Europe).
+# max_calls_per_day = 500
+# max_tokens_per_day = 2000000
+# europe = true
+
+# Routes: an alias agents call like a model, answered by the first of its models that is
+# allowed and under its caps; one that fails hands over to the next (and rests a minute).
+# `europe_only`: only models hosted and governed in Europe, for a confidential client.
+# [routes.smart]
+# models = ["main", "local"]
+# [routes.private]
+# models = ["local"]
+# europe_only = true
+
 # D'autres modèles se connectent et s'activent depuis l'interface (« Fournisseurs », « Modèles »),
 # sans toucher à ce fichier. Les clés saisies là vont dans <state_dir>/keys/.
 # claude_program = "/usr/local/bin/claude"     # la commande `claude` (abonnement Claude) ; par défaut, cherchée dans PATH
 # claude_env = ["CLAUDE_CONFIG_DIR"]           # variables du maître à lui transmettre en plus du nécessaire
+# claude_max_parallel = 4                      # hard cap on `claude` turns at once (1 to 16, default 4)
+# claude_max_per_day = 200                     # hard cap on `claude` turns started per day, UTC (default: none)
 # catalog_file = "/etc/talixio/catalog.toml"   # un autre catalogue que celui de l'exécutable ;
 #                                               # il fixe où vont les clés : à protéger comme ce fichier
 

@@ -42,6 +42,8 @@ pub enum Input {
     System(String),
     /// Une tâche planifiée : une consigne de la personne, écrite d'avance, arrivée à son heure.
     Task { name: String, text: String },
+    /// A mission given through the API (`POST /api/missions`), to close with `finish_api_mission`.
+    Mission { id: String, text: String },
 }
 
 pub struct Node {
@@ -103,6 +105,8 @@ pub struct Node {
     pub targets: BTreeMap<String, Target>,
     /// Rôles des paquets installés. Seul le maître en a.
     pub pack_roles: BTreeMap<String, crate::pack::InstalledRole>,
+    /// The team's roles approved by the person (decision 70), offered beside the packs' ones. The master only.
+    pub team_roles: std::sync::RwLock<crate::staffing::TeamRoles>,
     /// The installed packs and the shelf, for the interface. The master only.
     pub packs: Vec<crate::pack::PackInfo>,
     pub shelf_dir: Option<PathBuf>,
@@ -118,6 +122,12 @@ pub struct Node {
     pub tree_dirty: Notify,
     /// Où en est la mission confiée par le parent.
     pub mission: Mutex<Mission>,
+    /// The master's runs waiting for a person's approval (D9), by request id.
+    pub approvals: Mutex<BTreeMap<String, tokio::sync::oneshot::Sender<Result<(), String>>>>,
+    /// Approval requests waiting, per child they came through.
+    pub approval_waits: Mutex<BTreeMap<String, usize>>,
+    /// At the master: until when (ms) a model that just failed is passed over by routes.
+    pub resting: Mutex<BTreeMap<String, u64>>,
 }
 
 /// L'état de la mission en cours d'un agent.
@@ -260,6 +270,8 @@ pub struct ChildRec {
     /// La cible où il a été déployé, s'il n'est pas sur la machine du parent.
     pub target: Option<Target>,
     pub process: Option<tokio::process::Child>,
+    /// The variant of its instructions (A/B), as its parent labelled it.
+    pub variant: String,
 }
 
 impl ChildRec {
@@ -269,6 +281,7 @@ impl ChildRec {
         // le compte du parent fait foi, pas celui que l'enfant déclare
         node.tokens_used = self.meter.used;
         node.calls_used = self.meter.calls.clone();
+        node.variant = self.variant.clone();
         if self.stopped {
             node.set_status_deep(Status::Stopped);
         } else if self.conn.is_none() && self.ever_connected {
@@ -331,11 +344,19 @@ impl ActivityLog {
         let _ = self.live.send(event);
     }
 
+    /// The number of the last event written, 0 if none.
+    pub fn last_id(&self) -> u64 {
+        self.next_id.load(Ordering::Relaxed).saturating_sub(1)
+    }
+
     pub fn after(&self, id: u64, limit: usize) -> Vec<ActivityEvent> {
         let events = self.events.lock().unwrap();
         events.iter().filter(|e| e.id > id).take(limit).cloned().collect()
     }
 }
+
+/// How long a route passes over a model that just failed.
+const ROUTE_REST_MS: u64 = 60_000;
 
 /// L'origine d'une demande venue d'un enfant : l'enfant reconnu, puis l'empreinte de ce qu'il déclare.
 fn chained(child_id: &str, claimed: &str) -> String {
@@ -387,6 +408,7 @@ impl Node {
             advertise: cfg.advertise.clone(),
             targets: cfg.targets.clone(),
             pack_roles: cfg.pack_roles.clone(),
+            team_roles: Default::default(),
             packs: cfg.pack_infos.clone(),
             shelf_dir: cfg.shelf_dir.clone(),
             role_files: Vec::new(),
@@ -395,8 +417,13 @@ impl Node {
             pending_files: Mutex::default(),
             tree_dirty: Notify::new(),
             mission: Mutex::new(Mission::default()),
+            approvals: Mutex::default(),
+            approval_waits: Mutex::default(),
+            resting: Mutex::default(),
         };
-        Ok((Arc::new(node), rx))
+        let node = Arc::new(node);
+        crate::staffing::reload(&node);
+        Ok((node, rx))
     }
 
     pub fn new_child(boot: &Bootstrap, state_dir: PathBuf) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Input>), String> {
@@ -440,6 +467,7 @@ impl Node {
             advertise: None,
             targets: BTreeMap::new(),
             pack_roles: boot.pack_roles.clone(),
+            team_roles: Default::default(),
             packs: Vec::new(),
             shelf_dir: None,
             role_files: boot.role_files.clone(),
@@ -448,6 +476,9 @@ impl Node {
             pending_files: Mutex::default(),
             tree_dirty: Notify::new(),
             mission: Mutex::new(Mission::default()),
+            approvals: Mutex::default(),
+            approval_waits: Mutex::default(),
+            resting: Mutex::default(),
         };
         Ok((Arc::new(node), rx))
     }
@@ -474,6 +505,7 @@ impl Node {
             calls_used: self.meter.lock().unwrap().calls.clone(),
             capabilities: self.rights(),
             unverified: false,
+            variant: String::new(),
             children,
         }
     }
@@ -530,10 +562,37 @@ impl Node {
     /// Inscrit un événement (le sien ou celui d'un descendant) : au journal chez le maître, vers le parent sinon.
     pub fn record(&self, event: ActivityEvent) {
         if let Some(log) = &self.activity {
+            crate::audit::notebook(&self.store, &event);
+            crate::staffing::file(self, &event);
+            if event.agent_id != self.id {
+                crate::staffing::audit_drill_watch(self, &event);
+                self.store.ledger_event(&event.agent_id, &event.kind, &event.text, event.ts_ms as i64, |role| self.role_version(role));
+            }
             log.push(event);
         } else if let Some(uplink) = &self.uplink {
             uplink.send_reliable(Msg::Activity { event });
         }
+    }
+
+    /// The master counts each call it sends to a provider, per day and alias, for the assistant
+    /// to read (`GET /api/spend`). `None`: the call failed; it counts as a call, with no tokens.
+    fn count_spend(&self, providers: &Providers, alias: &str, usage: Option<&crate::model::Usage>) {
+        let info = providers.catalog().into_iter().find(|m| m.alias == alias);
+        let (provider, model, nature) = info.map(|m| (m.provider, m.model, m.nature)).unwrap_or_default();
+        let usage = usage.cloned();
+        let line = crate::store::SpendLine {
+            alias: crate::clean(alias, 80, false),
+            provider,
+            model,
+            nature,
+            calls: 1,
+            failed: u64::from(usage.is_none()),
+            input: usage.as_ref().map_or(0, |u| u.input),
+            output: usage.as_ref().map_or(0, |u| u.output),
+            cache_read: usage.as_ref().map_or(0, |u| u.cache_read),
+            cache_write: usage.as_ref().map_or(0, |u| u.cache_write),
+        };
+        self.store.spend_add(crate::now_ms() / 86_400_000, &line);
     }
 
     /// Appelle un modèle : directement chez le maître, en remontant par le parent sinon.
@@ -541,14 +600,57 @@ impl Node {
         self.check_images(&request)?;
         match (&self.providers, &self.uplink) {
             (Some(providers), _) => {
-                let estimate = estimate(&request);
-                self.meter.lock().unwrap().reserve(self.caps.max_tokens, estimate, u32::MAX)?;
-                let result = providers.complete(origin, &request).await;
-                self.meter.lock().unwrap().settle(estimate, result.as_ref().ok().map(|r| r.usage.total()));
-                // le détail d'une erreur de fournisseur reste chez le maître
-                result.map_err(|e| {
-                    self.emit("error", format!("appel du modèle pour {} : {e:#}", crate::clean(origin, 64, false)));
-                    "le modèle n'a pas pu répondre (détail dans le journal du maître)".to_string()
+                // a route, or the model itself: the first one allowed, under its daily caps, answers
+                let Some((routed, candidates)) = providers.candidates(&request.model) else {
+                    return Err(format!("modèle inconnu : « {} »", crate::clean(&request.model, 80, false)));
+                };
+                let today = self.store.spend(crate::now_ms() / 86_400_000);
+                let mut passed = Vec::new();
+                let mut failed = false;
+                for (alias, limits) in candidates {
+                    let rest_until = self.resting.lock().unwrap().get(&alias).copied().unwrap_or(0);
+                    if routed && rest_until > crate::now_ms() {
+                        passed.push(format!("{alias}: failed a moment ago"));
+                        continue;
+                    }
+                    if let Some(why) = crate::model::over_cap(&limits, today.iter().find(|(_, l)| l.alias == alias).map(|(_, l)| l)) {
+                        passed.push(format!("{alias}: {why}"));
+                        continue;
+                    }
+                    let mut call = request.clone();
+                    call.model = alias.clone();
+                    if routed {
+                        // a provider's own copy of an earlier answer may come from another model of
+                        // the route, in another API's format: only the plain content goes
+                        call.messages.iter_mut().for_each(|m| m.raw = None);
+                    }
+                    let estimate = estimate(&call);
+                    self.meter.lock().unwrap().reserve(self.caps.max_tokens, estimate, u32::MAX)?;
+                    let result = providers.complete(origin, &call).await;
+                    self.meter.lock().unwrap().settle(estimate, result.as_ref().ok().map(|r| r.usage.total()));
+                    self.count_spend(providers, &alias, result.as_ref().ok().map(|r| &r.usage));
+                    match result {
+                        Ok(response) => {
+                            if routed && (!passed.is_empty() || failed) {
+                                self.emit("message", format!("route {} answered by {alias} (passed: {})", crate::clean(&request.model, 40, false), passed.join("; ")));
+                            }
+                            return Ok(response);
+                        }
+                        // le détail d'une erreur de fournisseur reste chez le maître
+                        Err(e) => {
+                            self.emit("error", format!("appel du modèle {alias} pour {} : {e:#}", crate::clean(origin, 64, false)));
+                            passed.push(format!("{alias}: failed"));
+                            // a route passes it over for a minute rather than failing on it at each call
+                            self.resting.lock().unwrap().insert(alias.clone(), crate::now_ms() + ROUTE_REST_MS);
+                            failed = true;
+                        }
+                    }
+                }
+                Err(match (routed, failed) {
+                    (_, true) => "le modèle n'a pas pu répondre (détail dans le journal du maître)".to_string(),
+                    (false, false) => format!("daily cap reached for « {} »: {}", crate::clean(&request.model, 80, false), passed.join("; ")),
+                    (true, false) if passed.is_empty() => format!("no model of the route « {} » may answer (Europe only?)", crate::clean(&request.model, 80, false)),
+                    (true, false) => format!("every model of the route « {} » is at its daily cap: {}", crate::clean(&request.model, 80, false), passed.join("; ")),
                 })
             }
             (None, Some(uplink)) => uplink.model_request(origin, request).await,
@@ -633,10 +735,11 @@ impl Node {
         let nature = request.input.nature().as_str();
         self.meter.lock().unwrap().reserve_call(&rights.max_calls, nature, u64::MAX)?;
         let result = match (&self.providers, &self.uplink) {
-            (Some(providers), _) => providers.service(&request).await.map_err(|e| match e {
+            (Some(providers), _) => providers.service(&request).await.inspect(|_| self.count_spend(providers, &request.model, Some(&Default::default()))).map_err(|e| match e {
                 ServiceError::Refused(reason) => ServiceFail::refused(reason),
                 // le détail d'une erreur de fournisseur reste chez le maître
                 ServiceError::Provider(e) => {
+                    self.count_spend(providers, &request.model, None);
                     self.emit("error", format!("appel du modèle « {} » pour {} : {e:#}", crate::clean(&request.model, 80, false), crate::clean(origin, 64, false)));
                     ServiceFail { reason: "le modèle n'a pas pu répondre (détail dans le journal du maître) ; l'appel est compté".to_string(), spent: true }
                 }
@@ -678,12 +781,84 @@ impl Node {
         }
     }
 
+    /// Asks a person to approve a run of this agent's (D9): the master records it and waits;
+    /// any other agent asks its parent. `Ok` only on a person's yes.
+    pub async fn approval(self: &Arc<Self>, ask: crate::approvals::Ask) -> Result<(), String> {
+        match &self.uplink {
+            None => crate::approvals::wait(self, ask, "master".into()).await,
+            Some(uplink) => uplink.approval_request(ask.bounded(), String::new()).await,
+        }
+    }
+
+    /// A child's request for an approval: checked against the child's own rights, then passed
+    /// up with the name of the child it came through. No agent answers for a person.
+    pub async fn approval_for_child(self: &Arc<Self>, child_id: &str, ask: crate::approvals::Ask, via: &str) -> Result<(), String> {
+        let name = {
+            let children = self.children.lock().unwrap();
+            let child = children.get(child_id).ok_or("unknown child")?;
+            if child.stopped {
+                return Err("agent stopped".into());
+            }
+            // only a command this branch holds, and holds under approval, can be asked for
+            if !child.caps.exec.iter().any(|rule| rule.approval && rule.program.to_str() == Some(ask.program.as_str())) {
+                return Err("this agent holds no command under approval by that name".into());
+            }
+            child.name.clone()
+        };
+        if !ask.faithful() {
+            return Err("this run cannot be shown to a person as it is: refused".into());
+        }
+        let via = if via.is_empty() { crate::clean(&name, 80, false) } else { format!("{} > {}", crate::clean(&name, 80, false), crate::clean(via, 300, false)) };
+        {
+            let mut waits = self.approval_waits.lock().unwrap();
+            let count = waits.entry(child_id.to_string()).or_default();
+            if *count >= crate::approvals::MAX_PER_CHILD {
+                return Err(format!("{} approvals from this branch are already waiting: try again later", crate::approvals::MAX_PER_CHILD));
+            }
+            *count += 1;
+        }
+        let result = match &self.uplink {
+            None => crate::approvals::wait(self, ask, via).await,
+            Some(uplink) => uplink.approval_request(ask, via).await,
+        };
+        let mut waits = self.approval_waits.lock().unwrap();
+        if let Some(count) = waits.get_mut(child_id) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                waits.remove(child_id);
+            }
+        }
+        result
+    }
+
+    /// The roles this agent may create agents of: the packs' ones, and at the master the team's (decision 70).
+    /// The version of a role as offered now (a team role's version, or its pack's), for the role ledger.
+    pub fn role_version(&self, role: &str) -> String {
+        if let Some(r) = self.team_roles.read().unwrap().roles.get(role) {
+            return r.version.clone();
+        }
+        self.pack_roles.get(role).map(|r| r.version.clone()).unwrap_or_default()
+    }
+
+    pub fn all_roles(&self) -> BTreeMap<String, crate::pack::InstalledRole> {
+        let mut roles = self.pack_roles.clone();
+        roles.extend(self.team_roles.read().unwrap().roles.iter().map(|(k, v)| (k.clone(), v.clone())));
+        roles
+    }
+
     /// Answers a request for secrets: the master from its vault, sealed for the asker; any
     /// other agent by passing it up.
     pub async fn secret(&self, ask: crate::secrets::SecretAsk) -> Result<String, String> {
         match (&self.vault, &self.uplink) {
             (Some(vault), _) => {
-                let asker = crate::secrets::Asker { agent: &ask.origin, role: Some(ask.role.as_deref().ok_or("no role")?), remote: ask.remote };
+                let role = ask.role.as_deref().ok_or("no role")?;
+                // a team role (decision 70) asks as the installed role it starts from, for the commands it shares with it
+                let template = self.team_roles.read().unwrap().from.get(role).cloned();
+                let role = match template {
+                    Some(from) if self.pack_roles.get(&from).is_some_and(|t| t.exec.iter().any(|r| r.program == ask.program)) => from,
+                    _ => role.to_string(),
+                };
+                let asker = crate::secrets::Asker { agent: &ask.origin, role: Some(&role), remote: ask.remote };
                 let (given, notes) = vault.resolve(&asker, &ask.program, &ask.variables);
                 notes.into_iter().for_each(|note| self.emit("secret", note));
                 crate::secrets::seal(&ask.binding(), &ask.key, &given)
@@ -698,7 +873,7 @@ impl Node {
     pub async fn secret_for_child(&self, child_id: &str, mut ask: crate::secrets::SecretAsk) -> Result<String, String> {
         ask.origin = crate::clean(&ask.origin, 64, false);
         let plain = |text: &str, max: usize| text.len() <= max && crate::clean(text, max, false) == text;
-        if ask.variables.len() > 8 || ask.key.len() != 64 || ask.variables.iter().any(|v| !plain(v, 64)) || ask.role.as_deref().is_some_and(|role| !plain(role, 80)) || ask.program.as_os_str().len() > 1024 {
+        if ask.variables.len() > crate::pack::MAX_VARIABLES || ask.key.len() != 64 || ask.variables.iter().any(|v| !plain(v, 64)) || ask.role.as_deref().is_some_and(|role| !plain(role, 80)) || ask.program.as_os_str().len() > 1024 {
             return Err("request refused".into());
         }
         // a command that needs a secret runs a few times a minute at most
@@ -731,7 +906,7 @@ impl Node {
                 // relayed: the child must be able to have created that agent, with that role
                 let role = ask.role.as_deref().ok_or("request refused")?;
                 // (its tree is what it reports, and arrives later than its agents: not a proof either way)
-                if child.caps.spawn.is_none() || !crate::pack::roles_for_child(&self.pack_roles, &child.caps).contains_key(role) {
+                if child.caps.spawn.is_none() || !crate::pack::roles_for_child(&self.all_roles(), &child.caps).contains_key(role) {
                     return Err("request refused: not an agent this child could have created with that role".into());
                 }
             }

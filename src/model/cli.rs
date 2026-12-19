@@ -35,11 +35,14 @@ const PARKED: Duration = Duration::from_secs(300);
 const STEP: Duration = Duration::from_secs(900);
 /// Après un premier appel d'outil, on attend brièvement ceux que le modèle a demandés avec lui.
 const GRACE: Duration = Duration::from_millis(250);
-/// Tours vivants au plus : chacun est un process `claude`.
-const MAX_TURNS: usize = 16;
-/// Dont, pour une seule branche (un enfant du maître et toute sa descendance), au plus :
+/// Live turns at most, whatever the configuration says: each is a `claude` process.
+pub const MAX_TURNS: usize = 16;
+/// Live turns at most when the configuration says nothing (`claude_max_parallel`): the plan's
+/// real capacity is not measured yet, so the default stays low.
+pub const DEFAULT_TURNS: usize = 4;
+/// For one branch (a child of the master and all its descendants), at most:
 const PER_BRANCH: usize = 4;
-/// Places que les branches ne peuvent pas prendre au maître.
+/// Places the branches cannot take from the master.
 const FOR_MASTER: usize = 2;
 /// Sessions gardées par branche.
 const MAX_SESSIONS: usize = 32;
@@ -55,6 +58,76 @@ pub struct Setup {
     pub workdir: PathBuf,
     /// Cet exécutable : `claude` le relance en pont.
     pub exe: PathBuf,
+    /// Hard cap on live `claude` turns (1 to `MAX_TURNS`); `None`: `DEFAULT_TURNS`.
+    pub max_parallel: Option<usize>,
+    /// Hard cap on `claude` processes started per day (UTC); `None`: no daily cap.
+    pub max_per_day: Option<u32>,
+}
+
+/// The caps in force, from the configuration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Limits {
+    total: usize,
+    per_branch: usize,
+    for_master: usize,
+    per_day: Option<u32>,
+}
+
+impl Limits {
+    fn new(max_parallel: Option<usize>, per_day: Option<u32>) -> Limits {
+        let total = max_parallel.unwrap_or(DEFAULT_TURNS).clamp(1, MAX_TURNS);
+        // the master keeps half its places at most, two at most; a branch gets the rest, four at most
+        let for_master = FOR_MASTER.min(total / 2);
+        let per_branch = PER_BRANCH.min(total - for_master).max(1);
+        Limits { total, per_branch, for_master, per_day }
+    }
+}
+
+static LIMITS: OnceLock<Limits> = OnceLock::new();
+
+fn limits() -> Limits {
+    *LIMITS.get_or_init(|| Limits::new(None, None))
+}
+
+/// `claude` processes started today: (day since 1970, count).
+static TODAY: Mutex<(u64, u32)> = Mutex::new((0, 0));
+
+fn day_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 86_400).unwrap_or(0)
+}
+
+/// Counts one more `claude` start today, or refuses it once `cap` is reached; a new day starts at zero.
+fn count_today(today: &mut (u64, u32), now: u64, cap: u32) -> Result<()> {
+    if today.0 != now {
+        *today = (now, 0);
+    }
+    if today.1 >= cap {
+        bail!("daily cap of `claude` turns reached ({cap}, set by claude_max_per_day); it resets at midnight UTC");
+    }
+    today.1 += 1;
+    Ok(())
+}
+
+/// Checks the configured caps, so that a wrong value stops the master at start rather than later.
+pub fn check_limits(max_parallel: Option<usize>, max_per_day: Option<u32>) -> Result<(), String> {
+    if let Some(n) = max_parallel {
+        if n == 0 || n > MAX_TURNS {
+            return Err(format!("claude_max_parallel must be between 1 and {MAX_TURNS}"));
+        }
+    }
+    if max_per_day == Some(0) {
+        return Err("claude_max_per_day must be at least 1 (leave it out for no daily cap)".into());
+    }
+    Ok(())
+}
+
+/// What the caps are and what is used, for the API: live turns and today's count.
+pub fn usage() -> Value {
+    let limits = limits();
+    let live: usize = with(&LIVE).as_ref().map(|l| l.values().sum()).unwrap_or(0);
+    let (day, count) = *TODAY.lock().unwrap();
+    let today = if day == day_now() { count } else { 0 };
+    json!({ "live": live, "max_parallel": limits.total, "per_branch": limits.per_branch, "started_today": today, "max_per_day": limits.per_day })
 }
 
 static SETUP: OnceLock<Setup> = OnceLock::new();
@@ -62,6 +135,7 @@ static SETUP: OnceLock<Setup> = OnceLock::new();
 static CALLBACK: OnceLock<(String, String)> = OnceLock::new();
 
 pub fn install(setup: Setup) {
+    let _ = LIMITS.set(Limits::new(setup.max_parallel, setup.max_per_day));
     let _ = SETUP.set(setup);
 }
 
@@ -174,12 +248,16 @@ fn reserve(branch: &str) -> Result<()> {
     let total: usize = live.values().sum();
     let own = live.get(branch).copied().unwrap_or(0);
     let others = total - live.get("").copied().unwrap_or(0);
+    let limits = limits();
     let full = match branch {
-        "" => total >= MAX_TURNS,
-        _ => own >= PER_BRANCH || others >= MAX_TURNS - FOR_MASTER,
+        "" => total >= limits.total,
+        _ => own >= limits.per_branch || others >= limits.total - limits.for_master,
     };
     if full {
-        bail!("trop de tours `claude` en cours");
+        bail!("too many `claude` turns running (cap: {}, set by claude_max_parallel)", limits.total);
+    }
+    if let Some(cap) = limits.per_day {
+        count_today(&mut TODAY.lock().unwrap(), day_now(), cap)?;
     }
     *live.entry(branch.to_string()).or_default() += 1;
     Ok(())
@@ -739,19 +817,21 @@ mod tests {
     fn une_branche_ne_prend_ni_toutes_les_places_ni_celles_du_maitre() {
         // (ce test est le seul à toucher aux places)
         assert_eq!((branch("a-1~0123"), branch("a-0")), ("a-1", ""));
-        for _ in 0..PER_BRANCH {
+        let limits = limits();
+        assert_eq!(limits, Limits { total: DEFAULT_TURNS, per_branch: 2, for_master: 2, per_day: None });
+        for _ in 0..limits.per_branch {
             reserve("b1").unwrap();
         }
         assert!(reserve("b1").is_err(), "une branche est bornée");
-        let mut taken = PER_BRANCH;
+        let mut taken = limits.per_branch;
         let mut other = 0;
-        while taken < MAX_TURNS - FOR_MASTER {
-            reserve(&format!("x{}", other / PER_BRANCH)).unwrap();
+        while taken < limits.total - limits.for_master {
+            reserve(&format!("x{}", other / limits.per_branch)).unwrap();
             other += 1;
             taken += 1;
         }
         assert!(reserve("toute-neuve").is_err(), "les branches ne prennent pas les places du maître");
-        for _ in 0..FOR_MASTER {
+        for _ in 0..limits.for_master {
             reserve("").unwrap();
         }
         assert!(reserve("").is_err());
@@ -763,6 +843,21 @@ mod tests {
             release(&name);
         }
         assert!(with(&LIVE).as_ref().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_caps_follow_the_configuration_and_never_exceed_sixteen() {
+        assert_eq!(Limits::new(Some(16), None), Limits { total: 16, per_branch: 4, for_master: 2, per_day: None });
+        assert_eq!(Limits::new(Some(99), Some(5)).total, MAX_TURNS);
+        // one place: the master and the branches share it
+        assert_eq!(Limits::new(Some(1), None), Limits { total: 1, per_branch: 1, for_master: 0, per_day: None });
+        assert_eq!(Limits::new(Some(3), None), Limits { total: 3, per_branch: 2, for_master: 1, per_day: None });
+        assert!(check_limits(Some(0), None).is_err() && check_limits(Some(17), None).is_err() && check_limits(None, Some(0)).is_err());
+        assert!(check_limits(Some(4), Some(200)).is_ok());
+        let mut today = (10, 0);
+        assert!(count_today(&mut today, 10, 2).is_ok() && count_today(&mut today, 10, 2).is_ok());
+        assert!(count_today(&mut today, 10, 2).is_err(), "the third start of the day is refused");
+        assert!(count_today(&mut today, 11, 2).is_ok(), "a new day starts at zero");
     }
 
     #[test]

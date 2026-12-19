@@ -1,0 +1,18 @@
+#!/usr/bin/python3 -I
+"""Lists the providers of the Talixio Inventory and the state of their last refresh. Read only.
+Usage: cloud-providers"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from lib import get, plain, stop
+
+NAME = "cloud-providers"
+if len(sys.argv) != 1:
+    stop(NAME, "usage: cloud-providers")
+answer = get(NAME, "providers")
+providers = answer.get("data", answer.get("providers", [])) if isinstance(answer, dict) else answer
+for p in (providers or [])[:100]:
+    if isinstance(p, dict):
+        print(" | ".join(f"{k}={plain(v)}" for k, v in p.items() if not isinstance(v, (dict, list)) and v not in (None, "")))
+status = get(NAME, "status")
+if isinstance(status, dict):
+    print("status: " + " | ".join(f"{k}={plain(v)}" for k, v in status.items() if not isinstance(v, (dict, list))))

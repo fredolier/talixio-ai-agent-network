@@ -16,6 +16,9 @@ use sha2::{Digest, Sha256};
 
 use crate::policy::ExecRule;
 
+/// Secrets and settings one command may receive, at most (also bounds a request for secrets).
+pub const MAX_VARIABLES: usize = 12;
+
 const MANIFEST: &str = "pack.toml";
 const LOCK: &str = "pack.lock";
 /// Un paquet reste petit : des scripts et des textes.
@@ -57,6 +60,32 @@ const EMBEDDED: &[(&str, Files)] = &[(
         ("Dockerfile", include_bytes!("../packs/notify/Dockerfile")),
     ],
 ), (
+    "inventory",
+    &[
+        (MANIFEST, include_bytes!("../packs/inventory/pack.toml")),
+        ("guide.md", include_bytes!("../packs/inventory/guide.md")),
+        ("lib.py", include_bytes!("../packs/inventory/lib.py")),
+        ("cloud-offers", include_bytes!("../packs/inventory/cloud-offers")),
+        ("cloud-providers", include_bytes!("../packs/inventory/cloud-providers")),
+        ("Dockerfile", include_bytes!("../packs/inventory/Dockerfile")),
+    ],
+), (
+    "code",
+    &[
+        (MANIFEST, include_bytes!("../packs/code/pack.toml")),
+        ("guide.md", include_bytes!("../packs/code/guide.md")),
+        ("lib.sh", include_bytes!("../packs/code/lib.sh")),
+        ("code-image", include_bytes!("../packs/code/code-image")),
+        ("code-start", include_bytes!("../packs/code/code-start")),
+        ("code-status", include_bytes!("../packs/code/code-status")),
+        ("code-result", include_bytes!("../packs/code/code-result")),
+        ("session.sh", include_bytes!("../packs/code/session.sh")),
+        ("egress.js", include_bytes!("../packs/code/egress.js")),
+        ("open-pr.js", include_bytes!("../packs/code/open-pr.js")),
+        ("managed-settings.json", include_bytes!("../packs/code/managed-settings.json")),
+        ("Dockerfile", include_bytes!("../packs/code/Dockerfile")),
+    ],
+), (
     "docker",
     &[
         (MANIFEST, include_bytes!("../packs/docker/pack.toml")),
@@ -70,6 +99,77 @@ const EMBEDDED: &[(&str, Files)] = &[(
         ("guide.md", include_bytes!("../packs/task/guide.md")),
         ("build-task", include_bytes!("../packs/task/build-task")),
         ("run-task", include_bytes!("../packs/task/run-task")),
+    ],
+), (
+    "assistant",
+    &[
+        (MANIFEST, include_bytes!("../packs/assistant/pack.toml")),
+        ("guide.md", include_bytes!("../packs/assistant/guide.md")),
+        ("assistant-library", include_bytes!("../packs/assistant/assistant-library")),
+        ("Dockerfile", include_bytes!("../packs/assistant/Dockerfile")),
+    ],
+), (
+    "publish",
+    &[
+        (MANIFEST, include_bytes!("../packs/publish/pack.toml")),
+        ("guide.md", include_bytes!("../packs/publish/guide.md")),
+        ("linkedin-post", include_bytes!("../packs/publish/linkedin-post")),
+        ("site-publish", include_bytes!("../packs/publish/site-publish")),
+        ("site-stats", include_bytes!("../packs/publish/site-stats")),
+        ("mastodon-post", include_bytes!("../packs/publish/mastodon-post")),
+        ("bluesky-post", include_bytes!("../packs/publish/bluesky-post")),
+        ("mail-campaign", include_bytes!("../packs/publish/mail-campaign")),
+        ("Dockerfile", include_bytes!("../packs/publish/Dockerfile")),
+    ],
+), (
+    "watch",
+    &[
+        (MANIFEST, include_bytes!("../packs/watch/pack.toml")),
+        ("guide.md", include_bytes!("../packs/watch/guide.md")),
+        ("new-models", include_bytes!("../packs/watch/new-models")),
+        ("Dockerfile", include_bytes!("../packs/watch/Dockerfile")),
+    ],
+), (
+    "infra",
+    &[
+        (MANIFEST, include_bytes!("../packs/infra/pack.toml")),
+        ("guide.md", include_bytes!("../packs/infra/guide.md")),
+        ("lib.py", include_bytes!("../packs/infra/lib.py")),
+        ("infra-state", include_bytes!("../packs/infra/infra-state")),
+        ("infra-cve", include_bytes!("../packs/infra/infra-cve")),
+        ("Dockerfile", include_bytes!("../packs/infra/Dockerfile")),
+    ],
+), (
+    "prospect",
+    &[
+        (MANIFEST, include_bytes!("../packs/prospect/pack.toml")),
+        ("guide.md", include_bytes!("../packs/prospect/guide.md")),
+        ("company-search", include_bytes!("../packs/prospect/company-search")),
+        ("Dockerfile", include_bytes!("../packs/prospect/Dockerfile")),
+    ],
+), (
+    "oversight",
+    &[
+        (MANIFEST, include_bytes!("../packs/oversight/pack.toml")),
+        ("guide.md", include_bytes!("../packs/oversight/guide.md")),
+    ],
+), (
+    "debian",
+    &[
+        (MANIFEST, include_bytes!("../packs/debian/pack.toml")),
+        ("guide.md", include_bytes!("../packs/debian/guide.md")),
+        ("lib.py", include_bytes!("../packs/debian/lib.py")),
+        ("debian-look", include_bytes!("../packs/debian/debian-look")),
+        ("debian-discover", include_bytes!("../packs/debian/debian-discover")),
+        ("debian-simulate", include_bytes!("../packs/debian/debian-simulate")),
+        ("debian-run", include_bytes!("../packs/debian/debian-run")),
+        ("Dockerfile", include_bytes!("../packs/debian/Dockerfile")),
+    ],
+), (
+    "staffing",
+    &[
+        (MANIFEST, include_bytes!("../packs/staffing/pack.toml")),
+        ("guide.md", include_bytes!("../packs/staffing/guide.md")),
     ],
 ), (
     "workshop",
@@ -122,6 +222,9 @@ pub struct Command {
     /// Seconds one run may last, for a command slower than the usual two minutes (at most 1800).
     #[serde(default)]
     pub timeout: Option<u64>,
+    /// Each run waits for a human's approval (sending mail, publishing, paying): see D9.
+    #[serde(default)]
+    pub approval: bool,
 }
 
 /// A command of an installed pack that accepts secrets: what the master shows to the operator.
@@ -331,6 +434,10 @@ impl Pack {
         if !plain_name(&manifest.name) {
             bail!("nom de paquet invalide : « {} »", crate::clean(&manifest.name, 80, false));
         }
+        // "team/<role>" names the roles the person approved (decision 70): no pack takes that name
+        if manifest.name.eq_ignore_ascii_case(crate::staffing::PREFIX) || manifest.name.eq_ignore_ascii_case(crate::staffing::TRIAL) {
+            bail!("the pack name \"{}\" is reserved for the team's roles", crate::staffing::PREFIX);
+        }
         if !plain_name(&manifest.version) {
             bail!("version invalide (lettres, chiffres, points, tirets)");
         }
@@ -373,8 +480,8 @@ impl Pack {
                     manifest.name.to_uppercase().replace('-', "_")
                 );
             }
-            if variables.len() > 8 || variables.iter().any(|v| variables.iter().filter(|w| w == &v).count() > 1) || (command.secrets.is_empty() && !command.env.is_empty()) {
-                bail!("command \"{}\": at most 8 variables, each named once, and `env` only next to `secrets`", command.program);
+            if variables.len() > MAX_VARIABLES || variables.iter().any(|v| variables.iter().filter(|w| w == &v).count() > 1) || (command.secrets.is_empty() && !command.env.is_empty()) {
+                bail!("command \"{}\": at most {MAX_VARIABLES} variables, each named once, and `env` only next to `secrets`", command.program);
             }
             // one program, one declaration: a rule with fewer arguments does not receive less or more
             if manifest.commands.iter().any(|other| other.program == command.program && (other.secrets != command.secrets || other.env != command.env)) {
@@ -687,6 +794,7 @@ pub fn load_installed(dir: &Path, strict: bool) -> Result<Installed> {
                 secrets: command.secrets.clone(),
                 env: command.env.clone(),
                 timeout: command.timeout,
+                approval: command.approval,
             });
         }
         let id = pack.id();
@@ -811,6 +919,32 @@ mod tests {
         assert!(workshop.manifest.roles.iter().any(|r| r.name == "author" && r.files == ["pack-format.md"] && r.commands == ["check-pack"]));
         assert!(workshop.manifest.roles.iter().any(|r| r.name == "security" && r.commands == ["check-pack"]));
         assert!(packs.iter().any(|p| p.manifest.name == "task" && p.manifest.roles.len() == 2));
+        // the assistant's library: one read-only command, its token given to that command alone
+        let assistant = packs.iter().find(|p| p.manifest.name == "assistant").expect("assistant pack");
+        assert!(assistant.manifest.commands.iter().all(|c| c.program == "assistant-library" && c.secrets == ["ASSISTANT_LIBRARY_TOKEN"]));
+        // the Business pilot's publications: no approval (the person's rule), each secret given to its command alone
+        let publish = packs.iter().find(|p| p.manifest.name == "publish").expect("publish pack");
+        assert!(publish.manifest.commands.iter().all(|c| !c.approval && c.secrets.len() == 1 && (c.program == "site-stats" || c.args[0] == "{read}")));
+        assert!(publish.manifest.roles.iter().any(|r| r.name == "publisher" && r.commands == ["linkedin-post", "mastodon-post", "bluesky-post", "site-publish", "mail-campaign", "site-stats"]));
+        // watching for new resources: one command without secret, one role that only proposes
+        let watch = packs.iter().find(|p| p.manifest.name == "watch").expect("watch pack");
+        assert!(watch.manifest.commands.iter().all(|c| c.program == "new-models" && c.secrets.is_empty() && !c.approval));
+        assert!(watch.manifest.roles.len() == 1 && watch.manifest.roles[0].commands == ["new-models"]);
+        // the infrastructure pilot: read-only commands on the collector's token alone, one role that only proposes
+        let infra = packs.iter().find(|p| p.manifest.name == "infra").expect("infra pack");
+        assert!(infra.manifest.commands.iter().all(|c| ["infra-state", "infra-cve"].contains(&c.program.as_str()) && c.secrets == ["INFRA_MONIT_TOKEN"] && !c.approval));
+        assert!(infra.manifest.roles.len() == 1 && infra.manifest.roles[0].commands == ["infra-state", "infra-cve"]);
+        // the fleet's admin machine: one ssh key for the four commands, only debian-run acts and it always asks a person
+        let debian = packs.iter().find(|p| p.manifest.name == "debian").expect("debian pack");
+        assert!(debian.manifest.commands.iter().all(|c| c.secrets == ["DEBIAN_SSH_KEY"] && c.approval == (c.program == "debian-run")));
+        assert!(debian.manifest.roles.len() == 1 && debian.manifest.roles[0].name == "operator" && debian.manifest.roles[0].commands == ["debian-look", "debian-discover", "debian-simulate", "debian-run"]);
+        // looking for prospects: one read-only command without secret, one role that only proposes
+        let prospect = packs.iter().find(|p| p.manifest.name == "prospect").expect("prospect pack");
+        assert!(prospect.manifest.commands.iter().all(|c| c.program == "company-search" && c.secrets.is_empty() && c.env.is_empty() && !c.approval));
+        assert!(prospect.manifest.roles.len() == 1 && prospect.manifest.roles[0].commands == ["company-search"]);
+        // auditor agents: one role, no command, so no right over the agents it audits
+        let oversight = packs.iter().find(|p| p.manifest.name == "oversight").expect("oversight pack");
+        assert!(oversight.manifest.commands.is_empty() && oversight.manifest.roles.len() == 1 && oversight.manifest.roles[0].commands.is_empty());
         assert!(packs[0].describe().contains("lire-page * *"));
     }
 

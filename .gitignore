@@ -4,3 +4,4 @@
 .env
 *.profraw
 *.bundle
+__pycache__/

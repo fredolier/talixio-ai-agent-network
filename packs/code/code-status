@@ -1,0 +1,29 @@
+#!/bin/bash
+# Says whether a code session still runs, and the last lines it printed.
+# Usage: code-status <session id>   |   code-status   (every session on that Docker)
+ME=code-status
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+if [ $# -eq 0 ]; then
+    # the operator's projects, by name and rules (never the token; the addresses are the operator's own list)
+    IFS=';' read -r -a entries <<< "${CODE_PROJECTS:-}"
+    for entry in ${entries[@]+"${entries[@]}"}; do
+        [ -n "$entry" ] || continue
+        name="${entry%%=*}"; rules="${entry#*=}"; rules="${rules#*|}"; [ "$rules" = "${entry#*=}" ] && rules=""
+        echo "project $name${rules:+ (${rules//|/, })}" | plain
+    done
+    docker ps --all --filter label=talixio.code --format '{{.Label "talixio.code"}} {{.State}} {{.Label "talixio.code-project"}} {{.Label "talixio.code-branch"}} {{.Status}}' | sed -n 1,50p | plain
+    # what the sessions weigh now, and the machine (PRD S-14: the measure that fixes the placement and CODE_MAX_PARALLEL)
+    running="$(docker ps --filter label=talixio.code --format '{{.Names}}' | sed -n 1,50p)"
+    if [ -n "$running" ]; then
+        # shellcheck disable=SC2086
+        docker stats --no-stream --format 'load {{.Name}}: cpu {{.CPUPerc}}, memory {{.MemUsage}}' $running 2>/dev/null | sed 's/talixio-code-//' | plain || true
+    fi
+    docker info --format 'machine: {{.NCPU}} CPUs, {{.MemTotal}} bytes of memory' 2>/dev/null | plain || true
+    exit 0
+fi
+[ $# -eq 1 ] || die "usage: code-status [session id]"
+session_id "$1"
+state="$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "talixio-code-$1" 2>/dev/null)" || die "no session $1 on $where"
+echo "session $1: $state"
+case "$state" in running*) docker stats --no-stream --format 'load: cpu {{.CPUPerc}}, memory {{.MemUsage}}' "talixio-code-$1" 2>/dev/null | plain || true ;; esac
+docker logs --tail 15 "talixio-code-$1" 2>&1 | cut -c1-300 | plain

@@ -79,6 +79,14 @@ A few intended uses; the first two have been tried, the others are what the tool
 - **Sending work out.** The bundled `notify` pack sends a file by e-mail or posts a text to a
   Slack, Discord or Teams channel. An agent chooses the file; the recipients and the channel
   are yours, set once with the secret.
+- **Development by Claude Code sessions.** The bundled `code` pack starts Claude Code sessions
+  on projects you list, each in a disposable container with a fresh clone and a branch of its
+  own; the session pushes that branch only, and you review and merge. A cap on sessions at once
+  shares the subscription.
+- **Choosing where to host.** The bundled `inventory` pack reads a
+  [Talixio Inventory](https://github.com/fredolier/talixio-cloud-inventory) (European cloud and
+  dedicated-server offers: price, size, region, availability) and its `scout` role proposes two
+  or three places to host a workload. Read only: nothing is ordered.
 - **Containers the master builds.** The bundled `docker` pack gives the master one command,
   `build-image <pack>`: it builds the image that holds a pack's tools from the Dockerfile you
   installed with the pack, then starts its agents in it. The master itself stays bare.
@@ -129,6 +137,8 @@ key, enough to try), enable a model under "Models", then talk to the master unde
 "Conversation". The rest of this page details each mode.
 
 ## Contents
+
+First real setup with Talixio AI Assistant and Claude Code sessions: [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md).
 
 - [Install](#install) · [In Docker](#in-docker) · [Packs: commands and roles](#packs-commands-and-roles) · [As a service](#as-a-service)
 - [Build](#build) · [Run the master](#run-the-master) · [Operate](#operate) · [Test](#test)

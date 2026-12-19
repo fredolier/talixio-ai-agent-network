@@ -7,6 +7,416 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.53.0"
+date = "2026-12-18"
+title = "L'audit de l'audit, mesuré"
+summary = "Un tableau de bord par rôle, version et équipe ; le relecteur noté sur des exercices pièges ; une nouvelle version d'un rôle d'équipe essayée en A/B avant d'être adoptée."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Registre des rôles et tableau de bord (`GET /api/teams`, `team_view`) : par rôle, version et équipe, missions, % atteint, reprises, erreurs, questions, jetons et minutes par mission, difficulté réelle contre l'estimation du rôle."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Exercices pièges du relecteur (`POST /api/teams/drills`) : propositions saines ou à défaut planté, que rien ne distingue pour le maître ni le relecteur, jamais appliquées ; taux de détection et de fausses alertes par version du rôle."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Essai A/B : une nouvelle version validée d'un rôle d'équipe en vigueur tourne à côté sous `team-trial/<nom>` jusqu'à ce que la personne l'adopte ou l'abandonne (`POST /api/teams/trials/<nom>`, trois missions de chaque côté sauf `force`)."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Exercices des auditeurs (`POST /api/teams/drills` avec `\"for\": \"auditor\"`) : une branche inventée avec un agent à arrêter planté, ou aucun, confiée à un `oversight/auditor` ; taux de repérage et de fausses alertes par version. Le tableau de bord donne aussi les jetons par modèle, que l'assistant chiffre en euros."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Paquet `staffing` v2 : l'architecte dit quel chiffre départagera deux versions ; le guide décrit le tableau de bord, les exercices et les essais."
+
+[[release]]
+version = "0.52.0"
+date = "2026-12-18"
+title = "Le paquet debian : les outils d'un agent infra sur la machine d'admin d'un parc"
+summary = "Lire la machine d'admin et son dépôt talixio-debian, trouver et lire les machines du parc, simuler une commande puis la lancer sur le « oui » de la personne, tout journalisé ; un rôle modèle dont l'architecte de Talia peut partir."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `debian` : `debian-look`, `debian-discover`, `debian-simulate` et `debian-run` (approbation à chaque lancement, refusé sans simulation de la même commande dans l'heure), journal sur la machine d'admin ; rôle modèle `debian/operator`. Installé par `fleet-master.sh` ; `fleet-secrets.sh` lit `DEBIAN_SSH_KEY`, `DEBIAN_SSH_HOST`, `DEBIAN_SSH_HOSTKEY` et `DEBIAN_ROOT`."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Une seule clé ssh, épinglée à la clé d'hôte de la machine d'admin ; les autres machines jointes seulement si leur clé est déjà connue ; aucun fichier qui ressemble à un secret n'est lu. Trentième passe de revue de sécurité."
+
+[[release]]
+version = "0.51.0"
+date = "2026-12-18"
+title = "La fabrique d'équipe : l'équipe composée par des rôles prédéfinis, validée par la personne"
+summary = "Un architecte compose l'équipe d'un objectif, un relecteur la vérifie, la personne la valide : les rôles « team/… » sont versionnés, proposés aussitôt, retirés de la même façon, sans jamais apporter de commande ni de droit nouveau."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet embarqué `staffing` : rôles `staffing/architect` (compose ou fait évoluer l'équipe d'un objectif, outil `propose_team`) et `staffing/reviewer` (vérifie une proposition, outil `review_team`, jamais la sienne). Le maître lit rôles et propositions avec `team_view`."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`GET /api/teams` (propositions, rôles d'équipe en vigueur et ce qu'ont fait leurs agents, historique des versions) et `POST /api/teams/proposals/<id>` (jeton `approve` : `approve` ou `refuse`, `force` pour une proposition non relue). Un rôle validé est proposé aussitôt, sans redémarrage, dans une nouvelle version."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Un rôle d'équipe ne cite que des commandes de paquets installés, sans dossier, droit ni secret ; seule une commande partagée avec son modèle (`from`) garde les secrets de ce modèle. Seul un enfant direct que le maître a créé comme relecteur rend un avis retenu. Le nom de paquet `team` est réservé."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Paquet `oversight` v2 : l'auditeur propose avec `propose_team` le rôle qui manque, le doublon ou le rôle inutile qu'il relève."
+
+[[release.changes]]
+kind = "attention"
+text = "`fleet-master.sh` installe aussi le paquet `staffing` ; `fleet-check.sh` le vérifie."
+
+[[release]]
+version = "0.50.0"
+date = "2026-12-18"
+title = "La machine des sessions : sa charge mesurée, la clé du maître révocable, l'installation répétée"
+summary = "Mesurer ce que pèsent les sessions avant d'en fixer le nombre, retirer l'accès du maître en une commande ; l'installation du week-end répétée dans la CI, avec trois défauts corrigés."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`fleet-measure.sh` : sur la machine des sessions, la charge et la mémoire de chaque session et de la machine, toutes les 10 secondes, puis le `CODE_MAX_PARALLEL` qu'elle tient. `code-status` sans argument donne aussi le poids des sessions en cours (paquet `code` v7)."
+
+[[release.changes]]
+kind = "sécurité"
+text = "`fleet-sessions-host.sh --revoke` retire la clé du maître de la machine des sessions, coupe ses connexions et arrête les sessions en cours."
+
+[[release.changes]]
+kind = "correction"
+text = "Installation : `fleet-sessions-host.sh` ne s'arrête plus à sa dernière étape (SIGPIPE sous `pipefail`) ; `fleet-master.sh` installe les paquets `infra` et `prospect` (oubliés depuis 0.48.0 et 0.49.0) et dit d'emblée si `/` ou `/opt` sont modifiables par un autre compte que root ; `fleet-secrets.sh` lit `INFRA_MONIT_URL` et `INFRA_MONIT_TOKEN`. `fleet-check.sh` ne déclarait plus la machine des sessions injoignable à tort (format de `docker info` coupé en trois mots par ssh) et vérifie aussi les paquets `infra` et `prospect`."
+
+[[release]]
+version = "0.49.0"
+date = "2026-12-18"
+title = "Chercher des prospects"
+summary = "Un rôle qui cherche dans l'annuaire public des entreprises celles qui correspondent au profil de client donné, et les propose sans contacter personne."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet embarqué `prospect` : commande `company-search <mots> [département ou code postal] [code NAF]` (API Recherche d'entreprises de l'État, données ouvertes, sans compte), rôle `prospect/finder` qui écrit un fichier de 5 à 20 entreprises avec la raison de chacune."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Lecture seule, hôte fixe, une requête par lancement, aucune redirection suivie ; seuls des faits d'entreprise sortent (pas de nom de personne, pas d'adresse postale) ; le rôle ne contacte personne et ne devine aucune adresse."
+
+[[release]]
+version = "0.48.1"
+date = "2026-12-18"
+title = "Le paquet code sur une machine sans GNU timeout"
+summary = "Les commandes du paquet `code` ne supposent plus la commande `timeout` de GNU (absente de macOS)."
+
+[[release.changes]]
+kind = "correction"
+text = "Paquet `code` : sans `timeout` (macOS), l'attente de Docker part sans limite de temps au lieu d'échouer en « Docker does not answer » ; la doublure de docker de `tests/code_start.rs` n'utilise plus `seq` (sur macOS, `seq 0` compte à rebours et inventait deux sessions). `code-start` et `code-status` tournent aussi avec le bash 3.2 de macOS (un tableau vide n'y est plus « non défini »)."
+
+[[release]]
+version = "0.48.0"
+date = "2026-12-18"
+title = "Le pilote infra"
+summary = "L'équipe lit les machines du parc (santé, mises à jour, services, sauvegardes, CVE) et propose les actions ; la personne les approuve dans l'assistant."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet embarqué `infra` : `infra-state` et `infra-cve` lisent le collecteur de talixio-debian (talixio-monit) en lecture seule ; rôle `infra/watcher` qui enquête sur une alerte ou fait le tour de la semaine et propose des actions (`Proposed action: …`)."
+
+[[release.changes]]
+kind = "attention"
+text = "Sur le maître : secret `INFRA_MONIT_TOKEN` (un jeton de lecture du collecteur, jamais celui d'opérateur de talixio-cli) et réglage `INFRA_MONIT_URL`."
+
+[[release]]
+version = "0.47.0"
+date = "2026-12-18"
+title = "Mastodon, Bluesky et la lettre d'information"
+summary = "Le rôle qui publie poste aussi sur Mastodon et Bluesky, et envoie la lettre d'information aux seules personnes qui l'ont demandée."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `publish` v3 : commandes `mastodon-post` et `bluesky-post` (mêmes règles que LinkedIn : plafond par jour, jamais deux fois le même texte, journal, essai à blanc ; liens et mots-dièse cliquables sur Bluesky)."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Commande `mail-campaign` : une lettre en texte brut, un courriel par personne, vers la liste d'inscrits tenue par l'opérateur moins les désinscrits ; une campagne par jour, plafond de taille, ligne et en-tête de désinscription."
+
+[[release.changes]]
+kind = "sécurité"
+text = "La liste des destinataires et celle des désinscrits ne viennent jamais d'un agent : fichiers de l'opérateur, refusés s'ils sont des liens ou modifiables par d'autres. Aucun mot de passe sur une connexion non chiffrée, sauf vers un relais sur la machine même."
+
+[[release.changes]]
+kind = "attention"
+text = "Sur le maître : secrets `PUBLISH_MASTODON_TOKEN`, `PUBLISH_BLUESKY_PASSWORD` (mot de passe d'application), `PUBLISH_MAIL_PASSWORD` et leurs réglages (voir le guide du paquet). Le rôle `publish/publisher` reçoit les trois commandes."
+
+[[release]]
+version = "0.45.0"
+date = "2026-12-18"
+title = "Les chiffres du site"
+summary = "Le rôle qui publie lit les visites du site, comptées sur la machine du site sans cookie, pour voir ce qui a marché."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `publish` v2 : commande `site-stats` (visiteurs, pages vues, sept derniers jours, pages les plus lues, provenances) lue sur `GET <site>/_stats` avec un jeton de lecture seule."
+
+[[release.changes]]
+kind = "attention"
+text = "Sur le maître : secret `PUBLISH_SITE_STATS_TOKEN` et réglage `PUBLISH_SITE_STATS_URL` (le jeton `STATS_TOKEN` du kit du site)."
+
+[[release]]
+version = "0.44.0"
+date = "2026-12-18"
+title = "Le code des clients, projet par projet"
+summary = "Chaque projet de code porte ses règles : code d'un client, code qui reste en Europe, plafond de sessions, pull request ou non ; et les merge requests GitLab."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `code` v6 : règles par projet dans `CODE_PROJECTS` (`|client`, `|europe`, `|max=N`, `|pr=draft|ready|off`, `|gitlab`). Un projet `europe` n'est jamais confié à Claude Code ; un projet `client` reçoit la règle de garder son code dans le dépôt avant la consigne de l'agent."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Merge requests GitLab (gitlab.com ou GitLab auto-hébergé) ouvertes par la session, comme les pull requests GitHub ; `code-status` sans identifiant liste les projets et leurs règles."
+
+[[release.changes]]
+kind = "attention"
+text = "Refaire l'image des sessions (`code-image`). Pour GitLab, le jeton git doit pouvoir créer des merge requests (portée `api`)."
+
+[[release]]
+version = "0.43.0"
+date = "2026-12-18"
+title = "La bibliothèque de l'assistant, rôle par rôle"
+summary = "Chaque rôle peut lire la bibliothèque de l'assistant avec son propre jeton, ses dossiers, et l'accord de la personne fichier par fichier s'il le faut."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Paquet `assistant` v2 : `assistant-library` comprend le mode « demande pour chaque fichier » de l'assistant (1.201.0) : il dit qu'il attend l'accord de la personne, ou qu'elle a refusé ce fichier à ce rôle. Guide : un jeton par rôle."
+
+[[release]]
+version = "0.42.0"
+date = "2026-12-18"
+title = "Un objectif de développement jusqu'à la pull request"
+summary = "Une session de code peut ouvrir elle-même la pull request de sa branche, et le rôle `code/lead` suit un objectif sur plusieurs sessions jusqu'à un compte rendu à lire à voix haute."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `code` v5 : réglage `CODE_OPEN_PR` (`draft`, `ready` ou `off`). Après la poussée, le script de la session ouvre la pull request de la branche sur GitHub, ou retrouve celle qui est ouverte ; la fusion reste à une personne."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Le rôle `code/lead` poursuit un objectif de développement sur la même branche, au plus trois sessions par défaut, et finit son compte rendu par trois phrases courtes à lire à voix haute."
+
+[[release.changes]]
+kind = "attention"
+text = "Pour `CODE_OPEN_PR`, le jeton git doit avoir le droit « pull requests: write » ; refaire l'image des sessions (`code-image`)."
+
+[[release]]
+version = "0.41.0"
+date = "2026-12-18"
+title = "La veille de nouvelles ressources"
+summary = "Le paquet `watch` dit, sans modèle, ce qui a changé dans les listes publiques de modèles, et son rôle propose chaque semaine ce qui vaut d'être essayé."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet embarqué `watch` : commande `new-models` (nouveaux modèles, modèles disparus, prix qui bougent, depuis OpenRouter et models.dev) et rôle `watch/lookout`, qui dépose des propositions de routes au carnet."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Mise en place en quatre scripts (`scripts/setup/`) : le maître en service, la machine des sessions de code, les secrets depuis un fichier, et une vérification de bout en bout."
+
+[[release]]
+version = "0.40.0"
+date = "2026-12-18"
+title = "Les publications du pilote Business"
+summary = "Le paquet `publish` publie seul sur LinkedIn et sur le site, dans un plafond par jour, jamais deux fois le même texte."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet embarqué `publish` : `linkedin-post` (un post LinkedIn, avec un lien en option), `site-publish` (un article WordPress ou par webhook signé) et rôle `publish/publisher`. Sans accord humain, selon la règle du propriétaire ; plafond `PUBLISH_MAX_PER_DAY` (2), journal, essai à blanc `PUBLISH_DRY_RUN=1`."
+
+[[release.changes]]
+kind = "attention"
+text = "Placer `PUBLISH_STATE_DIR` (le journal qui compte les publications) hors des dossiers qu'un agent peut écrire."
+
+[[release]]
+version = "0.39.0"
+date = "2026-12-18"
+title = "La bibliothèque de l'assistant comme mémoire de l'équipe"
+summary = "Le paquet `assistant` lit, par mots-clés et un fichier à la fois, le dossier que l'assistant Talixio ouvre à l'équipe."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet embarqué `assistant` : commande `assistant-library` (search, read) et rôle `assistant/archivist`. Il faut l'assistant 1.170.0 ou plus récent, avec un jeton et un dossier ouverts dans Réglages → Mon équipe d'agents."
+
+[[release]]
+version = "0.38.0"
+date = "2026-12-18"
+title = "Agents auditeurs et élagage"
+summary = "La synthèse d'audit nomme les agents qui pourraient être arrêtés ; le paquet `oversight` donne à chaque étage un auditeur d'un autre modèle, qui ne touche à aucun agent."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet embarqué `oversight` : le rôle `oversight/auditor` juge la synthèse de son parent, dépose des propositions et nomme les agents à arrêter ou à garder. Le guide donne la tâche hebdomadaire du maître."
+
+[[release.changes]]
+kind = "amélioration"
+text = "`audit_tree` (et `GET /api/audit`) : « Could be stopped » liste les agents au repos depuis 6 h sans agent sous eux, déconnectés depuis 1 h, ou sans rien d'accompli avec des missions impossibles. Le parent décide."
+
+[[release]]
+version = "0.37.1"
+date = "2026-12-18"
+title = "Le coût de chaque session de code au tableau de l'assistant"
+summary = "Une session du paquet `code` envoie ce qu'elle a coûté au tableau des agents de l'assistant, qui partage la semaine du forfait entre toutes les sessions."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Paquet `code` version 4 : à la fin d'une session, son coût estimé par Claude Code et sa durée partent au tableau (`/api/agents/usage`, agent `fleet`), avec le jeton du tableau, depuis root. Il faut l'assistant 1.150.0 ou plus récent pour les voir."
+
+[[release]]
+version = "0.37.0"
+date = "2026-12-18"
+title = "Plusieurs fournisseurs : routes, plafonds par jour, règle européenne"
+summary = "Une route répond par le premier de ses modèles permis et sous son plafond du jour ; une route peut n'appeler que des modèles hébergés en Europe."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Routes (`[routes.<nom>]`) : un alias qu'on accorde comme un modèle, servi par le premier de ses modèles permis ; un modèle en panne passe la main (et reste de côté une minute). `europe_only` : jamais un modèle hors d'Europe."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Plafonds par jour d'un modèle (`max_calls_per_day`, `max_tokens_per_day`) et sa région (`europe`). `GET /api/models` montre les routes, les plafonds et l'usage du jour."
+
+[[release]]
+version = "0.36.1"
+date = "2026-12-18"
+title = "Les sessions de code sur liste d'hôtes"
+summary = "Une session Claude Code ne joint que les hôtes que l'exploitant a listés."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Paquet `code` version 3 : avec `CODE_EGRESS_HOSTS`, une session ne joint que les hôtes listés (et `api.anthropic.com`) : pare-feu du conteneur et mandataire à liste ; sans serveur de noms pour Claude Code. Relancez `code-image`."
+
+[[release]]
+version = "0.36.0"
+date = "2026-12-18"
+title = "Le maître audite ses agents, en cascade"
+summary = "Le maître lit le journal de n'importe quel agent de son arbre ; chaque parent résume sa branche sans modèle ; ce qu'un agent apprend d'un autre passe par son parent et reste au journal."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Outil `audit_agent` (maître seul, lecture) : les dernières lignes du journal d'un agent, à toute profondeur, ou de toute sa branche."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Audit en cascade : outil `audit_tree` pour tout parent (synthèse chiffrée de sa branche, sans modèle, et les agents à regarder) ; `GET /api/audit` donne les mêmes indicateurs pour tout l'arbre, à l'assistant."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Carnet d'amélioration : outil `propose_improvement` pour tout agent, lu par `GET /api/improvements`, décidé par une personne (`POST /api/improvements/{id}`, portée `approve`). Variantes A/B : `spawn_agent` prend une étiquette `variant`, et `audit_tree` résume chaque variante côte à côte."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Revue mensuelle : `GET /api/missions/review` tire au hasard cinq missions closes du mois, avec résultat, preuve et fil du maître, pour vérifier ce qui a été affirmé."
+
+[[release.changes]]
+kind = "amélioration"
+text = "`ask_parent` et `send_to_agent` prennent un champ `about` : un agent demande des nouvelles d'un autre à son parent, qui décide ; chaque transmission est inscrite au journal."
+
+[[release]]
+version = "0.35.0"
+date = "2026-12-17"
+title = "Les sessions de code au tableau de l'assistant, et un guide de mise en route"
+summary = "Chaque session Claude Code lancée par la grappe peut apparaître au tableau des agents de Talixio AI Assistant ; un guide dit, dans l'ordre, comment tout installer."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `code` version 2 : avec `CODE_BOARD_URL` et `CODE_BOARD_TOKEN`, chaque session apparaît au tableau des agents de l'assistant (consigne au début, résultat et branche à la fin). Le jeton du tableau reste au script de session : Claude Code ne le voit pas. Relancez `code-image`."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Poursuivre une session : `code-start <projet> fleet/<sujet>-<date> <consigne>` reprend la branche d'une session passée (remarques de relecture, réponse d'une personne, étape suivante) et la repousse sans jamais forcer."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`docs/GETTING-STARTED.md` : où mettre le maître, le jeton et l'empreinte pour l'assistant, le Docker des sessions, les secrets du paquet `code`, un premier essai."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Une commande de paquet peut recevoir jusqu'à 12 secrets et réglages (8 avant)."
+
+[[release]]
+version = "0.34.1"
+date = "2026-12-17"
+title = "Corrections de la revue de sécurité indépendante"
+summary = "Le jeton git d'une session de code ne peut plus être détourné par le modèle ; ce que vous approuvez est exactement ce qui tourne."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Paquet `code` : le modèle pouvait réécrire la configuration git du dépôt où la session poussait, et envoyer la poussée, avec le jeton, ailleurs. La session pousse maintenant depuis sa propre copie, à partir du travail rendu en paquet git, après avoir arrêté tous les process du modèle."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Accords : une commande dont les arguments ne peuvent pas être montrés tels quels est refusée sans être demandée ; 5 demandes en attente au plus par branche ; le chemin de la demande est au journal."
+
+[[release.changes]]
+kind = "correction"
+text = "Un jeton retiré arrête son flux d'évènements ouvert ; le nom « owner » est réservé ; l'accord d'une commande de paquet est recopié dans les cibles ; une mission se ferme seule après sept jours ; `code-start` compte aussi les sessions qui démarrent."
+
+[[release]]
+version = "0.34.0"
+date = "2026-12-17"
+title = "Paquet code : des sessions Claude Code lancées par la grappe"
+summary = "Un paquet livré lance des sessions Claude Code dans des conteneurs jetables, une branche par session ; la session ne pousse que sa branche, la fusion reste à vous."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `code` : `code-image`, `code-start <projet> <sujet> <consigne>`, `code-status`, `code-result`, rôle `code/lead`. Projets listés par l'exploitant (`CODE_PROJECTS`), plafond de sessions simultanées (`CODE_MAX_PARALLEL`) et de durée (`CODE_MAX_MINUTES`)."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Dans une session, Claude Code tourne sous un compte sans droit et ne voit jamais le jeton git : seul le script de session pousse, et seulement la branche `fleet/…` de la session. Protégez la branche principale côté serveur git et donnez un jeton qui ne pousse que des branches."
+
+[[release.changes]]
+kind = "attention"
+text = "Le jeton de Claude Code est présent dans le conteneur et le réseau de la session est ouvert : lancez les sessions sur un Docker à part (une machine ou une VM sans rien d'autre), jamais sur celui du maître."
+
+[[release]]
+version = "0.33.0"
+date = "2026-12-17"
+title = "Paquet inventory : choisir où héberger"
+summary = "Un paquet livré lit Talixio Inventory (offres cloud et serveurs dédiés européens) et propose où héberger un travail, sans rien commander."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `inventory` : `cloud-offers` (filtres `clé=valeur` vérifiés), `cloud-providers`, rôle `inventory/scout`. Clé et adresse de l'inventaire en secret de l'exploitant (`INVENTORY_API_KEY`, `INVENTORY_URL`). Lecture seule."
+
+[[release]]
+version = "0.32.0"
+date = "2026-12-17"
+title = "Piloter par l'assistant : jetons à portée, missions, dépense, accords"
+summary = "Talixio AI Assistant peut piloter le maître sans tenir ses clés : jetons limités, missions suivies avec leur résultat et leur dépense, dépense par modèle, et commandes qui attendent le « oui » d'une personne."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Jetons d'API à portée réduite : `talixio-agent token add <nom> --scope read|message|approve|admin`. Seule leur empreinte est gardée ; un jeton trop étroit reçoit 403. L'assistant n'a pas besoin du jeton du maître."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Missions de l'API : `POST /api/missions` donne au maître un objectif et un critère, `GET /api/missions/{id}` rend l'état, le résultat, la preuve, les tokens dépensés et le fil du maître ; le maître conclut avec `finish_api_mission`, un client peut arrêter une mission."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Accords humains : une règle de commande ou une commande de paquet avec `approval = true` attend, à chaque lancement, le « oui » d'une personne. La demande monte jusqu'au maître (`GET /api/approvals`) ; la réponse passe par `POST /api/approvals/{id}` avec un jeton `approve`. Refus ou une heure sans réponse : la commande ne part pas."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`GET /api/spend` : appels, échecs et tokens envoyés aux fournisseurs, par jour et par modèle, pour le registre des quotas de l'assistant."
+
+[[release.changes]]
+kind = "attention"
+text = "Les tours `claude` simultanés sont plafonnés à 4 par défaut (16 avant). Pour plus : `claude_max_parallel` (16 au plus) ; plafond par jour : `claude_max_per_day`."
+
+[[release]]
 version = "0.31.1"
 date = "2026-11-30"
 title = "Paquet audit : un budget qui ne part plus en lecture"

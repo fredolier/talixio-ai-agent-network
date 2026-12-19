@@ -81,6 +81,7 @@ fn note_input(node: &Node, input: &Input) {
         Input::Child { name, kind, text, .. } => format!("de l'enfant {name} ({kind:?}) : {text}"),
         Input::System(text) => format!("système : {text}"),
         Input::Task { name, text } => format!("de la tâche planifiée « {name} » : {text}"),
+        Input::Mission { id, text } => format!("mission {id} : {text}"),
     });
     let mut mission = node.mission.lock().unwrap();
     match input {
@@ -89,7 +90,7 @@ fn note_input(node: &Node, input: &Input) {
             mission.awaiting_parent = false;
             mission.nudges = 0;
         }
-        Input::Child { .. } | Input::User(_) | Input::Task { .. } => mission.nudges = 0,
+        Input::Child { .. } | Input::User(_) | Input::Task { .. } | Input::Mission { .. } => mission.nudges = 0,
         Input::System(_) => {}
     }
 }
@@ -207,6 +208,8 @@ fn render(node: &Node, input: &Input) -> String {
         Input::System(text) => ("source=\"système\"".to_string(), text),
         // la personne l'a écrite d'avance : c'est sa consigne
         Input::Task { name, text } => (format!("source=\"utilisateur\" tâche-planifiée=\"{name}\""), text),
+        // given through the API by a client holding a token of the person's: their instruction
+        Input::Mission { id, text } => (format!("source=\"utilisateur\" mission=\"{id}\""), text),
     };
     frame_message(&node.nonce, &source, text)
 }
@@ -298,10 +301,21 @@ fn system_prompt(node: &Node) -> String {
              fin de tour lui est affiché.\n",
         ),
     }
-    if !node.pack_roles.is_empty() {
-        prompt.push_str("\n# Rôles installés\nInstallés par la personne qui exploite la grappe ; toi, tu ne peux ni en ajouter ni les modifier. Pour créer un agent d'un de ces rôles : spawn_agent avec `role` égal à son nom complet (« paquet/rôle »). Ses consignes et ses commandes viennent alors du rôle : ne les recopie pas (`instructions` devient facultatif, pour un complément) ; donne-lui seulement ses dossiers, son budget, sa mission.\n");
-        for (name, role) in &node.pack_roles {
+    let all_roles = node.all_roles();
+    if !all_roles.is_empty() {
+        prompt.push_str("\n# Rôles installés\nInstallés par la personne qui exploite la grappe (les paquets), ou proposés par l'équipe et validés par la personne (« team/… ») ; toi, tu ne peux ni en ajouter ni les modifier directement : pour une équipe ou un rôle qui manque, propose_team. Pour créer un agent d'un de ces rôles : spawn_agent avec `role` égal à son nom complet (« paquet/rôle »). Ses consignes et ses commandes viennent alors du rôle : ne les recopie pas (`instructions` devient facultatif, pour un complément) ; donne-lui seulement ses dossiers, son budget, sa mission.\n");
+        for (name, role) in &all_roles {
             let mut hints = Vec::new();
+            if role.pack == crate::staffing::PREFIX {
+                hints.push(format!("rôle de l'équipe, version {}", role.version));
+            }
+            if role.pack == crate::staffing::TRIAL {
+                let base = name.strip_prefix(&format!("{}/", crate::staffing::TRIAL)).unwrap_or(name);
+                hints.push(format!(
+                    "essai A/B d'une nouvelle version de {}/{base} : donne à chacun des deux la moitié des missions de ce rôle, sur du travail semblable, jusqu'à ce que la personne garde l'une des deux",
+                    crate::staffing::PREFIX
+                ));
+            }
             if let Some(model) = &role.role.model {
                 hints.push(format!("modèle conseillé : {model}"));
             }

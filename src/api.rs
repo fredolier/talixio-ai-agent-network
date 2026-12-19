@@ -17,6 +17,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio_stream::wrappers::BroadcastStream;
 
+use crate::access::{Caller, Scope, Tokens};
 use crate::link::{serve_child, MAX_FRAME};
 use crate::node::{Input, Node};
 use crate::secret_eq;
@@ -26,6 +27,8 @@ struct App {
     node: Arc<Node>,
     /// Jeton de l'API. Absent chez les agents enfants : ils n'exposent pas d'API.
     api_token: Option<Arc<String>>,
+    /// Scoped tokens made by the operator (`talixio-agent token add`), next to the master's own.
+    tokens: Arc<Tokens>,
     /// Places pour les connexions qui n'ont pas encore prouvé qui elles sont.
     handshakes: Arc<tokio::sync::Semaphore>,
 }
@@ -66,6 +69,20 @@ pub async fn start_listener(
             .route("/api/events", get(events))
             .route("/api/messages", post(message))
             .route("/api/agents/{id}/stop", post(stop))
+            .route("/api/missions", get(missions).post(mission_create))
+            .route("/api/missions/review", get(missions_review))
+            .route("/api/missions/{id}", get(mission))
+            .route("/api/missions/{id}/stop", post(mission_stop))
+            .route("/api/spend", get(spend))
+            .route("/api/audit", get(audit))
+            .route("/api/improvements", get(improvements))
+            .route("/api/improvements/{id}", post(improvement_decide))
+            .route("/api/teams", get(teams))
+            .route("/api/teams/proposals/{id}", post(team_decide))
+            .route("/api/teams/drills", post(team_drill))
+            .route("/api/teams/trials/{name}", post(team_trial))
+            .route("/api/approvals", get(approvals))
+            .route("/api/approvals/{id}", post(approval_answer))
             .route("/api/providers/{id}/connect", post(provider_connect))
             .route("/api/providers/{id}/disconnect", post(provider_disconnect))
             .route("/api/providers/{id}/oauth", post(oauth_start))
@@ -85,6 +102,7 @@ pub async fn start_listener(
     let app = router.with_state(App {
         node: node.clone(),
         api_token: api_token.map(Arc::new),
+        tokens: Arc::new(Tokens::new(&node.state_dir)),
         handshakes: Arc::new(tokio::sync::Semaphore::new(MAX_HANDSHAKES)),
     });
     let _ = node.listen.set(local);
@@ -132,7 +150,7 @@ async fn harden(mut response: Response) -> Response {
 /// connus, connectés ou non (`providers`), et leurs modèles, activés ou non (`catalog`).
 /// Jamais de clé, ni où elle est rangée.
 async fn models(State(app): State<App>, headers: HeaderMap) -> Response {
-    if let Err(response) = authorize(&app, &headers) {
+    if let Err(response) = authorize(&app, &headers, Scope::Read) {
         return response;
     }
     let catalog = app.node.providers.as_ref().map(|p| p.catalog()).unwrap_or_default();
@@ -143,13 +161,36 @@ async fn models(State(app): State<App>, headers: HeaderMap) -> Response {
     body["models"] = json!(catalog);
     // les alias activés depuis l'interface : eux seuls se désactivent d'ici
     body["activated"] = json!(crate::connect::activated());
+    // routes over several models, with each model's daily caps, what it took today and its region
+    if let Some(providers) = app.node.providers.as_ref() {
+        let today = app.node.store.spend(crate::now_ms() / 86_400_000);
+        let routes: Vec<Value> = providers
+            .routes()
+            .into_iter()
+            .map(|(name, route)| {
+                let models: Vec<Value> = route
+                    .models
+                    .iter()
+                    .map(|alias| {
+                        let limits = providers.candidates(alias).and_then(|(_, l)| l.into_iter().next()).map(|(_, l)| l).unwrap_or_default();
+                        let used = today.iter().find(|(_, l)| l.alias == *alias).map(|(_, l)| l.clone()).unwrap_or_default();
+                        json!({ "alias": alias, "europe": limits.europe, "calls_per_day": limits.calls_per_day, "tokens_per_day": limits.tokens_per_day,
+                                "calls_today": used.calls, "tokens_today": used.input + used.output,
+                                "at_cap": crate::model::over_cap(&limits, Some(&used)).is_some() })
+                    })
+                    .collect();
+                json!({ "name": name, "europe_only": route.europe_only, "models": models })
+            })
+            .collect();
+        body["routes"] = json!(routes);
+    }
     Json(body).into_response()
 }
 
 /// Le répertoire des rôles : chaque agent créé dans la grappe, avec ce qu'on lui a accordé ; et
 /// les rôles installés par l'exploitant (paquets), que le maître peut donner à un agent.
 async fn roles(State(app): State<App>, headers: HeaderMap) -> Response {
-    if let Err(response) = authorize(&app, &headers) {
+    if let Err(response) = authorize(&app, &headers, Scope::Read) {
         return response;
     }
     let store = app.node.store.clone();
@@ -180,7 +221,7 @@ async fn roles(State(app): State<App>, headers: HeaderMap) -> Response {
 /// their commands and roles, the deployment targets (no key, no path of a key), and the shelf
 /// of proposed packs, read as untrusted text. Read only.
 async fn catalogue(State(app): State<App>, headers: HeaderMap) -> Response {
-    if let Err(response) = authorize(&app, &headers) {
+    if let Err(response) = authorize(&app, &headers, Scope::Read) {
         return response;
     }
     let targets: Vec<_> = app
@@ -214,7 +255,7 @@ async fn catalogue(State(app): State<App>, headers: HeaderMap) -> Response {
 
 /// Les notes de version, pour l'interface : la version qui tourne, puis toutes les notes.
 async fn releases(State(app): State<App>, headers: HeaderMap) -> Response {
-    if let Err(response) = authorize(&app, &headers) {
+    if let Err(response) = authorize(&app, &headers, Scope::Read) {
         return response;
     }
     Json(json!({ "version": crate::releases::VERSION, "releases": crate::releases::all() })).into_response()
@@ -253,23 +294,29 @@ fn error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({ "error": message }))).into_response()
 }
 
+/// Who may call this route: the master's own token opens every route; a scoped token opens the
+/// routes of its scope and below. Refused: 401 without a known token, 403 with too narrow a one.
 #[allow(clippy::result_large_err)]
-fn authorize(app: &App, headers: &HeaderMap) -> Result<(), Response> {
+fn authorize(app: &App, headers: &HeaderMap, needed: Scope) -> Result<Caller, Response> {
     let expected = app.api_token.as_deref().ok_or_else(|| error(StatusCode::NOT_FOUND, "pas d'API ici"))?;
     let given = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .unwrap_or("");
-    if secret_eq(given, expected) {
-        Ok(())
+    let caller = if secret_eq(given, expected) {
+        Caller { name: "owner".into(), scope: Scope::Admin }
     } else {
-        Err(error(StatusCode::UNAUTHORIZED, "jeton manquant ou invalide"))
+        app.tokens.check(given).ok_or_else(|| error(StatusCode::UNAUTHORIZED, "jeton manquant ou invalide"))?
+    };
+    if caller.scope < needed {
+        return Err(error(StatusCode::FORBIDDEN, &format!("token « {} » is limited to « {} »; this needs « {} »", caller.name, caller.scope.name(), needed.name())));
     }
+    Ok(caller)
 }
 
 async fn tree(State(app): State<App>, headers: HeaderMap) -> Response {
-    if let Err(denied) = authorize(&app, &headers) {
+    if let Err(denied) = authorize(&app, &headers, Scope::Read) {
         return denied;
     }
     Json(app.node.snapshot()).into_response()
@@ -283,7 +330,7 @@ struct After {
 }
 
 async fn activity(State(app): State<App>, headers: HeaderMap, Query(q): Query<After>) -> Response {
-    if let Err(denied) = authorize(&app, &headers) {
+    if let Err(denied) = authorize(&app, &headers, Scope::Read) {
         return denied;
     }
     let log = app.node.activity.as_ref().expect("le maître tient le journal");
@@ -292,20 +339,22 @@ async fn activity(State(app): State<App>, headers: HeaderMap, Query(q): Query<Af
 
 /// Le journal en continu (Server-Sent Events) : d'abord ce qui suit `after`, puis le direct.
 async fn events(State(app): State<App>, headers: HeaderMap, Query(q): Query<After>) -> Response {
-    if let Err(denied) = authorize(&app, &headers) {
+    if let Err(denied) = authorize(&app, &headers, Scope::Read) {
         return denied;
     }
     let log = app.node.activity.as_ref().expect("le maître tient le journal");
     let live = BroadcastStream::new(log.live.subscribe());
     let replay = log.after(q.after, usize::MAX);
     let mut last = replay.last().map(|e| e.id).unwrap_or(q.after);
+    // a token removed while the stream is open stops it at the next event
+    let (still, still_headers) = (app.clone(), headers.clone());
     let stream = futures_util::stream::iter(replay).chain(live.filter_map(move |event| {
         let fresh = event.ok().filter(|e| e.id > last);
         if let Some(event) = &fresh {
             last = event.id;
         }
         async move { fresh }
-    }));
+    }).take_while(move |_| std::future::ready(authorize(&still, &still_headers, Scope::Read).is_ok())));
     let stream: std::pin::Pin<Box<dyn Stream<Item = Result<Event, Infallible>> + Send>> = Box::pin(stream.map(|event| {
         Ok(Event::default().id(event.id.to_string()).event(event.kind.clone()).data(serde_json::to_string(&event).unwrap_or_default()))
     }));
@@ -313,21 +362,26 @@ async fn events(State(app): State<App>, headers: HeaderMap, Query(q): Query<Afte
 }
 
 async fn message(State(app): State<App>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
-    if let Err(denied) = authorize(&app, &headers) {
-        return denied;
-    }
+    let caller = match authorize(&app, &headers, Scope::Message) {
+        Ok(caller) => caller,
+        Err(denied) => return denied,
+    };
     let Some(text) = body["text"].as_str().map(str::trim).filter(|t| !t.is_empty()) else {
         return error(StatusCode::BAD_REQUEST, "champ « text » manquant");
     };
     if text.chars().count() > MAX_MESSAGE_CHARS {
         return error(StatusCode::PAYLOAD_TOO_LARGE, "message trop long");
     }
+    if caller.scope < Scope::Admin {
+        // a client with a scoped token is named in the journal, so that its messages can be told apart
+        app.node.emit("api", format!("message from token « {} »", caller.name));
+    }
     let _ = app.node.inbox.send(Input::User(text.to_string()));
     (StatusCode::ACCEPTED, Json(json!({ "accepted": true }))).into_response()
 }
 
 async fn stop(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>) -> Response {
-    if let Err(denied) = authorize(&app, &headers) {
+    if let Err(denied) = authorize(&app, &headers, Scope::Message) {
         return denied;
     }
     match app.node.stop_descendant(&id) {
@@ -346,14 +400,14 @@ fn changed(result: Result<Value, String>) -> Response {
 
 /// Connecte un fournisseur du catalogue avec la clé saisie. La clé n'est ni journalisée, ni rendue.
 async fn provider_connect(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>, Json(body): Json<Value>) -> Response {
-    if let Err(denied) = authorize(&app, &headers) {
+    if let Err(denied) = authorize(&app, &headers, Scope::Admin) {
         return denied;
     }
     changed(crate::connect::connect(&app.node, &id, body["key"].as_str().unwrap_or("")).await)
 }
 
 async fn provider_disconnect(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>) -> Response {
-    if let Err(denied) = authorize(&app, &headers) {
+    if let Err(denied) = authorize(&app, &headers, Scope::Admin) {
         return denied;
     }
     changed(crate::connect::disconnect(&app.node, &id).await)
@@ -361,7 +415,7 @@ async fn provider_disconnect(State(app): State<App>, headers: HeaderMap, Path(id
 
 /// Commence une autorisation dans le navigateur ; le retour ne peut viser que cette page-ci.
 async fn oauth_start(State(app): State<App>, headers: HeaderMap, uri: axum::http::Uri, Path(id): Path<String>, Json(body): Json<Value>) -> Response {
-    if let Err(denied) = authorize(&app, &headers) {
+    if let Err(denied) = authorize(&app, &headers, Scope::Admin) {
         return denied;
     }
     // en HTTP/2, l'hôte demandé est dans l'adresse de la requête, pas dans un en-tête
@@ -370,14 +424,14 @@ async fn oauth_start(State(app): State<App>, headers: HeaderMap, uri: axum::http
 }
 
 async fn oauth_finish(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>, Json(body): Json<Value>) -> Response {
-    if let Err(denied) = authorize(&app, &headers) {
+    if let Err(denied) = authorize(&app, &headers, Scope::Admin) {
         return denied;
     }
     changed(crate::connect::oauth_finish(&app.node, &id, body["code"].as_str().unwrap_or("")).await)
 }
 
 async fn model_activate(State(app): State<App>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
-    if let Err(denied) = authorize(&app, &headers) {
+    if let Err(denied) = authorize(&app, &headers, Scope::Admin) {
         return denied;
     }
     let text = |key: &str| body[key].as_str().unwrap_or("");
@@ -386,7 +440,7 @@ async fn model_activate(State(app): State<App>, headers: HeaderMap, Json(body): 
 }
 
 async fn model_deactivate(State(app): State<App>, headers: HeaderMap, Path(alias): Path<String>) -> Response {
-    if let Err(denied) = authorize(&app, &headers) {
+    if let Err(denied) = authorize(&app, &headers, Scope::Admin) {
         return denied;
     }
     changed(crate::connect::deactivate(&app.node, &alias).await)
@@ -394,7 +448,7 @@ async fn model_deactivate(State(app): State<App>, headers: HeaderMap, Path(alias
 
 /// Donne au maître son modèle, parmi ceux qu'il peut appeler. Sans effet si sa configuration le fixe.
 async fn model_default(State(app): State<App>, headers: HeaderMap, Path(alias): Path<String>) -> Response {
-    if let Err(denied) = authorize(&app, &headers) {
+    if let Err(denied) = authorize(&app, &headers, Scope::Admin) {
         return denied;
     }
     changed(crate::connect::choose(&app.node, &alias).await)
@@ -402,28 +456,28 @@ async fn model_default(State(app): State<App>, headers: HeaderMap, Path(alias): 
 
 /// Les tâches planifiées du maître : des consignes écrites d'avance, qu'il reçoit à heure fixe.
 async fn tasks(State(app): State<App>, headers: HeaderMap) -> Response {
-    if let Err(denied) = authorize(&app, &headers) {
+    if let Err(denied) = authorize(&app, &headers, Scope::Read) {
         return denied;
     }
     Json(crate::schedule::list(&app.node)).into_response()
 }
 
 async fn task_create(State(app): State<App>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
-    if let Err(denied) = authorize(&app, &headers) {
+    if let Err(denied) = authorize(&app, &headers, Scope::Admin) {
         return denied;
     }
     changed(crate::schedule::create(&app.node, &body))
 }
 
 async fn task_update(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>, Json(body): Json<Value>) -> Response {
-    if let Err(denied) = authorize(&app, &headers) {
+    if let Err(denied) = authorize(&app, &headers, Scope::Admin) {
         return denied;
     }
     changed(crate::schedule::update(&app.node, &id, &body))
 }
 
 async fn task_delete(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>) -> Response {
-    if let Err(denied) = authorize(&app, &headers) {
+    if let Err(denied) = authorize(&app, &headers, Scope::Admin) {
         return denied;
     }
     changed(crate::schedule::delete(&app.node, &id))
@@ -431,7 +485,7 @@ async fn task_delete(State(app): State<App>, headers: HeaderMap, Path(id): Path<
 
 /// The secrets for commands: listed without their values, which no route gives back.
 async fn secrets(State(app): State<App>, headers: HeaderMap) -> Response {
-    if let Err(denied) = authorize(&app, &headers) {
+    if let Err(denied) = authorize(&app, &headers, Scope::Admin) {
         return denied;
     }
     match &app.node.vault {
@@ -464,29 +518,261 @@ fn secret_change(app: &App, what: &str, name: &str, change: impl FnOnce(&crate::
 }
 
 async fn secret_create(State(app): State<App>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
-    if let Err(denied) = authorize(&app, &headers) {
+    if let Err(denied) = authorize(&app, &headers, Scope::Admin) {
         return denied;
     }
     secret_change(&app, "added", body["name"].as_str().unwrap_or(""), |vault| vault.create(&body))
 }
 
 async fn secret_update(State(app): State<App>, headers: HeaderMap, Path(name): Path<String>, Json(body): Json<Value>) -> Response {
-    if let Err(denied) = authorize(&app, &headers) {
+    if let Err(denied) = authorize(&app, &headers, Scope::Admin) {
         return denied;
     }
     secret_change(&app, "changed", &name, |vault| vault.update(&name, &body))
 }
 
 async fn secret_delete(State(app): State<App>, headers: HeaderMap, Path(name): Path<String>) -> Response {
-    if let Err(denied) = authorize(&app, &headers) {
+    if let Err(denied) = authorize(&app, &headers, Scope::Admin) {
         return denied;
     }
     secret_change(&app, "deleted", &name, |vault| vault.delete(&name))
 }
 
 async fn task_run(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>) -> Response {
-    if let Err(denied) = authorize(&app, &headers) {
+    if let Err(denied) = authorize(&app, &headers, Scope::Admin) {
         return denied;
     }
     changed(crate::schedule::run_now(&app.node, &id))
+}
+
+/// The missions given through the API, newest first: id, state, result, spend.
+async fn missions(State(app): State<App>, headers: HeaderMap) -> Response {
+    if let Err(denied) = authorize(&app, &headers, Scope::Read) {
+        return denied;
+    }
+    Json(crate::missions::list(&app.node)).into_response()
+}
+
+#[derive(Deserialize)]
+struct Review {
+    n: Option<usize>,
+    days: Option<u64>,
+}
+
+/// Missions drawn at random for the person's monthly review (PRD J7-3).
+async fn missions_review(State(app): State<App>, headers: HeaderMap, Query(q): Query<Review>) -> Response {
+    if let Err(denied) = authorize(&app, &headers, Scope::Read) {
+        return denied;
+    }
+    Json(crate::missions::review(&app.node, q.n.unwrap_or(5).clamp(1, 20), q.days.unwrap_or(30).clamp(1, 400))).into_response()
+}
+
+/// One mission, with a summary of the master's thread while it worked on it.
+async fn mission(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>) -> Response {
+    if let Err(denied) = authorize(&app, &headers, Scope::Read) {
+        return denied;
+    }
+    match crate::missions::get(&app.node, &id) {
+        Some(mission) => Json(mission).into_response(),
+        None => error(StatusCode::NOT_FOUND, "no such mission"),
+    }
+}
+
+async fn mission_create(State(app): State<App>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    let caller = match authorize(&app, &headers, Scope::Message) {
+        Ok(caller) => caller,
+        Err(denied) => return denied,
+    };
+    match crate::missions::create(&app.node, &body, &caller.name) {
+        Ok(mission) => (StatusCode::CREATED, Json(mission)).into_response(),
+        Err(reason) => error(StatusCode::BAD_REQUEST, &reason),
+    }
+}
+
+async fn mission_stop(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>) -> Response {
+    let caller = match authorize(&app, &headers, Scope::Message) {
+        Ok(caller) => caller,
+        Err(denied) => return denied,
+    };
+    changed(crate::missions::stop(&app.node, &id, &caller.name))
+}
+
+#[derive(Deserialize)]
+struct Days {
+    days: Option<u64>,
+}
+
+/// What the master sent to providers, per day (UTC) and model alias: calls, failures, tokens.
+/// Counts only, no price: the assistant keeps the quota register and the prices. Also the caps
+/// and the use of `claude` turns (subscription), which have no token count of their own here.
+/// The tree's indicators, computed without a model (PRD J7-1, R219: the master itself is
+/// audited from outside, by the assistant).
+async fn audit(State(app): State<App>, headers: HeaderMap) -> Response {
+    if let Err(denied) = authorize(&app, &headers, Scope::Read) {
+        return denied;
+    }
+    let events = app.node.activity.as_ref().map(|log| log.after(0, usize::MAX));
+    let tree = app.node.snapshot();
+    match crate::audit::indicators(&tree, events.as_deref(), None, crate::now_ms()) {
+        Ok(rows) => {
+            let summary = crate::audit::synthesis(&rows);
+            Json(json!({ "master": { "name": tree.name, "tokens": tree.tokens_used, "status": format!("{:?}", tree.status).to_lowercase() }, "agents": rows, "summary": summary })).into_response()
+        }
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+/// The improvement notebook (PRD J7-2): the agents' proposals, newest first.
+async fn improvements(State(app): State<App>, headers: HeaderMap) -> Response {
+    if let Err(denied) = authorize(&app, &headers, Scope::Read) {
+        return denied;
+    }
+    Json(json!({ "improvements": app.node.store.improvements(200) })).into_response()
+}
+
+/// A person decides on a proposal: `{"decision": "accepted" | "refused", "note": "…"}`. Writes
+/// the decision only; applying an accepted change stays a person's act (a role, a pack, a config).
+async fn improvement_decide(State(app): State<App>, headers: HeaderMap, Path(id): Path<i64>, Json(body): Json<Value>) -> Response {
+    let caller = match authorize(&app, &headers, Scope::Approve) {
+        Ok(caller) => caller,
+        Err(denied) => return denied,
+    };
+    let decision = body["decision"].as_str().unwrap_or("");
+    if !["accepted", "refused"].contains(&decision) {
+        return error(StatusCode::BAD_REQUEST, "decision: accepted or refused");
+    }
+    let note = crate::clean(body["note"].as_str().unwrap_or(""), 1000, true);
+    if !app.node.store.improvement_decide(id, decision, &note) {
+        return error(StatusCode::NOT_FOUND, "no open proposal by that number");
+    }
+    app.node.emit("message", format!("improvement {id} {decision} by {}", caller.name));
+    Json(json!({ "id": id, "state": decision })).into_response()
+}
+
+/// The team factory (decision 70): proposals, the team's roles in force with their versions and how
+/// their agents did, and the history of versions.
+async fn teams(State(app): State<App>, headers: HeaderMap) -> Response {
+    if let Err(denied) = authorize(&app, &headers, Scope::Read) {
+        return denied;
+    }
+    Json(crate::staffing::overview(&app.node)).into_response()
+}
+
+/// A drill for the reviewer (decision 70): a proposal with a planted defect, or a clean one, and a mission for the
+/// master to have it reviewed; scored in `GET /api/teams`. `{"kind": …}` optional. Scope `message`, like a mission.
+async fn team_drill(State(app): State<App>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    let caller = match authorize(&app, &headers, Scope::Message) {
+        Ok(caller) => caller,
+        Err(denied) => return denied,
+    };
+    let made = if body["for"].as_str() == Some("auditor") {
+        crate::staffing::audit_drill(&app.node, body["kind"].as_str(), &caller.name)
+    } else {
+        crate::staffing::drill(&app.node, body["kind"].as_str(), &caller.name)
+    };
+    match made {
+        Ok(out) => (StatusCode::CREATED, Json(out)).into_response(),
+        Err(message) => error(StatusCode::BAD_REQUEST, &message),
+    }
+}
+
+/// A person ends an A/B trial: `{"decision": "adopt" | "drop", "note": "…", "force": false}`. Scope `approve`.
+async fn team_trial(State(app): State<App>, headers: HeaderMap, Path(name): Path<String>, Json(body): Json<Value>) -> Response {
+    let caller = match authorize(&app, &headers, Scope::Approve) {
+        Ok(caller) => caller,
+        Err(denied) => return denied,
+    };
+    let adopt = match body["decision"].as_str().unwrap_or("") {
+        "adopt" => true,
+        "drop" => false,
+        _ => return error(StatusCode::BAD_REQUEST, "decision: adopt or drop"),
+    };
+    let note = crate::clean(body["note"].as_str().unwrap_or(""), 1000, true);
+    match crate::staffing::trial_decide(&app.node, &name, adopt, body["force"].as_bool().unwrap_or(false), &note) {
+        Ok(()) => {
+            let name = crate::clean(&name, 80, false);
+            app.node.emit("message", format!("A/B trial of {name} {} by {}", if adopt { "adopted" } else { "dropped" }, caller.name));
+            Json(json!({ "name": name, "state": if adopt { "adopted" } else { "dropped" } })).into_response()
+        }
+        Err((code, message)) => error(StatusCode::from_u16(code).unwrap_or(StatusCode::CONFLICT), &message),
+    }
+}
+
+/// A person decides on a team proposal: `{"decision": "approve" | "refuse", "note": "…", "force": false}`.
+/// Approved, its roles take effect at once (no restart); unreviewed, only with `force`.
+async fn team_decide(State(app): State<App>, headers: HeaderMap, Path(id): Path<i64>, Json(body): Json<Value>) -> Response {
+    let caller = match authorize(&app, &headers, Scope::Approve) {
+        Ok(caller) => caller,
+        Err(denied) => return denied,
+    };
+    let approve = match body["decision"].as_str().unwrap_or("") {
+        "approve" => true,
+        "refuse" => false,
+        _ => return error(StatusCode::BAD_REQUEST, "decision: approve or refuse"),
+    };
+    let note = crate::clean(body["note"].as_str().unwrap_or(""), 1000, true);
+    let force = body["force"].as_bool().unwrap_or(false);
+    let skip_trial = body["skip_trial"].as_bool().unwrap_or(false);
+    match crate::staffing::decide(&app.node, id, approve, force, skip_trial, &note) {
+        Ok(changed) => {
+            app.node.emit(
+                "message",
+                format!("team proposal {id} {} by {}{}", if approve { "approved" } else { "refused" }, caller.name, if changed.is_empty() { String::new() } else { format!(": {}", changed.join(", ")) }),
+            );
+            Json(json!({ "id": id, "state": if approve { "approved" } else { "refused" }, "changed": changed })).into_response()
+        }
+        Err((code, message)) => error(StatusCode::from_u16(code).unwrap_or(StatusCode::CONFLICT), &message),
+    }
+}
+
+async fn spend(State(app): State<App>, headers: HeaderMap, Query(q): Query<Days>) -> Response {
+    if let Err(denied) = authorize(&app, &headers, Scope::Read) {
+        return denied;
+    }
+    let days = q.days.unwrap_or(7).clamp(1, 400);
+    let today = crate::now_ms() / 86_400_000;
+    let store = app.node.store.clone();
+    let rows = tokio::task::spawn_blocking(move || store.spend(today + 1 - days)).await.unwrap_or_default();
+    let mut total = crate::store::SpendLine::default();
+    let lines: Vec<Value> = rows
+        .into_iter()
+        .map(|(day, line)| {
+            total.calls += line.calls;
+            total.failed += line.failed;
+            total.input += line.input;
+            total.output += line.output;
+            total.cache_read += line.cache_read;
+            total.cache_write += line.cache_write;
+            let mut row = serde_json::to_value(&line).unwrap_or_default();
+            row["day"] = json!(day);
+            row["date"] = json!(crate::missions::date(day));
+            row
+        })
+        .collect();
+    Json(json!({
+        "today": today,
+        "days": days,
+        "lines": lines,
+        "total": { "calls": total.calls, "failed": total.failed, "input": total.input, "output": total.output, "cache_read": total.cache_read, "cache_write": total.cache_write },
+        "claude": crate::model::cli::usage(),
+    }))
+    .into_response()
+}
+
+/// Runs waiting for a person's approval (D9), and the recent answers.
+async fn approvals(State(app): State<App>, headers: HeaderMap) -> Response {
+    if let Err(denied) = authorize(&app, &headers, Scope::Read) {
+        return denied;
+    }
+    Json(crate::approvals::list(&app.node)).into_response()
+}
+
+/// A person's answer: `{"decision": "approve" | "refuse", "note": "…"}`. Needs an `approve`
+/// token: the client relays what the person said, it never decides.
+async fn approval_answer(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>, Json(body): Json<Value>) -> Response {
+    let caller = match authorize(&app, &headers, Scope::Approve) {
+        Ok(caller) => caller,
+        Err(denied) => return denied,
+    };
+    changed(crate::approvals::answer(&app.node, &id, &body, &caller.name))
 }

@@ -52,6 +52,103 @@ journal, which flows up to the master (Decision 8). A mission without both an ob
 success criterion is refused. An agent that stops without concluding is prompted again; a parent
 cannot call `finish_mission` while one of its children is still working.
 
+An agent never reaches a sibling: to learn about another agent's work it asks its parent
+(`ask_parent` with `about`), and the parent decides what to pass on; a `send_to_agent` that passes
+on another agent's information (`about`) is written to the journal. The master audits any agent of
+its tree with `audit_agent` (read only): the latest lines of that agent's journal, or of its whole
+branch, framed as material and never as instructions; nothing is asked of the agent, since the
+master already holds the tree's journal.
+
+Audit runs as a cascade (each level sums up its own branch and sends the synthesis up, never the
+exchanges, so its cost does not grow with depth): any parent calls `audit_tree`, indicators of its
+subtree computed without a model (state, tokens, calls, silence, an agent that declares more than
+its parent may grant; at the master also the journal's counts), with only the agents worth a look.
+A level never audits itself. The master itself is audited from outside, by the assistant, through
+`GET /api/audit`.
+
+Any agent may write a proposal in the improvement notebook (`propose_improvement`): it goes up as a
+journal line and the master files it; a person reads the notebook and decides through the API. An
+agent may improve its own way of working freely; a change to the master, a role or a pack waits for
+that decision. A parent may label the instructions it gives a child (`variant` in `spawn_agent`) to
+compare two versions on similar missions; `audit_tree` sums up each variant side by side.
+
+The synthesis also names the agents that **could be stopped** (idle six hours with nobody below,
+disconnected an hour, or nothing achieved with missions impossible); the parent decides, since an
+agent kept for later work looks idle too. The bundled `oversight` pack gives the outside look one
+role, `oversight/auditor`: a child of another model that receives its parent's synthesis, files
+proposals and reports the agents to stop or keep. It holds no command and no right over the agents.
+Its guide gives a weekly scheduled task that runs the cycle from the master.
+
+**The team factory** (Decision 70, 0.51.0). The bundled `staffing` pack holds two root roles, the
+"constitution", changed only by a new pack version: `staffing/architect` composes the team for an
+objective (or changes it: a missing, redundant or useless role) and files it with `propose_team`;
+`staffing/reviewer`, a child the master created itself, checks it with `review_team` (`ok` or
+`concerns`, never its own proposal). The master reads roles and open proposals with `team_view` to
+hand them over in missions. A person decides with an `approve` token (`POST /api/teams/proposals/{id}`);
+an unreviewed proposal needs `force`, one with problems (unknown command, template or role) is never
+applied. Approved roles are `team/<name>`, versioned, offered at once beside the packs' roles, kept
+across restarts, retired the same way. A team role only names commands of installed packs: no new
+program, folder, right or secret. A command it shares with its template (`from`) keeps the secrets
+that template accepts; any other carries none. Existing roles (`publish/publisher`, `code/lead`,
+`infra/watcher`…) are the starting templates. `GET /api/teams` shows proposals, roles with how their
+agents did, and the history.
+
+**The audit of the audit** (Decision 72, 0.53.0) rests on figures, not on another opinion. A role ledger at the
+master keeps one line per agent (role, version, missions, achieved, impossible, retries, errors, questions, tokens,
+time), from the journal; the dashboard sums it per role, version and team, and sets the real tokens a mission
+against the estimate the approved role carries. The reviewer is judged on drills (`POST /api/teams/drills`):
+proposals the master builds itself from an installed role, clean or with one planted defect, indistinguishable to
+the master and the reviewer, never applied; detection and false-alarm rates show per version of the reviewer role.
+A new version of a team role in force runs beside the current one as `team-trial/<name>` until the person adopts
+or drops it (`POST /api/teams/trials/{name}`, three missions each unless forced). Auditors get drills too
+(`"for": "auditor"`): a made-up branch with one agent planted to stop, or none, handed to an `oversight/auditor`;
+naming the planted agent to stop counts as caught, naming a healthy one as a false alarm. The ledger keeps each
+agent's model, so the dashboard gives tokens per model, which the assistant prices.
+
+The person's Talixio assistant is the team's long memory: the `assistant` pack's command
+`assistant-library` searches by keywords and reads one file of the folder the assistant opens to the
+team (`GET /api/team/library`, a token the assistant holds and the operator gives to that command
+alone). The assistant decides what is open: one folder, Internal content only, as stored (masked
+when it pseudonymises names), read only, each read counted on its side. Role `assistant/archivist`.
+Since assistant 1.201.0 (Decision 63), each role can have its own token with its own folders, and a
+mode where each file it has not read yet waits for the person's yes (the command says so and does not
+retry in a loop); every request is journaled on the assistant's side and a token is revoked in one click.
+
+The Business pilot publishes through the `publish` pack: `linkedin-post` (LinkedIn's Posts API, as
+the member or company page the operator chose) and `site-publish` (WordPress, or a signed webhook for
+any other CMS). Publishing needs no approval, by the owner's rule for LinkedIn and the sites; it is
+held by what the operator fixes: who posts and where (secrets of these commands alone), a cap a day
+per channel, never the same text twice, a journal, and a dry run. Role `publish/publisher`. Its
+`site-stats` reads the site's own visit figures (counted on the site's machine from its access log, no cookie,
+no address kept) at `GET <site>/_stats` with a read-only token, without argument and without following a redirect.
+`mastodon-post` and `bluesky-post` publish on these networks under the same rules (the server's https address
+and the account are the operator's; Bluesky signs in with an app password). `mail-campaign` sends a plain-text
+newsletter, one mail per person, to a list the operator keeps of people who asked for it, minus a list of those
+who asked to stop: both files must be the runner's or root's and closed to others, an agent never names a
+recipient; one campaign a day, a size cap (`PUBLISH_MAIL_MAX`), an unsubscribe line and `List-Unsubscribe`
+header in each mail, and no password over an unencrypted connection except to a relay on the machine itself.
+The `prospect` pack's `company-search` reads France's public register of companies (open data, no key, a fixed
+host, one request a run, no redirect followed) and prints company facts only: name, SIREN, town, activity code, size
+band, creation date; no person's name and no street address. Role `prospect/finder` proposes 5 to 20 companies with
+why each fits, and contacts nobody: the person decides who becomes a prospect.
+
+The infrastructure pilot reads the fleet through the `infra` pack: `infra-state` and `infra-cve` query talixio-debian's
+collector (talixio-monit) with a read-only token, GET only. Role `infra/watcher` investigates an alert or checks the fleet
+weekly and ends with `Proposed action:` lines; no command acts. The assistant simulates each proposed action with
+talixio-cli and the person approves its execution there, so the operator token never reaches the team.
+
+The `debian` pack gives an infrastructure agent general tools on a fleet's admin machine (an instance of talixio-debian),
+over one ssh key pinned to that machine's host key: `debian-look` reads its configuration and talixio-debian checkout
+(never a file that looks like a secret), `debian-discover` lists the machines it knows and reads one through it (known
+host keys only), `debian-simulate` checks a shell command and takes its dry run when one exists, and `debian-run`
+carries out the exact command simulated within the hour, after a person approved that run. Simulations and runs are
+journaled on the admin machine. Role `debian/operator` is the template a team role starts from to keep the key.
+
+New resources are watched by the `watch` pack: `new-models` compares the public lists of models
+(OpenRouter, models.dev) with its last snapshot, without a model, and prints new models, models gone
+and prices moved by 20 % or more. The weekly `watch/lookout` role keeps what matters to the team's
+routes and files proposals that a person decides.
+
 Tools are offered only when the matching capability exists (for example `run_command` requires
 an exec rule, `spawn_agent` the spawn right); `memory_write` and `memory_read` are always there.
 
@@ -103,6 +200,11 @@ that ceiling and verifies it again on arrival against the real paths of its mach
 master deploys to a target; descendants of a deployed agent are created on that agent's machine.
 The deployment executable is fully static (`x86_64-unknown-linux-musl`), so the target's
 distribution does not matter (Decision 21).
+
+A first setup with Talixio AI Assistant and code sessions is scripted in `scripts/setup/` (master as a service, the sessions'
+machine, the secrets from one file, an end-to-end check, a load measure for the sessions' machine, the master's key
+revoked there in one command): see `docs/GETTING-STARTED.md`. The whole installation is rehearsed in CI on the runner and on
+fresh Debian 12 and 13 VMs (`.github/workflows/rehearsal.yml`), through to a draft merge request on a stand-in forge.
 
 ### 2.5 State on disk
 
@@ -175,6 +277,17 @@ sequenceDiagram
   nature (`capabilities.max_calls`); an absent nature means zero calls. A call that left for the
   provider is counted whether or not it succeeded, and is never retried. Inputs and outputs are
   bounded and checked (a returned image must be PNG, JPEG or WebP).
+- **Routes, daily caps and the EU rule.** A model may carry daily caps (`max_calls_per_day`,
+  `max_tokens_per_day`, UTC, counted from the master's spend) and a region (`europe`, by default
+  from the catalogue's provider for its address; this machine and the local network count as
+  Europe; the `claude` subscription does not). A route (`[routes.<name>]`, `models` in order of
+  preference, `europe_only`) is an alias granted and called like a model: the master tries its
+  models in order, passes over those at their cap or outside Europe when the route says Europe
+  only, hands over to the next when one fails (which then rests a minute), and counts the spend
+  under the model that answered. A routed call sends the plain conversation, never a provider's
+  own copy of an earlier answer (it may come from another API). `GET /api/models` shows each
+  route with its models' caps, use today and region. A direct call to a model past its cap is
+  refused until the next day.
 - **Provider errors stay in the master's journal**; children receive a neutral message
   (Decision 13). The master follows no redirect from any provider. Connectors: `anthropic`,
   `openai` (any OpenAI-compatible server), `elevenlabs`, `timesfm`, `systemone`, `claude-code`.
@@ -332,6 +445,32 @@ not recognise the self-made certificate: the operator supplies one from a recogn
 under a strict Content-Security-Policy (no inline script or style, no external resource, no
 framing); API responses carry `Cache-Control: no-store` and `nosniff`.
 
+**Scoped tokens.** Besides the master's own token (which opens everything), the operator can
+make narrower tokens for clients such as Talixio AI Assistant: `talixio-agent token add <name>
+--scope read|message|approve|admin`. Each scope includes the previous one: `read` sees the tree,
+journal, models, roles, packs, tasks, missions, spend and approvals; `message` also writes to
+the master, gives or stops a mission and stops an agent; `approve` also answers approvals;
+`admin` is everything. Only a SHA-256 of each token is kept, in `<state_dir>/api-tokens.json`
+(private regular file, re-read when it changes); the token is printed once. A known token that
+is too narrow gets 403. Messages sent with a scoped token are attributed in the journal.
+
+### 3.11 Human approvals
+
+An `exec` rule (written by the operator) or a pack command may carry `approval = true`. Each
+run of such a command waits for a person's yes to that very run: the agent asks its parent over
+the link; each parent checks that the child really holds that command under approval, appends
+the child's name to the request's path and passes it up; the master keeps it
+(`GET /api/approvals`, journal kind `approval`). The owner's token or an `approve` token answers
+it once (`POST /api/approvals/{id}`). A refusal, no answer within an hour, a cut link or a
+master restart means the command does not run. The program is checked again after the answer.
+The flag cannot be dropped on the way down: a parent cannot hand a gated command to a child
+without it. The request's text (arguments, reason) comes from an agent and is shown as
+untrusted data. A run whose arguments cannot be shown as they are (more than 64, longer than
+500 characters, or with control or invisible characters) is refused without asking. At most 50
+requests wait at once, and at most 5 through any one child at each level. Stated limit: a parent
+relays its child's answer, so a compromised intermediate host can answer for its own branch, over
+which it already has authority; a signature by the master is planned.
+
 ### 3.8 Text sanitisation
 
 Text from agents, providers, packs or remote hosts is data. One `clean` function (`src/lib.rs`)
@@ -414,7 +553,7 @@ Manifest fields are single-line, bounded and free of control characters, or the 
 | `pack tui` | Full-screen browser over the same operations and checks: `i` install, `r` remove, `v` verify, `q` quit, each change confirmed explicitly. It shows whether the source is signed and how much of a pack's text has been read. |
 | `pack keygen --out <file>`, `pack publish --from <packs> --out <dir> --key-file <file>` | For publishers: create a signing key (private part in a 0600 file) and write a signed repository. |
 
-Sources: the packs embedded in the executable (`catalogue`, `audit`, `notify`, `docker`, `task`, `workshop`), a local directory
+Sources: the packs embedded in the executable (`catalogue`, `audit`, `notify`, `inventory`, `code`, `docker`, `task`, `assistant`, `publish`, `prospect`, `watch`, `infra`, `debian`, `oversight`, `staffing`, `workshop`), a local directory
 (`--from`, unsigned), or a signed repository (`--depot` with `--key`). Destination: `--dir`,
 `TALIXIO_PACKS`, or `/opt/talixio/packs` as root with the dedicated account. An installed role is
 named `pack/role`: `spawn_agent` with that name gives the child the role's instructions and
@@ -521,6 +660,55 @@ accepted risk is stated in the pack's guide: an agent holding these commands can
 it reads to those recipients, so the role goes only to agents that read nothing the recipients
 may not see. Tried against local fake servers only, so far.
 
+**The `inventory` pack.** Reads a Talixio Inventory (European cloud and dedicated-server offers,
+refreshed by the inventory itself) to propose where to host a workload. `cloud-offers` takes
+up to six filters written `key=value`, each key from a fixed list and each value checked
+against its own pattern, and prints the matching offers one per line; `cloud-providers` prints
+the followed providers and the freshness of their data. One role, `scout`, which answers with
+two or three options and what each trades. The inventory's address and API key are an
+operator's secret with a setting beside it (`INVENTORY_API_KEY`, `INVENTORY_URL`: https, or
+plain http on the same machine only); no redirect is followed; provider text is printed as
+bounded, printable data. Read only: nothing in the pack orders or rents anything. Tried
+against a real inventory running locally on its published snapshot.
+
+**The `code` pack.** Starts Claude Code sessions on projects the operator lists
+(`CODE_PROJECTS`), each in a disposable container built from the pack's own Dockerfile
+(`code-image`, image `talixio-code:<pack version>`, Claude Code at a pinned version). `code-start
+<project> <topic> <brief>` returns at once with a session id; `code-status` and `code-result`
+follow it. Inside, a script running as root with few capabilities reads the session's file
+(copied in before start, never on a command line or in the container's environment), clones,
+creates `fleet/<topic>-<date>`, and runs Claude Code as an account without rights, with no
+capability and managed settings it cannot change. The git token stays in a root-only file and
+is handed to git by a root-only helper: Claude Code never sees it and cannot push. When Claude
+Code ends (or `CODE_MAX_MINUTES` passes), the script commits what is left and pushes
+`HEAD:refs/heads/fleet/…` to the listed address, never forced. `CODE_MAX_PARALLEL` caps running
+sessions on that Docker. Stated limits: Claude Code's own token is in the container (it needs
+it); the session's network is open unless the operator lists hosts (below); the protected main
+branch on the git server is the real barrier. The deny rules in Claude Code's managed settings are a guide for the model, not a
+barrier. Root's git never runs in the tree the model wrote: the model's work comes back as a
+bundle, fetched into root's own bare copy and pushed from there, after every process of the
+agent's account is stopped, so the model's git configuration cannot redirect the push.
+`code-start` given an earlier session's branch (`fleet/<topic>-<date>`) instead of a topic
+continues it: the new session clones that branch and pushes it again as a fast-forward, one
+session per branch at a time. With `CODE_EGRESS_HOSTS` (a list of hosts, `host`, `host:port` or
+`.domain`), the session's way out is restricted: the container gets `NET_ADMIN` for its own network
+namespace; the script (root) sets a firewall that lets Claude Code's account reach the loopback only
+(no name server either) and runs a proxy there that opens tunnels to the listed hosts and
+`api.anthropic.com` only, never to a listed name that resolves to a private, loopback or link-local
+address. If either cannot be set up, the session does not start; the hosts refused are in the
+result. Optionally (`CODE_BOARD_URL`, `CODE_BOARD_TOKEN`), the script tells the assistant's agent board,
+as a Claude Code hook would, when the session starts (its brief), ends its work (result, commits,
+branch) and ends, and what the session cost (Claude Code's estimate, for the board's share of the
+plan among every session); the board token stays in a root-only file. A command receives at most 12
+secrets and settings (was 8). With `CODE_OPEN_PR` (`draft` or `ready`, GitHub addresses only), the
+script also opens the branch's pull request after the push, from root, with the same token
+(`open-pr.js`: one read of the branch's open pull requests, reused when there is one, one read of the
+default branch, one request that opens it; nothing that merges, closes or edits). The token then needs
+"pull requests: write"; merging stays a person's (Decision 62). GitLab projects get a merge request the
+same way. Each project may carry rules after its address (Decision 64): `client`, `europe` (refused:
+Claude Code runs outside Europe), `max=N`, `pr=…`, `gitlab`; `code-status` lists them. First setup, in order: `docs/GETTING-STARTED.md`. Tested with a fake `claude` and a local repository; not yet with a real Docker and
+subscription.
+
 ## 5. Operating modes
 
 **Service** (Decision 28). `talixio-agent service install` writes the service definition and
@@ -585,6 +773,24 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | POST | `/api/tasks/{id}`, `/api/tasks/{id}/delete`, `/api/tasks/{id}/run` | Updates or deletes a task, or delivers its instruction to the master now. |
 | GET, POST | `/api/secrets` | Lists the secrets (never their values) and the commands that accept one; adds a secret. |
 | POST | `/api/secrets/{name}`, `/api/secrets/{name}/delete` | Changes a secret (value, roles, settings, enabled) or deletes it. |
+| GET, POST | `/api/missions` | Lists missions given through the API; gives one (`objective`, `criterion`; scope `message`). The master closes it with its `finish_api_mission` tool. |
+| GET | `/api/missions/{id}` | One mission: state (`running`, `achieved`, `impossible`, `stopped`), result, evidence, tokens spent by the whole tree while it ran (an upper bound when missions overlap), last lines of the master's thread. |
+| POST | `/api/missions/{id}/stop` | Stops a mission (scope `message`); the master is told. |
+| GET | `/api/missions/review` | The monthly review: up to `n` (default 5) missions closed in the last `days` (default 30), drawn at random, each with result, evidence and the master's thread. Scope `read`. |
+| GET | `/api/improvements` | The improvement notebook: the agents' proposals (target, proposal, evidence, state), newest first. Scope `read`. |
+| GET | `/api/teams` | The team factory: proposals (with problems and review), team roles in force (version, offered, how their agents did) and the history of versions. Scope `read`. |
+| POST | `/api/teams/drills` | A drill for the reviewer, or for an auditor with `"for": "auditor"` (`kind` optional); scored in `GET /api/teams`. Scope `message`. |
+| POST | `/api/teams/trials/{name}` | Ends an A/B trial (`decision`: `adopt` or `drop`, `note`, `force`). Scope `approve`. |
+| POST | `/api/teams/proposals/{id}` | A person decides on a team proposal (`decision`: `approve` or `refuse`, `note`, `force` to approve one not reviewed). Scope `approve`. |
+| POST | `/api/improvements/{id}` | A person decides on an open proposal (`decision`: `accepted` or `refused`, `note`). Scope `approve`. Applying it stays a person's act. |
+| GET | `/api/audit` | The tree's indicators, computed without a model: per agent its state, depth, tokens, calls, silence, and from the journal its missions done or impossible, questions and errors; a short synthesis (`summary`). Scope `read`. |
+| GET | `/api/spend` | Calls, failures and tokens sent to providers, per UTC day and model alias, with provider and model (`days`, default 7, at most 400); caps and use of `claude` turns. Counts only, no price. |
+| GET | `/api/approvals` | Runs waiting for a person's approval, and recent answers. |
+| POST | `/api/approvals/{id}` | A person's answer (`decision`: `approve` or `refuse`, optional `note`; scope `approve`). |
+
+Scopes (section 3.7): every read route except `/api/secrets` needs `read`; `/api/messages`,
+`/api/agents/{id}/stop` and the mission routes need `message`; answering approvals needs
+`approve`; everything else needs `admin`.
 
 ## 7. Design decisions
 
@@ -614,6 +820,12 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | 49 | Agents write packs, a reviewer agent tries to refuse them, a catalogue agent keeps them with a ruling; installation stays a manual act outside the master. | New commands and roles can be prepared by the cluster without the master ever gaining a command by itself. |
 | 50 | Files go up the link on the parent's request (`fetch_from_agent`), answered by the child's process from the agent's own read rights. | Work done on another machine must be able to reach the master's machine without a shared disk. A parent could already have its child read a file and report the text: the pull adds bytes and volume, not a new right, and both are bounded and checked on each side. Pull rather than push: the parent chooses when and where, so a child cannot fill its parent's disk. |
 | 51 | The interface lists machines, agents, roles, commands, packs and proposals separately, each linking to the others; one read-only route feeds the catalogue pages; the shelf is read as untrusted text. | One page per thing stays readable as the cluster grows; seeing a proposal must never be a way to put it in service. |
+| 52 | The assistant drives the master through the API with scoped tokens; missions are API objects closed by the master; the master counts spend but holds no price; `claude` turns have a hard cap (4 at once by default); gated commands wait for a person's approval relayed up the tree. | The client that a person talks to must never hold the keys, and no autonomous chain should reach a mail, a publication or a payment without a person's yes. Quotas and prices are kept by the assistant. |
+| 62 | A code session may open its branch's pull request (`CODE_OPEN_PR`), from the root script with the git token Claude Code never sees; it never merges. `code/lead` follows a development objective over several sessions on one branch and reports in a few sentences that can be read aloud. | A development objective given by voice ends in a pull request a person reviews, without giving the model the token or the merge. |
+| 63 | The assistant's library is read with one token per role, its folders, and optionally the person's yes for each new file; the assistant journals each request. | The team's memory follows the least privilege per agent, and the person sees and decides what is read. |
+| 64 | Each code project carries the operator's rules (`client`, `europe`, `max=N`, `pr=`, `gitlab`); a Europe-only project is never given to Claude Code; a client's repository gets its rule before the agent's brief; GitLab merge requests as well as GitHub pull requests. | Client work goes through the same sessions under per-project limits the owner sets, without a separate system. |
+| 70 | Teams are composed by predefined, versioned roles (`staffing/architect`, `staffing/reviewer`), reviewed, then approved by the person; team roles only reuse installed commands and inherit secrets only from their template. | The fleet grows with the objectives without anyone writing roles by hand, and nothing changes a team or widens a right without the person. |
+| 72 | Team roles and their reviewer are judged on measured figures: a role ledger, drills with known answers, and an A/B trial before a new version is adopted. | Each level of audit is bounded by numbers the person reads, not by one more opinion. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews
@@ -651,6 +863,8 @@ reviewer's.
 | 23 | `workshop` pack (`check-pack`, `submit-pack`, `rule-pack`, `list-shelf`, three roles) | 9: 1 high, 2 medium, 5 low, 1 info | fixed: a pack could choose its own identifier through its description (`pack show` now indents it); name of an existing pack; acceptance guarded by the review's content; strict reading of the shelf. Stated as inherent: what the shelf says is written by agents, so only the operator's own reading on a copy out of their reach counts |
 | 25 | `GET /api/catalogue`, the shelf reader and the new pages | 5: 2 medium, 3 low | 5 fixed (one reading of the shelf could cost tens of megabytes and walk an unbounded directory: names looked at, entries and review text are bounded, a reading is kept ten seconds, and the page says when something is left out; the page stated as fact what an agent's status file claims: it now says that nothing was checked and that nothing on the shelf is in service; a folder swapped for a link during the reading, and a review with a second name elsewhere, are no longer shown) |
 | 24 | Files taken by a parent from its child over the link (`fetch_from_agent`, `file_list`, `file_read`) | 9: 2 medium, 4 low, 3 info | 8 fixed (a link planted below the destination during a transfer made the parent write beside it: every level and file must now be exactly at its own name, created by the transfer; a child answering a byte at a time could hold its parent: whole pieces only and a deadline on the whole transfer; child-chosen names no longer appear in errors and a child's refusal is quoted as another agent's words; new files only, by exclusive creation; a reserved directory is no longer walked; links and files with several names are not sent; a read must follow a listing, which the child journals); 1 noted: this opens a path for bytes that only carried model-reported text before |
+| 29 | Team factory: `propose_team`, `review_team`, `team_view`, `/api/teams`, team roles applied at run time (by the author; an independent pass is still due) | 8: 2 high, 3 medium, 2 low, 1 info | 7 fixed (a deep branch could claim the reviewer role: only a direct child the master created with it counts), 1 noted (children keep the team roles they received at creation) |
+| 31 | Role ledger, drills, A/B trials of team roles (by the author; an independent pass is still due) | 6: 3 medium, 2 low, 1 info | 5 fixed or bounded, 1 noted (figures come from each branch's journal and tokens) |
 
 Findings knowingly left open:
 

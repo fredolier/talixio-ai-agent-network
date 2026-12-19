@@ -1,0 +1,81 @@
+# Development by Claude Code sessions: the "code" pack
+
+The cluster starts Claude Code sessions, each in a disposable container, on projects you list.
+A session clones the project, works on a new branch `fleet/<topic>-<date>`, and pushes that
+branch. **Merging, tagging and deploying stay yours.** One role, `code/lead`, splits an
+objective into sessions, follows them and reports the branches to review.
+
+## What holds it
+
+- **The branch is the only way out.** Claude Code runs as an account without rights inside the
+  container. The git token is in a file only root reads there; Claude Code never sees it and
+  cannot push. When Claude Code ends, the session script (root, outside the model's reach)
+  commits what was left and pushes `HEAD:refs/heads/fleet/…`, never forced, never another ref.
+- **The real barrier is on the git server.** Protect the main branch (no direct push, review
+  required) and give a token that can push branches only, one token per repository if your
+  forge allows it. Then a session that went wrong costs one branch to delete.
+- **The subscription is shared.** `CODE_MAX_PARALLEL` (2 by default, 16 at most) caps the sessions
+  running at once on the chosen Docker; `CODE_MAX_MINUTES` (120 by default, 480 at most) caps
+  each one. A session's own output gives its cost equivalent; the assistant keeps the quotas.
+- **Claude Code's token is in the container**: Claude Code needs it, so the model could read it.
+  It is a token of your subscription, not of a project: use the Docker of a machine that holds
+  nothing else (the i3, or a VM), never the master's own.
+- **The network is open** in a session (packages, tests, the forge, Anthropic). Limiting it to a
+  list is not done yet.
+- Claude Code runs at a pinned version (the pack's Dockerfile), with managed settings it cannot
+  change (no `git push`, no remote changes, no reading of the session's private files).
+
+## Set it up
+
+1. On a machine for sessions (Docker installed, nothing else of value): an account that may use
+   Docker, and its ssh key.
+2. A git token that can push branches of the projects, and protected main branches.
+3. A Claude Code token: `claude setup-token` on your own machine.
+4. Install the pack (`talixio-agent pack install code`), restart the master.
+5. On the master, page "Secrets", for the commands `code/code-start` (all three secrets) and
+   `code/code-image`, `code/code-status`, `code/code-result` (the first only):
+   - `CODE_SSH_KEY`: the private key, base64 on one line (or `this-machine` for trials on the
+     master's own Docker), with `CODE_SSH_HOST` (`user@host[:port]`) and `CODE_SSH_HOSTKEY`
+     (`ssh-ed25519 AAAA…` from `ssh-keyscan`).
+   - `CODE_GIT_TOKEN`, `CODE_CLAUDE_TOKEN`.
+   - Settings: `CODE_PROJECTS` (`name=https://github.com/owner/repo;other=https://…`),
+     `CODE_MAX_PARALLEL`, `CODE_MAX_MINUTES`. Each session has 4 GiB of memory and 2 CPUs.
+     Each project may carry rules after its address, separated by `|`:
+     `client` (a client's repository: the session's brief starts with the rule to keep its code and
+     data inside it, which the agent's brief cannot remove; `code/lead` keeps it out of other
+     projects' briefs), `europe` (the owner's rule that this code stays in Europe: `code-start`
+     refuses it, since Claude Code runs at Anthropic, outside Europe), `max=N` (sessions at once on
+     this project), `pr=draft|ready|off` (overrides `CODE_OPEN_PR`), `gitlab` (a self-hosted
+     GitLab: merge requests instead of pull requests; `gitlab.com` is recognised alone). Example:
+     `site=https://github.com/me/site;acme=https://gitlab.com/me/acme|client|max=1|pr=draft`.
+     `code-status` without an id lists the projects and their rules.
+   - Optional: `CODE_BOARD_URL` (the assistant's https address) and `CODE_BOARD_TOKEN` (a token
+     of its agent board, from Pilotage → Agents → Connect a machine): each session then shows on
+     the assistant's board and burndown, with its brief, its result and its branch. The script
+     posts these as root; Claude Code never sees that token.
+   - Optional: `CODE_OPEN_PR` (`draft` or `ready`, GitHub addresses only): after the push, the script
+     opens the branch's pull request, or finds the one already open, with the same git token (which
+     then needs "pull requests: write"). It never merges. The result ends with `pull request: <url>`.
+   - Optional: `CODE_EGRESS_HOSTS` restricts where a session may connect: a comma-separated list of
+     `host`, `host:port` or `.domain` (every name under it), port 443 unless written, for example
+     `registry.npmjs.org,.pypi.org,files.pythonhosted.org`. `api.anthropic.com` is always added.
+     Claude Code's account then reaches nothing but the container's loopback; a proxy there, run by
+     the session script, opens tunnels to those hosts only (package managers follow `HTTPS_PROXY`).
+     The container gets `NET_ADMIN`, for its own network only. Without the list, the network is open.
+     A session that needs a host you did not list says so in its result (`network: refused`).
+   Give them to the role `code/lead` (and the master if it should start sessions itself).
+6. Have the master run `code-image` once per release of the pack.
+
+## Go on with a session
+
+A session ends when Claude Code ends; its branch stays. To go on (remarks after review, a person's
+answer, a next step), start a session on that branch: `code-start <project> fleet/<topic>-<date>
+<brief>`. It clones the branch, Claude Code reads the last commits and the new brief, and the
+script pushes the branch again, as a fast-forward (never forced). Only one session works on a
+branch at a time.
+
+## Use it
+
+"Objective: add an export to CSV in project demo, tests included. One session." The master
+creates a `code/lead` agent, which writes the brief, starts the session, follows it and reports
+`fleet/csv-export-20261218-0930` with its commits. You review and merge.
