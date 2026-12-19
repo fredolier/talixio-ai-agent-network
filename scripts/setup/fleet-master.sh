@@ -136,16 +136,19 @@ never through you.
 listen = "0.0.0.0:7700"
 state_dir = ".talixio"
 
-# the folder where the team writes its work (a code session's brief is a file there); a child gets it only if given
-[capabilities]
-fs_read = ["/var/lib/talixio/work"]
-fs_write = ["/var/lib/talixio/work"]
-
 [capabilities.spawn]
 max_children = 6
 max_depth = 2
 TOML
     "$bin" check --config "$cfg" >/dev/null
+    # the folder where the team writes its work (a code session's brief is a file there); a child gets it only
+    # if given. Added after the check: the folder is made once the service has made the account and its home
+    cat >> "$cfg" <<'TOML'
+
+[capabilities]
+fs_read = ["/var/lib/talixio/work"]
+fs_write = ["/var/lib/talixio/work"]
+TOML
     echo "written and checked: $cfg"
 fi
 
