@@ -79,11 +79,9 @@ provider = "openai"
 base_url = "http://127.0.0.1:{port}/v1"
 model = "stand-in"
 
-# the folder where code/lead writes its briefs (a choice for this rehearsal, see SPEC)
-[capabilities]
-fs_read = ["{work}"]
-fs_write = ["{work}"]
 '''
+# the folder where code/lead writes its briefs: fleet-master.sh grants it (0.56.6), the rehearsal no longer adds it
+assert f'fs_write = ["{work}"]' in text, "fleet-master.sh did not grant the master its work folder"
 open(path, "w").write(text)
 PY
 # checked as the service runs it: as root, packs owned by root would read as the master's own

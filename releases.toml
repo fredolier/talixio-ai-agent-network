@@ -7,6 +7,24 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.56.6"
+date = "2026-12-19"
+title = "Un dossier de travail pour l'équipe"
+summary = "L'installation ne donnait au maître aucun dossier : code/lead ne pouvait pas écrire les consignes d'une session de code."
+
+[[release.changes]]
+kind = "correction"
+text = "`fleet-master.sh` crée le dossier `/var/lib/talixio/work` pour le compte du maître et le lui donne (lecture et écriture), configuration déjà en place comprise ; `code-start` lit les consignes dans un fichier, qu'un enfant ne pouvait écrire nulle part."
+
+[[release.changes]]
+kind = "amélioration"
+text = "`fleet-check.sh` vérifie que le maître a ce dossier, et dit quoi ajouter à une configuration déjà en place."
+
+[[release.changes]]
+kind = "attention"
+text = "Pour une installation déjà en place, relancer `fleet-master.sh` suffit ; si `/etc/talixio/talixio.toml` a déjà une table `[capabilities]` sans `fs_write`, il le dit et n'y touche pas."
+
+[[release]]
 version = "0.56.5"
 date = "2026-12-19"
 title = "Le maître délègue la session de code"
