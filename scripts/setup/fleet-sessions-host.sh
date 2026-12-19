@@ -61,7 +61,8 @@ cpus=$(nproc)
 echo "ok: ${mem_gb} GB, ${cpus} CPUs"
 
 say "Docker"
-if ! command -v docker >/dev/null; then
+# the daemon, not only the client: the master installs docker-cli alone (fleet-master.sh), on the same machine too
+if ! command -v dockerd >/dev/null; then
     DEBIAN_FRONTEND=noninteractive apt-get update -qq
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io >/dev/null
 fi
