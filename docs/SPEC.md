@@ -1554,6 +1554,19 @@ Demandé le 2026-11-20. Rien n'est codé.
       talixio-backup) : le paquet ne vise qu'une machine. À faire ensuite.
     - Revue de sécurité : trente-cinquième passe, section 7.
 
+76. **Audit de nuit par trois relecteurs indépendants ; `code-wait`** (2026-12-20, v0.57.0 ; demande de Fred : « un
+    petit audit sur ce qu'on a fait avec 2-3 agents Fable » pendant la nuit du 19 au 20/12).
+    - Trois relecteurs (sécurité du code et des paquets, consignes et orchestration, installation), sans le contexte
+      de l'auteur. Constats et traitement : trente-sixième passe, section 7.
+    - `code-wait <session>` (paquet `code` v12) : `code/lead` n'avait aucun moyen d'attendre une session qui dure des
+      heures : s'il finissait son tour, `after_turn` le relançait aussitôt, puis le déclarait « impossible » au
+      troisième essai pendant que la session tournait ; s'il appelait `code-status` en boucle, chaque appel renvoyait
+      toute la conversation au modèle. La commande attend la fin, dix minutes au plus (délai de la commande 720 s),
+      et dit d'y revenir. Même secret ssh que `code-status` (`code-wait-ssh` dans `fleet-secrets.sh`).
+    - Pas fait (décisions de Fred, dans le rapport) : budget de jetons par défaut du maître et de ses enfants, pare-feu
+      du port 7700 vers l'assistant seul, sauvegarde de l'état du maître, version figée des scripts d'installation,
+      vérification par le maître de son propre accord avant de donner le secret d'une commande à accord.
+
 ## 5. Architecture
 
 ```
@@ -1767,6 +1780,26 @@ les seules options passées à `claude`, sans contrôle de ce qu'il fait réelle
 | K10 | Basse | Filtre des secrets de l'environnement sensible à la casse (Windows ne l'est pas). | ✅ Comparaison sans casse. Ce que `claude_env` laisse passer reste à la charge de l'exploitant (noté). |
 | K11 | Basse | `<état>/claude` pouvait être un lien symbolique posé avant le démarrage. | ✅ Refusé au démarrage. |
 | K12 | Basse | Une invite commençant par « / » pouvait être prise pour une commande de `claude`. | ✅ Jamais en tête d'invite (et `--disable-slash-commands`). |
+
+### Trente-sixième passe (2026-12-20) : audit de nuit, trois relecteurs indépendants (décision 76)
+
+Trois relecteurs (Fable 5.2) sans le contexte de l'auteur, sur v0.56.7 : code du maître et paquets `code`/`debian`,
+consignes et orchestration (avec le connecteur de l'assistant), scripts d'installation. Constats vérifiés par l'auteur
+avant traitement. Hypothèses : le modèle d'une session de code est hostile (injection par le contenu du dépôt).
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| V1 | Haute | `/work` appartenait au compte de l'agent (Dockerfile `chown 65532 /work`) et la copie de root y vivait (`/work/origin.git`) : l'agent pouvait la renommer et poser à sa place un lien vers `/tmp` (à root, 1777, donc admis par le contrôle de propriété de git) contenant un dépôt dont il écrit la configuration (`url.*.insteadOf`, `http.proxy`, `protocol.ext`), lue ensuite par le git de root, hors du pare-feu, le jeton encore sur le disque. | ✅ Copie sous `$S/origin.git` (root, 700), `/work` rendu à root au démarrage (même sur une image ancienne), `protocol.ext.allow=never`. Test qui rejoue l'image d'avant (dossier à l'agent) et échouait avant. |
+| V2 | Moyenne | `--revoke` : `pkill -x sshd` ne touche pas `sshd-session` (OpenSSH 9.8+, Debian 13) : les connexions ouvertes du maître restaient. | ✅ `pkill -u <compte>`, comme `fleet-admin-host.sh`. Test. |
+| V3 | Moyenne | `fleet-install.sh` ne vérifiait que le début de la clé lue sur le maître avant de la citer (`'$pub'`) dans les commandes de root des autres machines ; les scripts en aval admettaient tout commentaire sans espace (guillemet, tabulation). | ✅ Ligne entière vérifiée, commentaire `[A-Za-z0-9@._-]`, partout. Test. |
+| V4 | Moyenne | `code/lead` sans moyen d'attendre (relancé puis déclaré bloqué, ou boucle coûteuse). | ✅ `code-wait` (décision 76). Test avec une doublure de docker. |
+| V5 | Moyenne | La CI de la branche poussée exécute ce que la session a écrit, avec les secrets d'Actions et hors de la liste réseau ; `github.com` dans la liste réseau d'un projet `client` permet d'envoyer son code ailleurs. | Guide du paquet : jeton sans « Workflows », pas de secrets pour `fleet/*`, pas de `github.com` pour un projet `client`. Refuser un push qui touche `.github/workflows` : à décider. |
+| V6 | Moyenne | Le maître donne le secret d'une commande à accord sans vérifier qu'il a lui-même donné l'accord (seul le process qui demande le vérifie) : un agent intermédiaire trafiqué l'obtient (menace K4). | Noté, changement de conception : le maître retiendrait ses accords (branche, programme, empreinte des arguments, courte durée). |
+| V7 | Moyenne | Configuration écrite par `fleet-master.sh` sans budget de jetons (« Budget: no limit ») ; 20 missions à la fois. | À décider par Fred (plafond par défaut). |
+| V8 | Moyenne | Le maître écoute sur `0.0.0.0:7700` sans pare-feu ; pas de sauvegarde de son état, pas de retour arrière du binaire ; scripts d'installation lus sur la branche de travail mobile, sans empreinte. | Noté, gestes de Fred et décisions (adresse de l'assistant, cible de sauvegarde, étiquette publiée). |
+| V9 | Basse | Jeton de lecture GitHub laissé dans `/root/fleet-setup/github-auth`. | ✅ Effacé à la sortie de `fleet-master.sh`. Test. |
+| V10 | Basse | Verrou de `code-start` à nom fixe ouvert avec troncature (`9>`). | ✅ `9>>`, refusé si c'est un lien. |
+| V11 | Basse | Compte de rebond : `port-forwarding` rouvre aussi `-R`. Jeton de l'assistant affiché au terminal. Unité systemd sans `ProtectSystem=strict`, `PrivateTmp`, etc. Règles de `security-rules.md` que les paquets du projet ne suivent pas (`code`, `debian` : conteneur, clé ssh écrite, `#!` avec argument). | Noté ; `-R` et l'unité à essayer sur une vraie machine avant de changer. |
 
 ### Trente-cinquième passe (2026-12-19) : les sessions derrière un hôte de rebond (décision 75)
 

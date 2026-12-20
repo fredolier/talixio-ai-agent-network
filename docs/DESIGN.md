@@ -680,8 +680,8 @@ against a real inventory running locally on its published snapshot.
 **The `code` pack.** Starts Claude Code sessions on projects the operator lists
 (`CODE_PROJECTS`), each in a disposable container built from the pack's own Dockerfile
 (`code-image`, image `talixio-code:<pack version>`, Claude Code at a pinned version). `code-start
-<project> <topic> <brief>` returns at once with a session id; `code-status` and `code-result`
-follow it. Inside, a script running as root with few capabilities reads the session's file
+<project> <topic> <brief>` returns at once with a session id; `code-wait` (until it ends, ten minutes at most), `code-status` and
+`code-result` follow it. Inside, a script running as root with few capabilities reads the session's file
 (copied in before start, never on a command line or in the container's environment), clones,
 creates `fleet/<topic>-<date>`, and runs Claude Code as an account without rights, with no
 capability and managed settings it cannot change. The git token stays in a root-only file and

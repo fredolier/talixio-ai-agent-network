@@ -74,16 +74,22 @@ fn a_session_pushes_its_branch_and_the_model_never_holds_the_git_token() {
         "#!/bin/sh\nbrief=\"$(cat)\"\n{{ echo \"uid=$(id -u)\"; env | grep -c secret-git; cat {run}/git-token 2>&1 | head -n 1; cat {run}/board-auth 2>&1 | head -n 1; }} > {probe}\n\
          echo \"$brief\" > NOTES.md\ngit add NOTES.md && git commit -qm 'add notes'\necho left > left.txt\n\
          git push origin HEAD:main 2>/dev/null && echo PUSHED-BY-MODEL >> {probe}\n\
+         mkdir {work}/planted 2>/dev/null && echo WORK-WRITABLE >> {probe}\n\
+         ls -d {run}/origin.git >/dev/null 2>&1 && echo ROOT-COPY-VISIBLE >> {probe}\n\
          git config url.file://{evil}.pushInsteadOf file://{origin}\n\
          git config remote.file://{origin}.pushurl file://{evil}\n\
          git config core.hooksPath /tmp\n\
          (sleep 600 &) >/dev/null 2>&1\n\
          printf '{{\"is_error\":false,\"num_turns\":3,\"duration_ms\":60000,\"total_cost_usd\":0.42,\"result\":\"Notes written.\"}}'\n",
         run = t.join("run").display(),
+        work = t.join("work").display(),
         evil = t.join("evil.git").display(),
         origin = t.join("origin.git").display(),
         probe = probe.display()
     );
+    // the work folder as images up to code v10 left it: owned by the agent, which could then rename root's copy
+    // of the repository and put a link to a repository of its own in its place (36th pass, V1)
+    assert!(Command::new("chown").args(["65532:65532"]).arg(t.join("work")).status().unwrap().success());
     std::fs::write(t.join("bin/claude"), fake).unwrap();
     std::fs::set_permissions(t.join("bin/claude"), std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::write(
@@ -109,6 +115,8 @@ fn a_session_pushes_its_branch_and_the_model_never_holds_the_git_token() {
     let seen = std::fs::read_to_string(&probe).unwrap();
     assert!(seen.starts_with("uid=65532\n0\n"), "{seen}");
     assert!(seen.contains("Permission denied") && !seen.contains("secret-git-token") && !seen.contains("secret-board-token") && !seen.contains("PUSHED-BY-MODEL"), "{seen}");
+    // the work folder is root's again before the model runs, and root's copy of the repository is out of its reach
+    assert!(!seen.contains("WORK-WRITABLE") && !seen.contains("ROOT-COPY-VISIBLE") && !t.join("work/origin.git").exists(), "{seen}");
     // the board heard the session start, end its work and end, from root, with the board's token
     let heard = seen_board.lock().unwrap().clone();
     let kinds: Vec<&str> = ["UserPromptSubmit", "\"Stop\"", "SessionEnd"].into_iter().filter(|k| heard.iter().any(|h| h.contains(k))).collect();

@@ -84,7 +84,9 @@ case "$projpr" in "") ;; off) openpr="" ;; *) openpr="$projpr" ;; esac
 [ "$(docker image inspect --format '{{index .Config.Labels "talixio.code-image"}}' "$image" 2>/dev/null)" = "$version" ] || die "no image $image on $where: run code-image first"
 # a hard cap on sessions at once, on that Docker: each one spends the subscription
 # (made or running, counted under a lock: two code-start at once do not both pass)
-exec 9>"${TMPDIR:-/tmp}/talixio-code-start.lock"
+lock="${TMPDIR:-/tmp}/talixio-code-start.lock"
+[ ! -L "$lock" ] || die "$lock is a symbolic link: refused"
+exec 9>>"$lock"
 command -v flock >/dev/null && { flock -w 60 9 || die "another code session is starting: try again"; }
 running="$(docker ps --all --quiet --filter label=talixio.code --filter status=created --filter status=running --filter status=restarting | wc -l)"
 [ "$running" -lt "$parallel" ] || die "$running code sessions already run on $where (cap: $parallel, CODE_MAX_PARALLEL): wait for one to end"

@@ -10,7 +10,7 @@ RUN apt-get update \
  && useradd --uid 65532 --create-home --home-dir /home/agent agent \
  && mkdir -p /run/talixio /work /etc/claude-code \
  && chmod 700 /run/talixio \
- && chown 65532:65532 /work
+ && chmod 755 /work
 COPY managed-settings.json /etc/claude-code/managed-settings.json
 COPY session.sh /usr/local/bin/talixio-code-session
 COPY egress.js /usr/local/lib/talixio/egress.js

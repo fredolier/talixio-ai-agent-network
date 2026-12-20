@@ -21,7 +21,7 @@ if [ "${1:-}" = --revoke ]; then
     [ "$(id -u)" = 0 ] || die "run as root"
     home="$(getent passwd "$ACCOUNT" | cut -d: -f6)" || { echo "no account $ACCOUNT here: nothing to revoke"; exit 0; }
     [ -f "$home/.ssh/authorized_keys" ] && : > "$home/.ssh/authorized_keys"
-    pkill -u "$ACCOUNT" -x sshd 2>/dev/null || true   # the connections going through now
+    pkill -u "$ACCOUNT" 2>/dev/null || true   # the connections going through now
     echo "ok: the master can no longer go through this host."
     echo "To let it back: sudo bash $0 '<its public key>' --to <address> (a new key from the master, if this one may have leaked)."
     exit 0
@@ -39,7 +39,7 @@ done
 
 say "Checks"
 [ "$(id -u)" = 0 ] || die "run as root"
-[[ "$key" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]{60,}(\ [^\ ]+)?$ ]] || die "give the master's public key, the line fleet-master.sh printed (ssh-ed25519 AAAA…)"
+[[ "$key" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]{60,}(\ [A-Za-z0-9@._-]+)?$ ]] || die "give the master's public key, the line fleet-master.sh printed (ssh-ed25519 AAAA…)"
 [[ "$to" =~ ^([0-9]{1,3}(\.[0-9]{1,3}){3}|[A-Za-z0-9][A-Za-z0-9.-]{0,252})(:([0-9]{1,5}))?$ ]] \
     || die "--to: the sessions machine's address as this host reaches it (10.10.20.10, or 10.10.20.10:2222)"
 to_host="${BASH_REMATCH[1]}"; to_port="${BASH_REMATCH[4]:-22}"
