@@ -12,7 +12,7 @@
 # A private repository: TALIXIO_GITHUB_TOKEN=github_pat_… (read only), see below.
 set -euo pipefail
 
-NEED="0.56.7"                       # the first version with every pack this setup installs (code v10: iptables by its full path)
+NEED="0.57.0"                       # the first version with every pack this setup installs (code v12: code-wait, root's git copy out of /work)
 REPO="${TALIXIO_REPO:-fredolier/talixio-ai-agent-network}"   # owner/name
 # A private repository: TALIXIO_GITHUB_TOKEN, a fine-grained token with Contents: Read on it alone (fleet-install.sh
 # passes it on standard input). It goes to api.github.com and to git over https, from a file or the environment, never
@@ -84,6 +84,7 @@ else
     if [ -n "${TALIXIO_GITHUB_TOKEN:-}" ]; then
         (umask 077 && printf 'Authorization: Bearer %s\n' "$TALIXIO_GITHUB_TOKEN" > "$SETUP/github-auth")
         auth=(-H @"$SETUP/github-auth")
+        trap 'rm -f "$SETUP/github-auth"' EXIT   # the read token does not stay on the master's disk
     fi
     latest="$(curl -fsSL "${auth[@]}" "https://api.github.com/repos/$REPO/releases/latest" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))' 2>/dev/null || true)"
     if [ -n "$latest" ] && newer_or_same "$latest" "$NEED"; then
@@ -128,9 +129,13 @@ else
 name = "fleet"
 role = "orchestrator"
 instructions = """
-You lead the person's agent team. Give each mission to a specialised agent with the fewest rights it needs,
-follow it, and report what was done with its evidence. Code goes through the code pack's sessions,
-never through you.
+You lead the person's agent team. Give each mission to one specialised child (a role from the installed list,
+the fewest rights it needs), named after the mission, and follow it; never do the work yourself. Code goes through
+a code/lead child and its sessions, never through you. Check a child's evidence before you close a mission.
+Close every mission of the API with finish_api_mission: the outcome, what was done, its evidence, and what the
+person must do next. When a right, a secret or a decision is missing, close it as impossible and say what would
+unblock it: never work around it. Spending money, publishing outside a standing objective, deleting and merging
+belong to the person.
 """
 # reachable by the assistant on the local network; never open this port to the internet
 listen = "0.0.0.0:7700"

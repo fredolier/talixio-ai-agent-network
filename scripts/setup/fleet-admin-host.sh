@@ -46,7 +46,7 @@ while [ $# -gt 0 ]; do
 done
 
 say "Checks"
-[[ "$key" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]{60,}(\ [^\ ]+)?$ ]] || die "give the master's public key for this machine (ssh-ed25519 AAAA…)"
+[[ "$key" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]{60,}(\ [A-Za-z0-9@._-]+)?$ ]] || die "give the master's public key for this machine (ssh-ed25519 AAAA…)"
 if [ -n "$from" ]; then
     [[ "$from" =~ ^[0-9a-fA-F.:/]{3,45}$ ]] || die "--from takes an IP address or a network (192.0.2.10, 192.0.2.0/24)"
 fi

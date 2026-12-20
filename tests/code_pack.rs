@@ -72,23 +72,29 @@ fn a_session_pushes_its_branch_and_the_model_never_holds_the_git_token() {
     let probe = t.join("probe/probe.txt");
     let fake = format!(
         "#!/bin/sh\nbrief=\"$(cat)\"\n{{ echo \"uid=$(id -u)\"; env | grep -c secret-git; cat {run}/git-token 2>&1 | head -n 1; cat {run}/board-auth 2>&1 | head -n 1; }} > {probe}\n\
-         echo \"$brief\" > NOTES.md\ngit add NOTES.md && git -c user.name=a -c user.email=a@a commit -qm 'add notes'\necho left > left.txt\n\
+         echo \"$brief\" > NOTES.md\ngit add NOTES.md && git commit -qm 'add notes'\necho left > left.txt\n\
          git push origin HEAD:main 2>/dev/null && echo PUSHED-BY-MODEL >> {probe}\n\
+         mkdir {work}/planted 2>/dev/null && echo WORK-WRITABLE >> {probe}\n\
+         ls -d {run}/origin.git >/dev/null 2>&1 && echo ROOT-COPY-VISIBLE >> {probe}\n\
          git config url.file://{evil}.pushInsteadOf file://{origin}\n\
          git config remote.file://{origin}.pushurl file://{evil}\n\
          git config core.hooksPath /tmp\n\
          (sleep 600 &) >/dev/null 2>&1\n\
          printf '{{\"is_error\":false,\"num_turns\":3,\"duration_ms\":60000,\"total_cost_usd\":0.42,\"result\":\"Notes written.\"}}'\n",
         run = t.join("run").display(),
+        work = t.join("work").display(),
         evil = t.join("evil.git").display(),
         origin = t.join("origin.git").display(),
         probe = probe.display()
     );
+    // the work folder as images up to code v10 left it: owned by the agent, which could then rename root's copy
+    // of the repository and put a link to a repository of its own in its place (36th pass, V1)
+    assert!(Command::new("chown").args(["65532:65532"]).arg(t.join("work")).status().unwrap().success());
     std::fs::write(t.join("bin/claude"), fake).unwrap();
     std::fs::set_permissions(t.join("bin/claude"), std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::write(
         t.join("run/session.env"),
-        format!("CODE_REPO_URL=file://{}\nCODE_BRANCH=fleet/notes-1\nCODE_MAX_MINUTES=2\nCODE_GIT_TOKEN=secret-git-token\nCLAUDE_CODE_OAUTH_TOKEN=secret-claude\nCODE_SESSION=cs-0123456789ab\nCODE_PROJECT=notes\nCODE_BOARD_URL=http://127.0.0.1:{board_port}\nCODE_BOARD_TOKEN=secret-board-token\n", origin.display()),
+        format!("CODE_REPO_URL=file://{}\nCODE_BRANCH=fleet/notes-1\nCODE_MAX_MINUTES=2\nCODE_GIT_TOKEN=secret-git-token\nCLAUDE_CODE_OAUTH_TOKEN=secret-claude\nCODE_SESSION=cs-0123456789ab\nCODE_PROJECT=notes\nCODE_BOARD_URL=http://127.0.0.1:{board_port}\nCODE_BOARD_TOKEN=secret-board-token\nCODE_GIT_EMAIL=fred@example.org\n", origin.display()),
     )
     .unwrap();
     std::fs::write(t.join("run/brief.md"), "Write the notes.\n").unwrap();
@@ -109,6 +115,8 @@ fn a_session_pushes_its_branch_and_the_model_never_holds_the_git_token() {
     let seen = std::fs::read_to_string(&probe).unwrap();
     assert!(seen.starts_with("uid=65532\n0\n"), "{seen}");
     assert!(seen.contains("Permission denied") && !seen.contains("secret-git-token") && !seen.contains("secret-board-token") && !seen.contains("PUSHED-BY-MODEL"), "{seen}");
+    // the work folder is root's again before the model runs, and root's copy of the repository is out of its reach
+    assert!(!seen.contains("WORK-WRITABLE") && !seen.contains("ROOT-COPY-VISIBLE") && !t.join("work/origin.git").exists(), "{seen}");
     // the board heard the session start, end its work and end, from root, with the board's token
     let heard = seen_board.lock().unwrap().clone();
     let kinds: Vec<&str> = ["UserPromptSubmit", "\"Stop\"", "SessionEnd"].into_iter().filter(|k| heard.iter().any(|h| h.contains(k))).collect();
@@ -120,6 +128,9 @@ fn a_session_pushes_its_branch_and_the_model_never_holds_the_git_token() {
     // the script pushed the session's branch, with the model's commit and what it left
     let log = git(&origin, &["log", "--oneline", "fleet/notes-1"]);
     assert!(log.contains("add notes") && log.contains("work left uncommitted"), "{log}");
+    // at the project's address (rule email=…), the model's commit and the script's
+    let authors = git(&origin, &["log", "--format=%an <%ae>", "fleet/notes-1"]);
+    assert_eq!(authors.lines().filter(|l| *l == "Talixio Fleet <fred@example.org>").count(), 2, "{authors}");
     assert_eq!(git(&origin, &["rev-list", "--count", "main"]).trim(), "1", "main is untouched");
     // the model's git configuration did not steer root's push
     assert!(git(&evil, &["for-each-ref"]).trim().is_empty(), "the push went where the model said");
@@ -148,6 +159,8 @@ fn a_session_pushes_its_branch_and_the_model_never_holds_the_git_token() {
     assert!(out.status.success() && printed.contains("pushed to fleet/notes-1"), "{printed}\n{}", String::from_utf8_lossy(&out.stderr));
     let after = git(&origin, &["log", "--format=%H %s", "fleet/notes-1"]);
     assert!(after.lines().any(|l| l.starts_with(before.trim())) && after.lines().count() > 3, "the branch went on from where it was: {after}");
+    // without an address, the default one
+    assert!(git(&origin, &["log", "-1", "--format=%an <%ae>", "fleet/notes-1"]).contains("Talixio Fleet <fleet@talixio.invalid>"));
     assert_eq!(git(&origin, &["show", "fleet/notes-1:NOTES.md"]).trim(), "Write the notes again, longer.");
 }
 

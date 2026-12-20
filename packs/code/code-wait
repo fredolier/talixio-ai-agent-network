@@ -1,0 +1,26 @@
+#!/bin/bash
+# Waits until a code session ends, ten minutes at most, then says where it stands: the code/lead
+# role follows a session that lasts minutes to hours without polling code-status in a loop (each
+# poll costs a model call over the whole conversation) and without ending its turn (it would be
+# nudged, then reported as stuck, while the session still runs).
+# Usage: code-wait <session id>
+ME=code-wait
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+[ $# -eq 1 ] || die "usage: code-wait <session id>"
+session_id "$1"
+name="talixio-code-$1"
+# tests only (tests/code_start.rs): a shorter wait. The master never passes it (spawn::SAFE_ENV).
+limit=600; step=30
+[[ "${TALIXIO_CODE_WAIT:-}" =~ ^[0-9]{1,3}$ ]] && { limit="$TALIXIO_CODE_WAIT"; step=1; }
+end=$((SECONDS + limit))
+while :; do
+    state="$(docker inspect --format '{{.State.Status}}' "$name" 2>/dev/null)" || die "no session $1 on $where"
+    case "$state" in
+        created|running|restarting|paused) ;;
+        *) echo "session $1 has ended ($state): read it with code-result $1" | plain; exit 0 ;;
+    esac
+    [ "$SECONDS" -lt "$end" ] || break
+    sleep "$step"
+done
+echo "session $1 is still $state after $((limit / 60)) minutes: call code-wait $1 again (or report to your parent if the objective's time is spent)" | plain
+docker logs --tail 5 "$name" 2>&1 | cut -c1-300 | plain

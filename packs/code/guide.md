@@ -29,11 +29,13 @@ objective into sessions, follows them and reports the branches to review.
 
 1. On a machine for sessions (Docker installed, nothing else of value): an account that may use
    Docker, and its ssh key.
-2. A git token that can push branches of the projects, and protected main branches.
+2. A git token that can push branches of the projects, and protected main branches. Leave out the
+   "Workflows" permission, and give no Actions secrets to `fleet/*` branches or their pull requests:
+   CI runs what the session wrote, with those secrets and outside the session's network list.
 3. A Claude Code token: `claude setup-token` on your own machine.
 4. Install the pack (`talixio-agent pack install code`), restart the master.
 5. On the master, page "Secrets", for the commands `code/code-start` (all three secrets) and
-   `code/code-image`, `code/code-status`, `code/code-result` (the first only):
+   `code/code-image`, `code/code-status`, `code/code-wait`, `code/code-result` (the first only):
    - `CODE_SSH_KEY`: the private key, base64 on one line (or `this-machine` for trials on the
      master's own Docker), with `CODE_SSH_HOST` (`user@host[:port]`) and `CODE_SSH_HOSTKEY`
      (`ssh-ed25519 AAAA…` from `ssh-keyscan`). A machine the master cannot reach directly (a container behind its
@@ -49,7 +51,7 @@ objective into sessions, follows them and reports the branches to review.
      projects' briefs), `europe` (the owner's rule that this code stays in Europe: `code-start`
      refuses it, since Claude Code runs at Anthropic, outside Europe), `max=N` (sessions at once on
      this project), `pr=draft|ready|off` (overrides `CODE_OPEN_PR`), `gitlab` (a self-hosted
-     GitLab: merge requests instead of pull requests; `gitlab.com` is recognised alone). Example:
+     GitLab: merge requests instead of pull requests; `gitlab.com` is recognised alone), `email=you@example.com` (the address of the sessions' commits, so that the forge ties them to that account; the name stays Talixio Fleet, the default address fleet@talixio.invalid). Example:
      `site=https://github.com/me/site;acme=https://gitlab.com/me/acme|client|max=1|pr=draft`.
      `code-status` without an id lists the projects and their rules.
    - Optional: `CODE_BOARD_URL` (the assistant's https address) and `CODE_BOARD_TOKEN` (a token
@@ -66,6 +68,9 @@ objective into sessions, follows them and reports the branches to review.
      the session script, opens tunnels to those hosts only (package managers follow `HTTPS_PROXY`).
      The container gets `NET_ADMIN`, for its own network only. Without the list, the network is open.
      A session that needs a host you did not list says so in its result (`network: refused`).
+     For a `client` project, leave `github.com` and `codeload.github.com` out of the list: with them,
+     a misled session could push the client's code to any repository with a token it was handed.
+     Root clones and pushes outside the proxy, so the session does not need them.
    Give them to the role `code/lead` (and the master if it should start sessions itself).
 6. Have the master run `code-image` once per release of the pack.
 

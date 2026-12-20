@@ -7,6 +7,46 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.57.0"
+date = "2026-12-20"
+title = "Audit de nuit : la copie git des sessions, l'attente des sessions"
+summary = "Trente-sixième passe de sécurité (trois relecteurs indépendants) : la copie git de root quitte le dossier de l'agent ; code/lead attend une session avec code-wait au lieu d'être relancé puis déclaré bloqué."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Paquet `code` v12 : la copie du dépôt que root pousse quitte `/work` (le dossier appartenait au compte de l'agent, qui pouvait la renommer et mettre à sa place un lien vers un dépôt dont il écrit la configuration, lue ensuite par le git de root qui tient le jeton). Elle est sous `/run/talixio` ; `/work` redevient à root ; `protocol.ext` interdit au git de root. Test qui rejoue l'attaque."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Commande `code-wait <session>` : attend la fin d'une session, dix minutes au plus. `code/lead` ne s'arrêtait plus sans conclure (relancé trois fois puis déclaré « impossible » pendant que la session tournait) et n'appelle plus `code-status` en boucle."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Installation : la clé publique lue sur le maître est vérifiée en entier avant d'être citée dans les commandes de root des autres machines ; `--revoke` coupe toutes les connexions du compte (`sshd-session` sur OpenSSH 9.8 et plus) ; le jeton de lecture GitHub ne reste pas sur le disque du maître ; verrou de `code-start` ouvert sans troncature et refusé s'il est un lien."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Consignes du maître écrites par `fleet-master.sh` (nouvelle installation seulement) : un enfant par mission, preuve vérifiée, fermeture de chaque mission de l'API, « impossible » plutôt que contourner, argent, publications hors objectif, suppressions et fusions à la personne. Guide du paquet `code` : jeton sans permission « Workflows », pas de secrets d'Actions pour `fleet/*`, pas de `github.com` dans la liste réseau d'un projet `client`."
+
+[[release.changes]]
+kind = "attention"
+text = "Après la mise à jour (relancer `fleet-master.sh`, qui exige 0.57.0, puis `fleet-secrets.sh` pour le secret de `code-wait` et confirmer celui de `code-start`), écrire « run code-image » dans la discussion du maître. Les consignes d'un maître déjà installé ne changent pas : les reprendre de `fleet-master.sh` à la main si voulu."
+
+[[release]]
+version = "0.56.8"
+date = "2026-12-19"
+title = "L'adresse des commits des sessions"
+summary = "Une règle de projet donne l'adresse des commits d'une session, pour que la forge les rattache au bon compte."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `code` v11 : la règle de projet `email=…` dans `CODE_PROJECTS` (`demo=https://github.com/moi/demo|email=moi@exemple.fr`) donne l'adresse des commits d'une session, ceux de Claude Code comme celui du travail laissé ; le nom reste Talixio Fleet. Sans elle : fleet@talixio.invalid, comme avant. Une règle plutôt qu'une variable : `code-start` a déjà ses 12 variables."
+
+[[release.changes]]
+kind = "attention"
+text = "Nouvelle image : relancer `fleet-master.sh` (il exige 0.56.8), puis « run code-image »."
+
+[[release]]
 version = "0.56.7"
 date = "2026-12-19"
 title = "Le pare-feu des sessions de code"
