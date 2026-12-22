@@ -7,6 +7,16 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.57.1"
+date = "2026-12-23"
+title = "L'objectif visibilité : les secrets de publication par le script"
+summary = "fleet-secrets.sh donne aussi les secrets du paquet publish (LinkedIn, site, statistiques du site) au seul rôle publish/publisher, avec les réglages de chaque commande."
+
+[[release.changes]]
+kind = "amélioration"
+text = "`fleet-secrets.sh` lit dans `fleet.env` les champs facultatifs `PUBLISH_LINKEDIN_TOKEN`/`PUBLISH_LINKEDIN_AUTHOR`, `PUBLISH_SITE_SECRET`/`PUBLISH_SITE_URL` (webhook et publication directe par défaut), `PUBLISH_SITE_STATS_TOKEN`/`PUBLISH_SITE_STATS_URL` et `PUBLISH_DRY_RUN` : chaque secret va au seul rôle `publish/publisher`. Plus de saisie à la main sur la page Secrets pour l'objectif visibilité de l'assistant."
+
+[[release]]
 version = "0.57.0"
 date = "2026-12-20"
 title = "Audit de nuit : la copie git des sessions, l'attente des sessions"
