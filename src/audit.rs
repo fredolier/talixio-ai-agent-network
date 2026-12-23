@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::node::Node;
-use crate::protocol::{ActivityEvent, NodeInfo};
+use crate::protocol::{ActivityEvent, NodeInfo, ReportKind};
 
 fn text<'a>(input: &'a Value, key: &str) -> Result<&'a str, String> {
     input[key].as_str().filter(|s| !s.trim().is_empty()).ok_or_else(|| format!("missing parameter: {key}"))
@@ -95,8 +95,8 @@ pub fn indicators(tree: &NodeInfo, events: Option<&[ActivityEvent]>, from: Optio
                         "error" => c.errors += 1,
                         "tool_error" => c.tool_errors += 1,
                         "report" if e.text.starts_with("question au parent") => c.questions += 1,
-                        "report" if e.text.starts_with("mission accomplie") => c.achieved += 1,
-                        "report" if e.text.starts_with("mission impossible") => c.impossible += 1,
+                        "report" if ReportKind::closing(&e.text) == Some(ReportKind::Achieved) => c.achieved += 1,
+                        "report" if ReportKind::closing(&e.text) == Some(ReportKind::Impossible) => c.impossible += 1,
                         _ => {}
                     }
                 }

@@ -108,3 +108,44 @@ async fn a_scoped_token_opens_its_scope_and_nothing_more() {
     }
     assert_eq!(api.call(&read, "GET", "/api/tree", None).await.0, StatusCode::UNAUTHORIZED);
 }
+
+/// Every route `src/api.rs` declares, as (method, path) with its placeholders filled.
+fn declared_routes() -> Vec<(&'static str, String)> {
+    let source = include_str!("../src/api.rs");
+    let mut routes = vec![];
+    for line in source.lines().filter(|l| l.contains(".route(\"/api/")) {
+        let path = line.split('"').nth(1).unwrap();
+        let handlers = &line[line.find(path).unwrap() + path.len()..];
+        let path: String = path.split('/').map(|part| if part.starts_with('{') { "1" } else { part }).collect::<Vec<_>>().join("/");
+        for (method, call) in [("GET", "get("), ("POST", "post(")] {
+            if handlers.contains(call) {
+                routes.push((method, path.clone()));
+            }
+        }
+    }
+    routes
+}
+
+/// A route added without its `authorize` call would be open to anyone who reaches the port: the
+/// list is read from the code, so a new one is checked the day it is written.
+#[tokio::test]
+async fn every_api_route_refuses_whoever_has_no_token() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (node, _inbox, api) = start(tmp.path()).await;
+    let read = access::add(&node.state_dir, "assistant-read", Scope::Read).unwrap();
+    let routes = declared_routes();
+    assert!(routes.len() >= 40, "the routes are not read any more from src/api.rs: {}", routes.len());
+    for (method, path) in routes {
+        if path == "/api/health" {
+            continue; // says only that the master is up
+        }
+        let (status, body) = api.call("", method, &path, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path} without a token: {body}");
+        let (status, body) = api.call("not-a-token", method, &path, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path} with an unknown token: {body}");
+        if method == "POST" {
+            let (status, body) = api.call(&read, method, &path, None).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path} with a token that only reads: {body}");
+        }
+    }
+}

@@ -11,11 +11,11 @@ checks the result. Each script is safe to run again.
 
 | Where | Command | What it does |
 |---|---|---|
-| master (root) | `bash fleet-master.sh` | installs talixio-agent 0.57.0 or newer (`--from-source` builds it when no such release is published), writes and checks a configuration, installs the service and the packs `code`, `assistant`, `watch`, `oversight`, `publish`, `infra`, `prospect`, `staffing`, makes the sessions' ssh key and the assistant's token, and prints what to copy |
+| master (root) | `bash fleet-master.sh` | installs talixio-agent 0.57.3 or newer (`--from-source` builds it when no such release is published), writes and checks a configuration, installs the service and the packs `code`, `assistant`, `watch`, `oversight`, `publish`, `infra`, `prospect`, `staffing`, makes the sessions' ssh key and the assistant's token, and prints what to copy |
 | sessions' machine (root) | `bash fleet-sessions-host.sh '<key>'` | Docker, an account `fleet` that may use it, the master's key (`--from <address>` to accept it from one address only), ssh by key only, a first container; prints `CODE_SSH_HOST`, `CODE_SSH_HOSTKEY` and how many sessions fit |
 | sessions' machine (root) | `bash fleet-measure.sh [minutes]` | while sessions work: what each weighs (CPU, memory) and the machine, every 10 s, then the `CODE_MAX_PARALLEL` it holds; reads only |
 | sessions' machine (root) | `bash fleet-sessions-host.sh --revoke` | withdraws the master's key and stops the sessions running there (run the script again with a key to let it back) |
-| master (root) | `bash fleet-secrets.sh` | reads `/root/fleet-setup/fleet.env` (model: `fleet.env.example`) and saves each secret on the master, tied to its command and role, through the API on the loopback |
+| master (root) | `bash fleet-secrets.sh` | reads `/root/fleet-setup/fleet.env` (model: `fleet.env.example`) and saves each secret on the master, tied to its command and role, through the API on the loopback (the code sessions, and when filled the library, infrastructure and publish packs) |
 | master (root) | `bash fleet-check.sh` | checks the service, version, packs, the assistant's token, a connected model, the secrets, ssh and Docker on the sessions' machine (host key checked), the sessions' image, and for each GitHub project that the token reads and may push and that the main branch is protected; changes nothing |
 
 What stays by hand: a model provider on the master's interface, the three values in the assistant,
@@ -28,7 +28,7 @@ good place), `fleet-install.sh` runs the scripts above on each machine, in order
 from what they print:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/fredolier/talixio-ai-agent-network/claude/festive-einstein-nmuytx/scripts/setup/fleet-install.sh
+curl -fsSLO https://raw.githubusercontent.com/fredolier/talixio-ai-agent-network/main/scripts/setup/fleet-install.sh
 bash fleet-install.sh --master root@192.168.1.20 --sessions root@203.0.113.7 --from auto \
     --admin local --projects 'demo=https://github.com/me/demo'
 ```
@@ -70,7 +70,7 @@ When the repository is private, anonymous downloads stop working. Create a fine-
 ```bash
 read -r -s -p "GitHub read token: " TALIXIO_GITHUB_TOKEN; echo; export TALIXIO_GITHUB_TOKEN
 curl -fsSL -H "Authorization: Bearer $TALIXIO_GITHUB_TOKEN" -H 'Accept: application/vnd.github.raw' -o fleet-install.sh \
-    "https://api.github.com/repos/fredolier/talixio-ai-agent-network/contents/scripts/setup/fleet-install.sh?ref=claude/festive-einstein-nmuytx"
+    "https://api.github.com/repos/fredolier/talixio-ai-agent-network/contents/scripts/setup/fleet-install.sh?ref=main"
 bash fleet-install.sh --master root@192.168.1.20 --sessions root@203.0.113.7 --from auto
 ```
 
@@ -78,7 +78,8 @@ bash fleet-install.sh --master root@192.168.1.20 --sessions root@203.0.113.7 --f
   API. The token goes to api.github.com only (and to git over https for `--from-source`), never to the storage the API
   redirects a download to, and never on a command line of theirs; `fleet-install.sh` hands it to the master on ssh's
   standard input. (The `curl` above is yours: type it in a shell whose history you keep to yourself.)
-- `TALIXIO_REPO=owner/name` names the repository, for a fork or after a rename.
+- `TALIXIO_REPO=owner/name` names the repository, for a fork or after a rename. `FLEET_BRANCH=<branch>` reads the scripts
+  (and builds, with `--from-source`) from another branch than `main`, the published one.
 - This token only reads. The git token of the `code` pack (`CODE_GIT_TOKEN`) is another one, that writes branches.
 - If a machine that holds it is lost, revoke the token on GitHub.
 

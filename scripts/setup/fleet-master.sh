@@ -12,12 +12,12 @@
 # A private repository: TALIXIO_GITHUB_TOKEN=github_pat_… (read only), see below.
 set -euo pipefail
 
-NEED="0.57.0"                       # the first version with every pack this setup installs (code v12: code-wait, root's git copy out of /work)
+NEED="0.57.3"                       # the first version with every pack this setup installs (publish v4; code v12: code-wait); an older master is updated
 REPO="${TALIXIO_REPO:-fredolier/talixio-ai-agent-network}"   # owner/name
 # A private repository: TALIXIO_GITHUB_TOKEN, a fine-grained token with Contents: Read on it alone (fleet-install.sh
 # passes it on standard input). It goes to api.github.com and to git over https, from a file or the environment, never
 # on a command line.
-BRANCH="${FLEET_BRANCH:-claude/festive-einstein-nmuytx}"   # for --from-source
+BRANCH="${FLEET_BRANCH:-main}"   # for --from-source
 PACKS=(code assistant watch oversight publish infra prospect staffing debian)
 SETUP=/root/fleet-setup
 EXE=/opt/talixio/talixio-agent

@@ -7,6 +7,52 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.57.3"
+date = "2026-12-23"
+title = "Un code commun pour les publications"
+summary = "Les commandes du paquet `publish` partagent un même module, et le code des outils des agents est rangé par sujet. Mêmes commandes, mêmes règles."
+
+[[release.changes]]
+kind = "attention"
+text = "Les secrets des commandes des paquets `publish`, `infra`, `debian` et `inventory` sont à confirmer après la mise à jour, comme à chaque changement d'une commande : relancer `fleet-secrets.sh`, ou les ouvrir et les enregistrer dans la page « Secrets ». Une image d'agent construite avec l'un de ces paquets est à reconstruire."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Le module partagé par les commandes d'un paquet (`lib.py`) est vérifié à chaque lancement avec la commande elle-même : modifié, remplacé par un lien ou retiré, il la fait refuser."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Paquet `publish` v4 : lecture du texte, journal, plafond du jour, essai à blanc et envoi sont écrits une fois (`lib.py`) au lieu de cinq. Un `PUBLISH_MAX_PER_DAY` qui n'est pas un nombre est refusé partout (LinkedIn et le site reprenaient 2 sans le dire)."
+
+[[release]]
+version = "0.57.2"
+date = "2026-12-23"
+title = "Après la revue du code"
+summary = "L'installation lit la branche publiée, et les textes et versions partagés ne sont plus écrits qu'une fois. Rien ne change à l'usage."
+
+[[release.changes]]
+kind = "correction"
+text = "`fleet-install.sh` et `fleet-master.sh` lisent les scripts (et les sources, avec `--from-source`) sur `main`, la branche publiée, au lieu d'une branche de travail. `FLEET_BRANCH` en nomme une autre."
+
+[[release.changes]]
+kind = "correction"
+text = "La liste des modèles d'Anthropic est demandée avec la même version de l'API que les appels aux modèles."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Un test lit toutes les routes de l'API dans le code et vérifie que chacune refuse un appel sans jeton, avec un jeton inconnu, et toute écriture avec un jeton de lecture. Il n'a trouvé aucune route ouverte."
+
+[[release]]
+version = "0.57.1"
+date = "2026-12-23"
+title = "L'objectif visibilité : les secrets de publication par le script"
+summary = "fleet-secrets.sh donne aussi les secrets du paquet publish (LinkedIn, site, statistiques du site) au seul rôle publish/publisher, avec les réglages de chaque commande."
+
+[[release.changes]]
+kind = "amélioration"
+text = "`fleet-secrets.sh` lit dans `fleet.env` les champs facultatifs `PUBLISH_LINKEDIN_TOKEN`/`PUBLISH_LINKEDIN_AUTHOR`, `PUBLISH_SITE_SECRET`/`PUBLISH_SITE_URL` (webhook et publication directe par défaut), `PUBLISH_SITE_STATS_TOKEN`/`PUBLISH_SITE_STATS_URL` et `PUBLISH_DRY_RUN` : chaque secret va au seul rôle `publish/publisher`. Plus de saisie à la main sur la page Secrets pour l'objectif visibilité de l'assistant."
+
+[[release]]
 version = "0.57.0"
 date = "2026-12-20"
 title = "Audit de nuit : la copie git des sessions, l'attente des sessions"

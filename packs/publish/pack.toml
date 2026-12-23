@@ -4,7 +4,7 @@
 # fixes: who posts and where (secrets and settings of these commands alone, never an agent's), a cap
 # a day per channel, never the same text twice, and a journal of what went out.
 name = "publish"
-version = "3"
+version = "4"
 description = "Publish on LinkedIn, Mastodon, Bluesky and the person's site, and send the newsletter to the people who asked for it. Autonomous within a cap a day, never the same text twice, every publication journaled."
 guide = "guide.md"
 

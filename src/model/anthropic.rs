@@ -7,7 +7,8 @@ use serde_json::{json, Value};
 use super::{post_json, Block, Message, ModelRequest, ModelResponse, Role, Usage};
 use crate::config::ModelConfig;
 
-const API_VERSION: &str = "2026-10-21";
+/// The version of the API every call to Anthropic names (the models' list in `connect` too).
+pub const API_VERSION: &str = "2026-10-21";
 const FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
 /// Modèles dont les filtres de sécurité peuvent décliner une requête, et qui acceptent
 /// qu'un autre modèle prenne alors le relais côté serveur.

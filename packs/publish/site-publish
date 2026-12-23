@@ -1,41 +1,15 @@
-#!/usr/bin/python3 -I
+#!/usr/bin/python3 -IB
 """Publishes one article on the person's site: a WordPress site (REST API, application password)
 or any site that takes a signed JSON webhook (a small endpoint of the site's own CMS).
 The text is the caller's (a Markdown file it may read, first line "# Title"); the site, the account
 and the secret are the operator's. Publishing is autonomous (the person's rule for LinkedIn and the
 site), within a cap a day; the same text is never published twice. Each article goes to the journal.
 Usage: site-publish <markdown file>"""
-import base64, fcntl, hashlib, hmac, html, json, os, re, stat, sys, time, urllib.error, urllib.request
+import base64, hashlib, hmac, html, json, os, re, sys, time
+sys.path.append(os.path.dirname(os.path.realpath(__file__)))
+from lib import Journal, answer_json, per_day, post, read_text, rehearsal, stop, web_link
 
-NAME = "site-publish"
 MAX_FILE = 256 * 1024
-
-
-def stop(why):
-    sys.exit(f"{NAME}: {why}")
-
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
-
-
-def read_text(path):
-    try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    except OSError:
-        stop("the file cannot be opened (a link is refused)")
-    if not stat.S_ISREG(os.fstat(fd).st_mode):
-        stop("not a plain file")
-    with os.fdopen(fd, "rb") as f:
-        data = f.read(MAX_FILE + 1)
-    if len(data) > MAX_FILE:
-        stop(f"the file is larger than {MAX_FILE >> 10} KiB")
-    try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError:
-        stop("not a text file")
-    return "".join(c if c.isprintable() or c == "\n" else " " for c in text.replace("\r\n", "\n").replace("\t", "    ")).strip()
 
 
 def inline(s):
@@ -79,31 +53,6 @@ def to_html(md):
     return "\n".join(out)
 
 
-def journal(kind, digest):
-    folder = os.environ.get("PUBLISH_STATE_DIR") or os.path.join(os.environ.get("HOME") or "/tmp", ".talixio-publish")
-    os.makedirs(folder, mode=0o700, exist_ok=True)
-    f = open(os.path.join(folder, "journal.jsonl"), "a+", encoding="utf-8")
-    fcntl.flock(f, fcntl.LOCK_EX)
-    f.seek(0)
-    lines = []
-    for line in f.read().splitlines()[-2000:]:
-        try:
-            lines.append(json.loads(line))
-        except ValueError:
-            pass
-    day = time.strftime("%Y-%m-%d", time.gmtime())
-    if any(e.get("sha256") == digest for e in lines):
-        stop("this very text was already published: nothing is published twice")
-    today = sum(1 for e in lines if e.get("kind") == kind and str(e.get("at", "")).startswith(day))
-    try:
-        cap = int(os.environ.get("PUBLISH_MAX_PER_DAY", "2"))
-    except ValueError:
-        cap = 2
-    if today >= cap:
-        stop(f"{today} {kind} article(s) already today, the cap the operator set (PUBLISH_MAX_PER_DAY={cap}): try tomorrow")
-    return f
-
-
 if len(sys.argv) != 2:
     stop("usage: site-publish <markdown file>")
 kind, url, secret = os.environ.get("PUBLISH_SITE_KIND", "wordpress").lower(), os.environ.get("PUBLISH_SITE_URL", "").rstrip("/"), os.environ.get("PUBLISH_SITE_SECRET", "")
@@ -119,7 +68,7 @@ if not re.fullmatch(r"https://[a-z0-9.-]+\.[a-z]{2,}(:\d{1,5})?(/[\x21-\x7e]*)?|
 user = os.environ.get("PUBLISH_SITE_USER", "")
 if kind == "wordpress" and not re.fullmatch(r"[^\s:]{1,60}", user):
     stop("a WordPress site needs PUBLISH_SITE_USER (the account of the application password)")
-md = read_text(sys.argv[1])
+md = read_text(sys.argv[1], MAX_FILE, tab="    ")
 m = re.match(r"# +([^\n]+)\n?", md)
 if not m:
     stop("the article's first line is its title: \"# Title\"")
@@ -127,12 +76,9 @@ title, body_md = m.group(1).strip()[:200], md[m.end():].strip()
 if len(body_md) < 200:
     stop("the article is too short (200 characters at least)")
 digest = hashlib.sha256(f"site\n{title}\n{body_md}".encode()).hexdigest()
-f = journal("site", digest)
+journal = Journal("site", digest, per_day())
 content = to_html(body_md)
-if os.environ.get("PUBLISH_DRY_RUN") == "1":
-    f.close()
-    print(f"not published (PUBLISH_DRY_RUN=1): « {title} », {len(body_md)} characters, as {status}")
-    sys.exit(0)
+rehearsal(f"« {title} », {len(body_md)} characters, as {status}")
 if kind == "wordpress":
     endpoint = url + "/wp-json/wp/v2/posts"
     payload = json.dumps({"title": title, "content": content, "status": status}, ensure_ascii=False).encode()
@@ -142,23 +88,9 @@ else:
     stamp = str(int(time.time()))
     payload = json.dumps({"title": title, "markdown": body_md, "html": content, "status": status}, ensure_ascii=False).encode()
     headers = {"X-Talixio-Timestamp": stamp, "X-Talixio-Signature": "sha256=" + hmac.new(secret.encode(), stamp.encode() + b"." + payload, hashlib.sha256).hexdigest()}
-headers.update({"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "talixio-publish/1"})
-request = urllib.request.Request(endpoint, data=payload, method="POST", headers=headers)
-try:
-    with urllib.request.build_opener(NoRedirect, urllib.request.ProxyHandler({}) if url.startswith("http://") else urllib.request.ProxyHandler()).open(request, timeout=60) as answer:
-        reply = answer.read(64 * 1024)
-except urllib.error.HTTPError as e:
-    f.close()
-    stop({401: "the site refused the account or secret", 403: "the account may not publish on this site"}.get(e.code, f"not published: the site answered {e.code}"))
-except Exception as e:
-    f.close()
-    stop("not published: " + type(getattr(e, "reason", e)).__name__)
-try:
-    link = str(json.loads(reply).get("link") or json.loads(reply).get("url") or "")
-except (ValueError, AttributeError):
-    link = ""
-link = link if re.fullmatch(r"https?://[\x21-\x7e]{1,500}", link) else ""
-f.write(json.dumps({"kind": "site", "sha256": digest, "title": title, "link": link, "status": status,
-                    "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, ensure_ascii=False) + "\n")
-f.close()
+_, answer = post(endpoint, payload, headers | {"Accept": "application/json"}, "the site",
+                 {401: "the site refused the account or secret", 403: "the account may not publish on this site"}, timeout=60)
+answer = answer_json(answer)
+link = web_link(answer.get("link") or answer.get("url"))
+journal.record(title=title, link=link, status=status)
 print(f"{'published' if status == 'publish' else 'saved as a draft'} on the site: « {title} »" + (f" ({link})" if link else ""))

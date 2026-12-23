@@ -296,7 +296,7 @@ fn models_request(provider: &Provider, key: &str) -> Result<reqwest::RequestBuil
     let base = provider.endpoint.trim_end_matches('/');
     let api = provider.apis.iter().map(String::as_str).find(|a| matches!(*a, "anthropic" | "openai" | "elevenlabs")).unwrap_or("openai");
     Ok(match api {
-        "anthropic" => client()?.get(format!("{base}/v1/models")).header("x-api-key", key).header("anthropic-version", "2023-06-01"),
+        "anthropic" => client()?.get(format!("{base}/v1/models")).header("x-api-key", key).header("anthropic-version", crate::model::anthropic::API_VERSION),
         "elevenlabs" => client()?.get(format!("{base}/v1/models")).header("xi-api-key", key),
         _ if key.is_empty() => client()?.get(format!("{base}/models")),
         _ => client()?.get(format!("{base}/models")).bearer_auth(key),

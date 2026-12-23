@@ -1,71 +1,15 @@
-#!/usr/bin/python3 -I
+#!/usr/bin/python3 -IB
 """Publishes one post on Bluesky, as the account the operator chose.
 The text is the caller's (a file it may read); which account, with which app password and through
 which server is the operator's. Publishing is autonomous (the person's rule for their networks),
 within a cap a day; the same text is never posted twice. Each post is written to the journal.
 Links (https://…) and hashtags in the text are made clickable.
 Usage: bluesky-post <text file>"""
-import fcntl, hashlib, json, os, re, stat, sys, time, urllib.error, urllib.request
+import hashlib, os, re, sys, time
+sys.path.append(os.path.dirname(os.path.realpath(__file__)))
+from lib import Journal, answer_json, per_day, post, read_text, rehearsal, stop
 
-NAME = "bluesky-post"
-MAX_FILE = 64 * 1024
 MAX_TEXT = 300             # Bluesky counts graphemes; characters are never fewer
-
-
-def stop(why):
-    sys.exit(f"{NAME}: {why}")
-
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
-
-
-def read_text(path):
-    try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    except OSError:
-        stop("the file cannot be opened (a link is refused)")
-    if not stat.S_ISREG(os.fstat(fd).st_mode):
-        stop("not a plain file")
-    with os.fdopen(fd, "rb") as f:
-        data = f.read(MAX_FILE + 1)
-    if len(data) > MAX_FILE:
-        stop("the file is too long for a post")
-    try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError:
-        stop("not a text file")
-    return "".join(c if c.isprintable() or c in "\n" else " " for c in text.replace("\r\n", "\n").replace("\t", " ")).strip()
-
-
-def journal(kind, digest, cap):
-    """The day's posts of this kind, and a lock held until the end: two runs cannot both pass the cap."""
-    folder = os.environ.get("PUBLISH_STATE_DIR") or os.path.join(os.path.expanduser("~"), ".talixio-publish")
-    os.makedirs(folder, mode=0o700, exist_ok=True)
-    f = open(os.path.join(folder, "journal.jsonl"), "a+", encoding="utf-8")
-    fcntl.flock(f, fcntl.LOCK_EX)
-    f.seek(0)
-    lines = []
-    for line in f.read().splitlines()[-2000:]:
-        try:
-            lines.append(json.loads(line))
-        except ValueError:
-            pass
-    day = time.strftime("%Y-%m-%d", time.gmtime())
-    if any(e.get("sha256") == digest for e in lines):
-        stop("this very text was already published: nothing is posted twice")
-    today = sum(1 for e in lines if e.get("kind") == kind and str(e.get("at", "")).startswith(day))
-    if today >= cap:
-        stop(f"{today} {kind} post(s) already today, the cap the operator set (PUBLISH_MAX_PER_DAY={cap}): try tomorrow")
-    return f
-
-
-def record(f, entry):
-    entry["at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-    f.flush()
-    f.close()
 
 
 def facets(text):
@@ -83,14 +27,10 @@ def facets(text):
     return out
 
 
-def call(method, body, token=""):
-    headers = {"Content-Type": "application/json", "User-Agent": "talixio-publish/1"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    request = urllib.request.Request(f"{service}/xrpc/{method}", data=json.dumps(body, ensure_ascii=False).encode(), method="POST", headers=headers)
-    opener = urllib.request.build_opener(NoRedirect, urllib.request.ProxyHandler({}) if service.startswith("http://") else urllib.request.ProxyHandler())
-    with opener.open(request, timeout=30) as answer:
-        return json.loads(answer.read(256 * 1024) or b"{}")
+def call(method, body, headers=None):
+    _, answer = post(f"{service}/xrpc/{method}", body, headers or {}, "the server",
+                     {401: "the server refused the handle or the app password", 400: "the server refused the post", 429: "the server asks to wait: try later"})
+    return answer_json(answer)
 
 
 if len(sys.argv) != 2:
@@ -103,10 +43,6 @@ if not re.fullmatch(r"(?=.{3,253}$)([a-z0-9-]{1,63}\.)+[a-z][a-z0-9-]{0,62}", ha
     stop("PUBLISH_BLUESKY_HANDLE is a handle such as name.bsky.social")
 if not re.fullmatch(r"https://[a-z0-9.-]+\.[a-z]{2,}(:\d{1,5})?|http://127\.0\.0\.1:\d{1,5}", service):
     stop("PUBLISH_BLUESKY_SERVICE must be the server's https address, nothing after it")
-try:
-    cap = int(os.environ.get("PUBLISH_MAX_PER_DAY", "2"))
-except ValueError:
-    stop("PUBLISH_MAX_PER_DAY is a number")
 lang = os.environ.get("PUBLISH_LANGUAGE", "fr")
 if not re.fullmatch(r"[a-z]{2,3}(-[A-Z]{2})?", lang):
     stop("PUBLISH_LANGUAGE is a language code such as fr or en")
@@ -116,30 +52,18 @@ if not text:
 if len(text) > MAX_TEXT:
     stop(f"the post is {len(text)} characters, Bluesky takes {MAX_TEXT}: shorten it")
 digest = hashlib.sha256(f"bluesky\n{text}".encode()).hexdigest()
-f = journal("bluesky", digest, cap)
-if os.environ.get("PUBLISH_DRY_RUN") == "1":
-    f.close()
-    print(f"not published (PUBLISH_DRY_RUN=1): {len(text)} characters as {handle}")
-    sys.exit(0)
-record_body = {"$type": "app.bsky.feed.post", "text": text, "createdAt": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()), "langs": [lang]}
+journal = Journal("bluesky", digest, per_day())
+rehearsal(f"{len(text)} characters as {handle}")
+record = {"$type": "app.bsky.feed.post", "text": text, "createdAt": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()), "langs": [lang]}
 found = facets(text)
 if found:
-    record_body["facets"] = found
-try:
-    session = call("com.atproto.server.createSession", {"identifier": handle, "password": password})
-    did, jwt = str(session.get("did", "")), str(session.get("accessJwt", ""))
-    if not re.fullmatch(r"did:[a-z]+:[A-Za-z0-9._:%-]{1,200}", did) or not jwt:
-        f.close()
-        stop("not published: the server's answer to the sign-in is not understood")
-    post = call("com.atproto.repo.createRecord", {"repo": did, "collection": "app.bsky.feed.post", "record": record_body}, jwt)
-except urllib.error.HTTPError as e:
-    f.close()
-    stop({401: "the server refused the handle or the app password", 400: "the server refused the post", 429: "the server asks to wait: try later"}
-         .get(e.code, f"not published: the server answered {e.code}"))
-except (OSError, ValueError) as e:
-    f.close()
-    stop("not published: " + type(e).__name__)
-m = re.fullmatch(r"at://[^/]+/app\.bsky\.feed\.post/([A-Za-z0-9]{1,32})", str(post.get("uri", "")))
+    record["facets"] = found
+session = call("com.atproto.server.createSession", {"identifier": handle, "password": password})
+did, jwt = str(session.get("did", "")), str(session.get("accessJwt", ""))
+if not re.fullmatch(r"did:[a-z]+:[A-Za-z0-9._:%-]{1,200}", did) or not jwt:
+    stop("not published: the server's answer to the sign-in is not understood")
+created = call("com.atproto.repo.createRecord", {"repo": did, "collection": "app.bsky.feed.post", "record": record}, {"Authorization": f"Bearer {jwt}"})
+m = re.fullmatch(r"at://[^/]+/app\.bsky\.feed\.post/([A-Za-z0-9]{1,32})", str(created.get("uri", "")))
 link = f"https://bsky.app/profile/{handle}/post/{m.group(1)}" if m else ""
-record(f, {"kind": "bluesky", "sha256": digest, "size": len(text), "link": link})
+journal.record(size=len(text), link=link)
 print(f"published on Bluesky ({len(text)} characters)" + (f": {link}" if link else ""))
