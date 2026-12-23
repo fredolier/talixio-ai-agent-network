@@ -80,7 +80,7 @@ PY
 # The key goes through the environment, never on a command line.
 build_image() {
     python3 -I - "$SETUP" "$APP/packs/code/code-image" "$EXE" "$ACCOUNT" <<'PY'
-import base64, os, pwd, subprocess, sys
+import base64, os, pwd, shutil, subprocess, sys
 setup, program, exe, account = sys.argv[1:5]
 env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "TALIXIO_AGENT": exe}
 for line in open(f"{setup}/fleet.env", encoding="utf-8"):
@@ -90,7 +90,8 @@ for line in open(f"{setup}/fleet.env", encoding="utf-8"):
 env["CODE_SSH_KEY"] = base64.b64encode(open(f"{setup}/fleet-code", "rb").read()).decode()
 try:
     pwd.getpwnam(account)
-    who = ["runuser", "-u", account, "--"]
+    # by its full path: it is in /usr/sbin, which the command's own PATH leaves out
+    who = [shutil.which("runuser", path="/usr/sbin:/sbin:/usr/bin:/bin"), "-u", account, "--"]
 except KeyError:
     who = []
 sys.exit(subprocess.run(who + [program], env=env, cwd="/tmp", stdin=subprocess.DEVNULL, timeout=1700).returncode)
