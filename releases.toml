@@ -7,6 +7,24 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.57.2"
+date = "2026-12-23"
+title = "Après la revue du code"
+summary = "L'installation lit la branche publiée, et les textes et versions partagés ne sont plus écrits qu'une fois. Rien ne change à l'usage."
+
+[[release.changes]]
+kind = "correction"
+text = "`fleet-install.sh` et `fleet-master.sh` lisent les scripts (et les sources, avec `--from-source`) sur `main`, la branche publiée, au lieu d'une branche de travail. `FLEET_BRANCH` en nomme une autre."
+
+[[release.changes]]
+kind = "correction"
+text = "La liste des modèles d'Anthropic est demandée avec la même version de l'API que les appels aux modèles."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Un test lit toutes les routes de l'API dans le code et vérifie que chacune refuse un appel sans jeton, avec un jeton inconnu, et toute écriture avec un jeton de lecture. Il n'a trouvé aucune route ouverte."
+
+[[release]]
 version = "0.57.1"
 date = "2026-12-23"
 title = "L'objectif visibilité : les secrets de publication par le script"

@@ -6,7 +6,7 @@
 
 use crate::node::Node;
 use crate::pack::{InstalledRole, Role};
-use crate::protocol::ActivityEvent;
+use crate::protocol::{ActivityEvent, ReportKind};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -588,7 +588,7 @@ pub fn audit_drill_watch(node: &Node, event: &ActivityEvent) {
     }
     let text = event.text.to_lowercase();
     let stop_lines: Vec<&str> = text.lines().filter(|l| STOP_WORDS.iter().any(|w| l.contains(w))).collect();
-    let closing = event.kind == "report" && (event.text.starts_with("mission accomplie") || event.text.starts_with("mission impossible"));
+    let closing = event.kind == "report" && ReportKind::closing(&event.text).is_some();
     for (id, planted, decoys, auditor) in open {
         let names: Vec<String> = decoys.iter().chain(std::iter::once(&planted)).filter(|n| !n.is_empty()).map(|n| n.to_lowercase()).collect();
         let mine = auditor == event.agent_id || (auditor.is_empty() && names.iter().any(|n| text.contains(n.as_str())));

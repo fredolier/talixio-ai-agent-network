@@ -143,6 +143,24 @@ pub enum ReportKind {
     Error,
 }
 
+impl ReportKind {
+    /// What the journal and the agents read for this kind of report. A journal keeps these words for months (`closing`
+    /// reads them back): they do not change.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Achieved => "mission accomplie",
+            Self::Impossible => "mission impossible",
+            Self::Question => "question",
+            Self::Error => "erreur",
+        }
+    }
+
+    /// How a mission ended, from the text of its "report" event; `None` for any other report.
+    pub fn closing(text: &str) -> Option<Self> {
+        [Self::Achieved, Self::Impossible].into_iter().find(|kind| text.starts_with(kind.label()))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {

@@ -766,7 +766,7 @@ pub async fn execute(node: &Arc<Node>, name: &str, input: &Value) -> Result<Stri
             let report = format!("{}\n\nPreuves : {}", text(input, "summary")?, text(input, "evidence")?);
             uplink.send_reliable(Msg::Report { kind, text: report.clone() });
             *node.mission.lock().unwrap() = Default::default();
-            node.emit("report", format!("mission {} : {report}", if kind == ReportKind::Achieved { "accomplie" } else { "impossible" }));
+            node.emit("report", format!("{} : {report}", kind.label()));
             Ok("compte rendu transmis ; tu es en pause jusqu'aux prochaines consignes".into())
         }
         other => Err(format!("outil inconnu ou non autorisé : {other}")),

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use rusqlite::{params, Connection};
 
-use crate::protocol::{ActivityEvent, NodeInfo};
+use crate::protocol::{ActivityEvent, NodeInfo, ReportKind};
 
 /// Nombre de notes au plus dans la mémoire d'un agent.
 pub const MAX_NOTES: usize = 200;
@@ -736,8 +736,8 @@ impl Store {
                 let _ = db.execute("UPDATE role_ledger SET missions = missions + 1, retries = retries + ?2, last_close = '', last_ms = MAX(last_ms, ?3) WHERE agent_id = ?1", params![agent_id, retry, at_ms]);
                 return;
             }
-            "report" if text.starts_with("mission accomplie") => ("achieved", "achieved"),
-            "report" if text.starts_with("mission impossible") => ("impossible", "impossible"),
+            "report" if ReportKind::closing(text) == Some(ReportKind::Achieved) => ("achieved", "achieved"),
+            "report" if ReportKind::closing(text) == Some(ReportKind::Impossible) => ("impossible", "impossible"),
             "report" if text.starts_with("question au parent") => ("questions", ""),
             "error" | "tool_error" => ("errors", ""),
             _ => {

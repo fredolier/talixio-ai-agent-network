@@ -28,7 +28,7 @@ good place), `fleet-install.sh` runs the scripts above on each machine, in order
 from what they print:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/fredolier/talixio-ai-agent-network/claude/festive-einstein-nmuytx/scripts/setup/fleet-install.sh
+curl -fsSLO https://raw.githubusercontent.com/fredolier/talixio-ai-agent-network/main/scripts/setup/fleet-install.sh
 bash fleet-install.sh --master root@192.168.1.20 --sessions root@203.0.113.7 --from auto \
     --admin local --projects 'demo=https://github.com/me/demo'
 ```
@@ -70,7 +70,7 @@ When the repository is private, anonymous downloads stop working. Create a fine-
 ```bash
 read -r -s -p "GitHub read token: " TALIXIO_GITHUB_TOKEN; echo; export TALIXIO_GITHUB_TOKEN
 curl -fsSL -H "Authorization: Bearer $TALIXIO_GITHUB_TOKEN" -H 'Accept: application/vnd.github.raw' -o fleet-install.sh \
-    "https://api.github.com/repos/fredolier/talixio-ai-agent-network/contents/scripts/setup/fleet-install.sh?ref=claude/festive-einstein-nmuytx"
+    "https://api.github.com/repos/fredolier/talixio-ai-agent-network/contents/scripts/setup/fleet-install.sh?ref=main"
 bash fleet-install.sh --master root@192.168.1.20 --sessions root@203.0.113.7 --from auto
 ```
 
@@ -78,7 +78,8 @@ bash fleet-install.sh --master root@192.168.1.20 --sessions root@203.0.113.7 --f
   API. The token goes to api.github.com only (and to git over https for `--from-source`), never to the storage the API
   redirects a download to, and never on a command line of theirs; `fleet-install.sh` hands it to the master on ssh's
   standard input. (The `curl` above is yours: type it in a shell whose history you keep to yourself.)
-- `TALIXIO_REPO=owner/name` names the repository, for a fork or after a rename.
+- `TALIXIO_REPO=owner/name` names the repository, for a fork or after a rename. `FLEET_BRANCH=<branch>` reads the scripts
+  (and builds, with `--from-source`) from another branch than `main`, the published one.
 - This token only reads. The git token of the `code` pack (`CODE_GIT_TOKEN`) is another one, that writes branches.
 - If a machine that holds it is lost, revoke the token on GitHub.
 

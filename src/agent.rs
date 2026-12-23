@@ -197,12 +197,7 @@ fn render(node: &Node, input: &Input) -> String {
         Input::User(text) => ("source=\"utilisateur\"".to_string(), text),
         Input::Parent(text) => ("source=\"parent\"".to_string(), text),
         Input::Child { id, name, kind, text } => {
-            let kind = match kind {
-                ReportKind::Achieved => "mission accomplie",
-                ReportKind::Impossible => "mission impossible",
-                ReportKind::Question => "question",
-                ReportKind::Error => "erreur",
-            };
+            let kind = kind.label();
             (format!("source=\"enfant\" agent=\"{name}\" id=\"{id}\" type=\"{kind}\""), text)
         }
         Input::System(text) => ("source=\"système\"".to_string(), text),
