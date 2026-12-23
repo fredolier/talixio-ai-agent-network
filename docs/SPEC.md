@@ -1577,6 +1577,35 @@ Demandé le 2026-11-20. Rien n'est codé.
       fichier écrit dans le paquet, aucun module du système remplacé par un fichier posé à côté.
     - Effet : les secrets liés à ces commandes sont à confirmer une fois (`fleet-secrets.sh`).
     - Pas fait : le `lib.sh` du paquet `code` n'est vérifié qu'au démarrage du maître, comme avant.
+79. **Le maître est un paquet Debian ; publier et mettre à jour en un geste chacun** (2026-12-24, v0.58.0 ; demande de Fred :
+    « je pensais que ce serait un Debian aussi ». La décision 78 est celle du connecteur Claude.)
+    - Avant : cinq étapes à la main par version (clone et publication, scripts, secrets, image des sessions, contrôle).
+    - **Publier** : Actions → « publish » → Run workflow. Les tests sur trois systèmes, puis `scripts/publier.sh` (version,
+      note de version, `main` sans les documents internes, étiquette, construction). Le même script se lance à la main.
+      Lancé par une personne seulement. L'étiquette poussée avec le jeton d'Actions ne déclenche rien : le script demande
+      la construction (`actions: write`).
+    - **Installer et mettre à jour** : paquet `talixio-fleet` (amd64, arm64), `apt install` puis `apt upgrade`, ou
+      `sudo fleet-update` tant qu'aucun dépôt apt ne le porte. Il ne contient que des programmes, sous
+      `/usr/lib/talixio-fleet` ; la configuration et les secrets ne sont jamais des fichiers de dpkg, donc jamais une
+      question de conffile ni une perte à la purge. Un maître installé par script est repris sans étape de passage.
+    - La mise à jour est une transaction (`fleet-update.sh`) : copie, mise en place, secrets, image, contrôles, sinon retour.
+      Un contrôle qui échouait déjà avant n'annule rien ; un qui passait et ne passe plus annule tout.
+    - Écartés : livrer `/opt/talixio` comme fichiers de dpkg (dpkg écraserait avant la copie, et le retour en arrière se
+      battrait avec sa base) ; `exit 0` après un échec (apt dirait que tout va bien).
+    - Secrets : confirmés sans leur valeur (`POST /api/secrets/<nom>` avec un corps vide), donc une valeur changée dans la
+      page est gardée ; ceux qui étaient déjà à confirmer le restent ; ceux qui manquent sont ajoutés depuis `fleet.env`.
+    - Nom du service : `talixio-agent`, sans doute aussi celui de l'agent de talixio-backup (paquet `talixio-agent`, unité à
+      vérifier). Le paquet refuse de s'installer à côté de lui ; l'inverse n'est pas empêché. À faire avant de sauvegarder
+      le maître avec talixio-backup : renommer ce service en `talixio-fleet`, avec le passage de l'ancien au nouveau.
+    - Pas fait : le dépôt apt privé (talixio-debian y prend les `.deb` des versions publiées, par un verrou de sommes) ;
+      les fichiers de version ne sont pas signés ; le dossier de travail de l'équipe n'est pas dans la copie.
+    - **Proposé, pas codé : l'assistant déclenche la mise à jour.** Raisonnable, sur le modèle de sa 1.238.0. L'assistant
+      demande au maître (`POST /api/update`, portée à part `update`, sans aucun paramètre) ; le maître, sans droit root,
+      dépose un fichier vide dans son dossier d'état ; une unité systemd `path` de root lance `fleet-update`, qui ne sait
+      installer que la dernière version publiée, jamais une version ou une adresse reçue. Un agent qui déposerait le fichier
+      n'obtiendrait donc qu'une mise à jour officielle. Éteint par défaut, allumé par la personne sur le maître. Variante
+      sans l'assistant : une minuterie de nuit. À décider par Fred.
+    - Revue de sécurité : trente-huitième passe, section 7.
 
 ## 5. Architecture
 
@@ -1792,6 +1821,22 @@ les seules options passées à `claude`, sans contrôle de ce qu'il fait réelle
 | K10 | Basse | Filtre des secrets de l'environnement sensible à la casse (Windows ne l'est pas). | ✅ Comparaison sans casse. Ce que `claude_env` laisse passer reste à la charge de l'exploitant (noté). |
 | K11 | Basse | `<état>/claude` pouvait être un lien symbolique posé avant le démarrage. | ✅ Refusé au démarrage. |
 | K12 | Basse | Une invite commençant par « / » pouvait être prise pour une commande de `claude`. | ✅ Jamais en tête d'invite (et `--disable-slash-commands`). |
+
+### Trente-huitième passe (2026-12-24) : le paquet Debian et sa mise à jour (décision 79)
+
+Passe de l'auteur ; une relecture indépendante reste à faire. Hypothèse : le compte du maître peut être compromis, et root
+lance la mise à jour.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| X1 | Haute | Remettre l'état en place en root, dans un dossier qui appartient au compte du maître : un lien posé là ferait écrire root n'importe où. | ✅ L'archive est rendue par le compte lui-même (`runuser`), root ne la lit que depuis son dossier. |
+| X2 | Moyenne | Lire `api-token` en root dans ce même dossier : un lien ferait lire un fichier de root, puis l'enverrait au maître. | ✅ Lu par le compte du maître. Le même défaut existe dans `fleet-secrets.sh` et `fleet-check.sh`, à corriger. |
+| X3 | Moyenne | L'installation affichait le jeton de l'assistant : apt garde ce qu'il affiche dans `/var/log/apt`. | ✅ Le paquet dit où le lire. Contrôlé par la répétition CI. |
+| X4 | Moyenne | Confirmer les secrets d'office donnerait un secret à une commande modifiée par un tiers. | ✅ Seuls ceux qui étaient en ordre juste avant sont confirmés, et le paquet vient de remplacer leurs commandes. |
+| X5 | Moyenne | Mise à jour coupée (terminal fermé, redémarrage) : un maître à moitié installé. | ✅ Session à part ; après un redémarrage, une marque refuse toute mise à jour avant `--rollback`. |
+| X6 | Moyenne | `/etc/talixio` est partagé avec d'autres programmes Talixio : le retour en arrière aurait remis leurs fichiers aussi. | ✅ Seul `talixio.toml` est copié et remis. Test. |
+| X7 | Info | La copie contient les clés et les secrets du maître. | Dossier 0700 à root, une seule copie gardée ; dit dans GETTING-STARTED. |
+| X8 | Info | Les versions ne sont pas signées : qui prend le dépôt GitHub publie du code lancé en root. | Inchangé (comme `install.sh`). Le verrou de sommes et la signature du dépôt apt de talixio-debian y répondront. |
 
 ### Trente-sixième passe (2026-12-20) : audit de nuit, trois relecteurs indépendants (décision 76)
 

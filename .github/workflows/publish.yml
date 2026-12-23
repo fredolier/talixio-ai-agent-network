@@ -1,0 +1,41 @@
+# Publishes the working branch in one gesture: Actions → publish → Run workflow (from a phone too). The tests on the
+# three systems first, then scripts/publier.sh: checks, `main` without the internal documents, the tag, the build of the
+# release (release.yml, "version"). Started by a person only, on the default branch only. Never goes to `main`.
+name: publish
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    if: github.ref_name == github.event.repository.default_branch
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write   # main and the tag
+      actions: write    # asks for the build: a tag pushed with this token starts nothing by itself
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+      - name: What was tested is what is published
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA" || { echo "The branch moved during the tests; run again." >&2; exit 1; }
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          scripts/publier.sh

@@ -4,6 +4,32 @@ This walks through a first real setup, in order: where to put the master, how Ta
 Assistant reaches it, and how the `code` pack starts Claude Code sessions on a separate Docker.
 Each step says how to check it before going on.
 
+## The master is a Debian package (0.58.0)
+
+On a Debian or Ubuntu machine, a new one or a master set up earlier by the scripts below:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/fredolier/talixio-ai-agent-network/main/scripts/setup/fleet-update.sh | sudo bash
+```
+
+It downloads the package `talixio-fleet` of the latest release, checks its checksum and installs it with apt. With the
+file in hand, `sudo apt install ./talixio-fleet_<version>_amd64.deb` does the same. Then, for each new version:
+
+- `sudo apt update && sudo apt upgrade` where the machine reads a package repository that has `talixio-fleet`;
+- `sudo fleet-update` otherwise (`--check` only says whether there is a newer version).
+
+| What | How |
+|---|---|
+| Kept | configuration, keys, secrets, memory, missions, and the values you changed by hand on the Secrets page. The package holds none of them. |
+| Done for you | the packs, the secrets confirmed for commands that changed (those that were in order before), the sessions' image when its version changed, `fleet-check` |
+| If it fails | a step that stops, or a check that passed before and no longer does: everything is put back as it was, and apt reports a failure. `sudo dpkg --configure -a` tries again. |
+| By hand | `sudo fleet-update --rollback` puts back the version before, with the master's memory as it was then (`--yes` when that copy is more than a day old) |
+| While a mission runs | nothing starts, and apt says why. `sudo fleet-update --force` goes ahead and cuts it. |
+| Removing | `apt remove` stops the service; `apt purge` also removes the programs. Memory, keys and settings are never deleted. |
+
+The copy for going back is in `/root/fleet-setup/previous` (root only: it holds the master's keys) and does not include the
+team's work folder. The log is `/root/fleet-setup/update.log`; closing the terminal does not stop an update.
+
 ## The quick path: four scripts
 
 `scripts/setup/` does steps 1 to 5 below for a Debian or Ubuntu master and sessions' machine, and
@@ -11,7 +37,7 @@ checks the result. Each script is safe to run again.
 
 | Where | Command | What it does |
 |---|---|---|
-| master (root) | `bash fleet-master.sh` | installs talixio-agent 0.57.3 or newer (`--from-source` builds it when no such release is published), writes and checks a configuration, installs the service and the packs `code`, `assistant`, `watch`, `oversight`, `publish`, `infra`, `prospect`, `staffing`, makes the sessions' ssh key and the assistant's token, and prints what to copy |
+| master (root) | `bash fleet-master.sh` | installs the package `talixio-fleet`, 0.58.0 or newer (`--from-source` builds the program from the branch instead), writes and checks a configuration, installs the service and the packs `code`, `assistant`, `watch`, `oversight`, `publish`, `infra`, `prospect`, `staffing`, makes the sessions' ssh key and the assistant's token, and prints what to copy |
 | sessions' machine (root) | `bash fleet-sessions-host.sh '<key>'` | Docker, an account `fleet` that may use it, the master's key (`--from <address>` to accept it from one address only), ssh by key only, a first container; prints `CODE_SSH_HOST`, `CODE_SSH_HOSTKEY` and how many sessions fit |
 | sessions' machine (root) | `bash fleet-measure.sh [minutes]` | while sessions work: what each weighs (CPU, memory) and the machine, every 10 s, then the `CODE_MAX_PARALLEL` it holds; reads only |
 | sessions' machine (root) | `bash fleet-sessions-host.sh --revoke` | withdraws the master's key and stops the sessions running there (run the script again with a key to let it back) |

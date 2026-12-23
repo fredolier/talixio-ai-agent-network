@@ -1,0 +1,10 @@
+#!/bin/sh
+# Purging removes the programs. What only the person can decide to lose is left, and named.
+set -e
+if [ "$1" = purge ]; then
+    rm -rf /opt/talixio/talixio-agent /opt/talixio/packs
+    rmdir /opt/talixio 2>/dev/null || true
+    if [ -d /var/lib/talixio ] || [ -d /root/fleet-setup ]; then
+        echo "talixio-fleet: the master's memory, keys and settings are kept in /var/lib/talixio, /etc/talixio/talixio.toml and /root/fleet-setup. Delete them yourself if you want them gone."
+    fi
+fi
