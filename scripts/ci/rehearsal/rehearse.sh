@@ -139,9 +139,10 @@ echo "# rehearsal" >> "$src/packs/code/code-status"
 (cd "$src" && /root/.cargo/bin/cargo build --release --offline -q)
 case "$(uname -m)" in x86_64) arch=amd64 ;; *) arch=arm64 ;; esac
 bash "$src/packaging/build-deb.sh" "$src/target/release/talixio-agent" "$arch" "$DIR/deb"
-# the same, whose installation stops once the new version is running
+# the version published just before it, whose installation stops once it is running
 broken="$(mktemp -d)"; chmod 755 "$broken"
 cp -a "$src/packaging" "$src/scripts" "$src/Cargo.toml" "$src/LICENSE" "$broken/"
+sed -i '0,/^version = "99.0.0"/s//version = "98.0.0"/' "$broken/Cargo.toml"
 sed -i 's/^\[ -z "${FLEET_BIN:-}" \] || exit 0$/echo "broken on purpose"; exit 1/' "$broken/scripts/setup/fleet-master.sh"
 grep -q "broken on purpose" "$broken/scripts/setup/fleet-master.sh" || die "the broken package is not broken"
 bash "$broken/packaging/build-deb.sh" "$src/target/release/talixio-agent" "$arch" "$DIR/deb-broken"
@@ -155,9 +156,9 @@ on_version() {   # on_version <version> <when>
 }
 config="$(sha256sum < /etc/talixio/talixio.toml)"
 export DEBIAN_FRONTEND=noninteractive
-if apt-get install -y "$DIR/deb-broken/talixio-fleet_99.0.0_$arch.deb"; then die "apt did not see that the upgrade failed"; fi
+if apt-get install -y "$DIR/deb-broken/talixio-fleet_98.0.0_$arch.deb"; then die "apt did not see that the upgrade failed"; fi
 on_version "$now" "after an upgrade that failed"
-apt-get install -y --reinstall "$DIR/deb/talixio-fleet_99.0.0_$arch.deb" || die "the package was not installed"
+apt-get install -y "$DIR/deb/talixio-fleet_99.0.0_$arch.deb" || die "the package was not installed"
 on_version 99.0.0 "after the package"
 [ "$(dpkg-query -W -f '${Status}' talixio-fleet)" = "install ok installed" ] || die "dpkg: $(dpkg-query -W -f '${Status}' talixio-fleet)"
 docker image inspect talixio-code:99 >/dev/null || die "the new version's image was not built"
