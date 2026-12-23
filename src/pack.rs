@@ -114,6 +114,7 @@ const EMBEDDED: &[(&str, Files)] = &[(
     &[
         (MANIFEST, include_bytes!("../packs/publish/pack.toml")),
         ("guide.md", include_bytes!("../packs/publish/guide.md")),
+        ("lib.py", include_bytes!("../packs/publish/lib.py")),
         ("linkedin-post", include_bytes!("../packs/publish/linkedin-post")),
         ("site-publish", include_bytes!("../packs/publish/site-publish")),
         ("site-stats", include_bytes!("../packs/publish/site-stats")),
@@ -399,6 +400,18 @@ pub struct Installed {
     pub names: Vec<String>,
     /// L'identifiant de chaque paquet installé, par nom.
     pub ids: BTreeMap<String, String>,
+}
+
+/// The module the commands of a pack share, next to them.
+const SHARED: &str = "lib.py";
+
+/// What a rule remembers of an installed command: its program, and the shared module it loads
+/// when its pack has one. A change to either refuses the command.
+fn command_digest(program: &[u8], shared: Option<&[u8]>) -> String {
+    match shared {
+        None => sha256_hex(program),
+        Some(shared) => sha256_hex(format!("{}\0{}", sha256_hex(program), sha256_hex(shared)).as_bytes()),
+    }
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -791,7 +804,7 @@ pub fn load_installed(dir: &Path, strict: bool) -> Result<Installed> {
                 program: dest.join(&command.program),
                 args: Some(command.args.clone()),
                 cwd: None,
-                sha256: Some(sha256_hex(&pack.files[&command.program])),
+                sha256: Some(command_digest(&pack.files[&command.program], pack.files.get(SHARED).map(Vec::as_slice))),
                 secrets: command.secrets.clone(),
                 env: command.env.clone(),
                 timeout: command.timeout,
@@ -811,7 +824,7 @@ pub fn load_installed(dir: &Path, strict: bool) -> Result<Installed> {
             if installed.secret_commands.iter().any(|known| known.name == full) {
                 continue;
             }
-            installed.secret_commands.push(SecretCommand { name: full, program: dest.join(&command.program), secrets: command.secrets.clone(), env: command.env.clone(), roles: Vec::new(), sha256: sha256_hex(&pack.files[&command.program]) });
+            installed.secret_commands.push(SecretCommand { name: full, program: dest.join(&command.program), secrets: command.secrets.clone(), env: command.env.clone(), roles: Vec::new(), sha256: command_digest(&pack.files[&command.program], pack.files.get(SHARED).map(Vec::as_slice)) });
         }
         let programs: Vec<&String> = pack.manifest.commands.iter().map(|c| &c.program).collect();
         installed.packs.push(PackInfo {
@@ -880,21 +893,33 @@ pub fn read_role_file(file: &RoleFile) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// Le programme d'une règle à empreinte est-il encore celui qui a été installé ?
+/// Is the program of a rule with a digest, with the module it shares with its pack, still the one
+/// that was installed?
 pub fn check_program(rule: &ExecRule) -> Result<(), String> {
     let Some(expected) = &rule.sha256 else { return Ok(()) };
-    let meta = rule.program.symlink_metadata().map_err(|e| format!("commande refusée : {} illisible ({e})", rule.program.display()))?;
-    if !meta.is_file() || meta.len() > MAX_FILE {
-        return Err(format!("commande refusée : {} n'est pas le fichier installé", rule.program.display()));
-    }
-    let bytes = std::fs::read(&rule.program).map_err(|e| format!("commande refusée : {} illisible ({e})", rule.program.display()))?;
-    if sha256_hex(&bytes) != *expected {
+    let program = read_installed(&rule.program)?;
+    let shared = rule.program.with_file_name(SHARED);
+    // a link counts as there: it is then refused as a file that was not installed
+    let shared = match shared.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        _ => Some(read_installed(&shared)?),
+    };
+    if command_digest(&program, shared.as_deref()) != *expected {
         return Err(format!(
             "commande refusée : {} n'est plus le fichier installé (empreinte différente). À la personne qui exploite la grappe de réinstaller le paquet, ou de reconstruire l'image de cet agent.",
             rule.program.display()
         ));
     }
     Ok(())
+}
+
+/// The bytes of an installed file: a plain one, of a pack's size.
+fn read_installed(path: &Path) -> Result<Vec<u8>, String> {
+    let meta = path.symlink_metadata().map_err(|e| format!("commande refusée : {} illisible ({e})", path.display()))?;
+    if !meta.is_file() || meta.len() > MAX_FILE {
+        return Err(format!("commande refusée : {} n'est pas le fichier installé", path.display()));
+    }
+    std::fs::read(path).map_err(|e| format!("commande refusée : {} illisible ({e})", path.display()))
 }
 
 #[cfg(test)]
@@ -947,6 +972,35 @@ mod tests {
         let oversight = packs.iter().find(|p| p.manifest.name == "oversight").expect("oversight pack");
         assert!(oversight.manifest.commands.is_empty() && oversight.manifest.roles.len() == 1 && oversight.manifest.roles[0].commands.is_empty());
         assert!(packs[0].describe().contains("lire-page * *"));
+    }
+
+    /// The commands of a pack load the module they share: changed, replaced by a link or taken
+    /// away, it refuses them as a changed program does.
+    #[test]
+    fn a_changed_shared_module_refuses_the_commands_that_load_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dest = Pack::find(None, "publish").unwrap().install(tmp.path(), false, false).unwrap();
+        let installed = load_installed(tmp.path(), false).unwrap();
+        let rule = installed.exec.iter().find(|r| r.program.ends_with("linkedin-post")).unwrap();
+        check_program(rule).unwrap();
+        let lib = dest.join(SHARED);
+        let kept = std::fs::read(&lib).unwrap();
+        std::fs::write(&lib, "import os\n").unwrap();
+        assert!(check_program(rule).unwrap_err().contains("empreinte"));
+        std::fs::remove_file(&lib).unwrap();
+        assert!(check_program(rule).unwrap_err().contains("empreinte"));
+        #[cfg(unix)]
+        {
+            let elsewhere = tmp.path().join("elsewhere");
+            std::fs::write(&elsewhere, &kept).unwrap();
+            std::os::unix::fs::symlink(&elsewhere, &lib).unwrap();
+            assert!(check_program(rule).is_err());
+            std::fs::remove_file(&lib).unwrap();
+        }
+        std::fs::write(&lib, &kept).unwrap();
+        check_program(rule).unwrap();
+        // without a shared module, the digest is the program's own
+        assert_eq!(command_digest(b"x", None), sha256_hex(b"x"));
     }
 
     #[test]

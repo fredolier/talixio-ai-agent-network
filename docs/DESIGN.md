@@ -403,10 +403,11 @@ by the operator from the command line (Decision 37).
   installation. `packs_unprotected = true` disables the ownership check for trials.
 - A pack's identifier is the SHA-256 of its whole content. `[packs]` in the configuration can pin
   each pack to an identifier; the master then starts only with exactly those packs.
-- A pack command's rule carries the hash of its program (`sha256`). The hash follows the rule from
-  parent to child without passing through the model and cannot be dropped on the way; the agent
-  that runs the command re-reads the program and refuses if it changed. A hand-written rule on a
-  pack program is refused at load.
+- A pack command's rule carries the hash of its program (`sha256`), taken with the `lib.py` its
+  pack's commands share when there is one: changing either refuses the command at its next run. The hash
+  follows the rule from parent to child without passing through the model and cannot be dropped on
+  the way; the agent that runs the command re-reads both files and refuses if one changed. A
+  hand-written rule on a pack program is refused at load.
 - **Dedicated account** (Decision 38, Linux with systemd). `sudo talixio-agent service install`
   creates the system account `talixio-agent` (no password, no shell, no home directory), places
   the executable and packs in `/opt/talixio` and the configuration in `/etc/talixio/talixio.toml`,
