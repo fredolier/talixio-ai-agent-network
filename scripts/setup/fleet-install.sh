@@ -13,7 +13,7 @@
 #        [--projects 'demo=https://github.com/me/demo;site=https://github.com/me/site']
 #        [--from auto | --from 198.51.100.4]   sessions' machine: the master's key accepted from that address only
 #                                              (auto: the master's public address, as api.ipify.org sees it)
-#        [--from-source]                       build the master when no release 0.57.0+ is published
+#        [--from-source]                       build the master when no release 0.57.3+ is published
 #        [--jump root@proxmox.example.org]     reach the master through that host (a VM without a public address,
 #                                              behind its Proxmox host): ssh -J. The assistant gets the master's own
 #                                              address, which it reaches on the same private network
