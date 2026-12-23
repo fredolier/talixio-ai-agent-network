@@ -9,6 +9,9 @@ case "$1" in
             echo "talixio-fleet: the backup agent (package talixio-agent) is on this machine, and both use the service name talixio-agent. Nothing was changed." >&2
             exit 1
         fi
-        bash "$(dirname "$0")/fleet-update.sh" --ready
+        # beside this script while the package is being unpacked; dpkg-reconfigure runs it from dpkg's own folder instead
+        ready="$(dirname "$0")/fleet-update.sh"
+        [ -f "$ready" ] || ready=/usr/lib/talixio-fleet/fleet-update.sh
+        bash "$ready" --ready
         ;;
 esac
