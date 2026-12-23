@@ -96,9 +96,11 @@ impl World {
         write(&root.join("bin/id"), "#!/bin/sh\n[ \"$1\" = -u ] && echo 0\n", 0o755);
         write(
             &root.join("bin/systemctl"),
-            &format!("#!/bin/sh\necho \"$*\" >> '{0}/systemctl.log'\ncase \"$1\" in stop) rm -f '{0}/up' ;; start|restart) touch '{0}/up' ;; esac\n", root.display()),
+            &format!("#!/bin/sh\necho \"$*\" >> '{0}/systemctl.log'\ncase \"$1\" in stop) rm -f '{0}/up' ;; reset-failed) : > '{0}/starts' ;; start|restart) echo x >> '{0}/starts'; [ \"$(wc -l < '{0}/starts')\" -le 5 ] || exit 1; touch '{0}/up' ;; esac\n", root.display()),
             0o755,
         );
+        // as systemd, no more than five starts in a row: four were made just before
+        write(&root.join("starts"), "x\nx\nx\nx\n", 0o644);
         // what the package brings: fleet-update.sh and fleet-secrets.sh are the real ones
         let release = root.join("release");
         write(&release.join("talixio-agent"), &exe("2.0.0"), 0o755);

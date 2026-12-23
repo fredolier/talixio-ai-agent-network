@@ -118,6 +118,12 @@ save() {
     mv "$PREV.new" "$PREV"
 }
 
+# systemd refuses a sixth start within ten seconds, and a version put back at that moment would stay down
+start_service() {
+    systemctl reset-failed "$SERVICE" 2>/dev/null || true
+    systemctl start "$SERVICE"
+}
+
 put_back() {   # put_back <saved> <place>
     rm -rf "$2.back" "$2.failed"
     cp -a "$1" "$2.back" || return 1
@@ -136,7 +142,7 @@ restore() {
         && rm -rf .talixio.failed && { [ ! -e .talixio ] || mv .talixio .talixio.failed; } \
         && mv .talixio.back/.talixio .talixio && rm -rf .talixio.back .talixio.failed' sh "$HOME_DIR" < "$PREV/state.tar" || return 1
     systemctl daemon-reload || true
-    systemctl start "$SERVICE" || return 1
+    start_service || return 1
 }
 
 go_back() {   # go_back [blind]: blind when the master did not answer before the update either
@@ -233,7 +239,7 @@ apply() {
     rc=$?
     set -e
     if [ $rc -ne 0 ]; then
-        systemctl start "$SERVICE" || true
+        start_service || true
         die "the copy was not made: the update did not start, version $was is unchanged"
     fi
     echo "$was" > "$RUNNING"

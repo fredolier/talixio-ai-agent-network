@@ -162,6 +162,8 @@ say "Service"
 if systemctl is-enabled -q "$ACCOUNT" 2>/dev/null && [ "$bin" = "$EXE" ]; then
     echo "ok: already installed"
 else
+    # systemd refuses a sixth start within ten seconds: starts made before this script do not count
+    systemctl reset-failed "$ACCOUNT" 2>/dev/null || true
     "$bin" service install --config "$cfg"
 fi
 # the folder where the team writes its work (a code session's brief is a file there; a child gets it only if
@@ -186,6 +188,7 @@ for p in "${PACKS[@]}"; do
 done
 "$EXE" pack verify >/dev/null
 echo "packs: ${PACKS[*]}"
+systemctl reset-failed "$ACCOUNT" 2>/dev/null || true
 systemctl restart "$ACCOUNT"
 for _ in $(seq 1 30); do
     curl -fsk "https://127.0.0.1:$PORT/api/health" >/dev/null 2>&1 && break
