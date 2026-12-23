@@ -146,6 +146,11 @@ says so: copy the new fingerprint only if you know why it changed.
 If the master is not on the assistant's network (a rented VM), reach it through a tunnel you run
 (WireGuard, an ssh tunnel): the API must never be open to the internet.
 
+### Claude as well (optional)
+
+Claude can give missions to the same master and follow them, from Claude Desktop: see
+[connectors/claude](../connectors/claude/README.md). It needs its own token, of scope `message`.
+
 ## 4. The Docker for code sessions
 
 On that machine: install Docker, create an account allowed to use it, and give the master its ssh

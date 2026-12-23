@@ -1577,6 +1577,15 @@ Demandé le 2026-11-20. Rien n'est codé.
       fichier écrit dans le paquet, aucun module du système remplacé par un fichier posé à côté.
     - Effet : les secrets liés à ces commandes sont à confirmer une fois (`fleet-secrets.sh`).
     - Pas fait : le `lib.sh` du paquet `code` n'est vérifié qu'au démarrage du maître, comme avant.
+78. **Claude pilote la flotte par un connecteur MCP** (2026-12-23, demandé par Fred ; connecteur 0.1.0, maître inchangé).
+    - `connectors/claude` : serveur MCP sans dépendance, en extension de Claude Desktop (`.mcpb`), donc sur le poste de
+      Fred. Le maître reste joignable de ce seul poste : aucune nouvelle ouverture sur Internet.
+    - Il lit tout (sauf les secrets), donne une mission, l'arrête, écrit au maître. Il n'approuve pas, ne décide pas
+      d'une équipe et n'administre pas : aucun outil ne le fait, et son jeton (`message`) ne le permet pas.
+    - Même API que l'assistant : les deux voient, suivent et arrêtent les mêmes missions. L'assistant garde son lien
+      direct, qui porte aussi les accords, les alertes et les prix ; passer par ce MCP ne lui apporterait rien.
+    - Pas fait : un accès quand le poste de Fred est éteint. Il faudrait une entrée publique vers le maître, à décider
+      par lui.
 
 ## 5. Architecture
 
@@ -1792,6 +1801,20 @@ les seules options passées à `claude`, sans contrôle de ce qu'il fait réelle
 | K10 | Basse | Filtre des secrets de l'environnement sensible à la casse (Windows ne l'est pas). | ✅ Comparaison sans casse. Ce que `claude_env` laisse passer reste à la charge de l'exploitant (noté). |
 | K11 | Basse | `<état>/claude` pouvait être un lien symbolique posé avant le démarrage. | ✅ Refusé au démarrage. |
 | K12 | Basse | Une invite commençant par « / » pouvait être prise pour une commande de `claude`. | ✅ Jamais en tête d'invite (et `--disable-slash-commands`). |
+
+### Trente-septième passe (2026-12-23) : le connecteur pour Claude (décision 78)
+
+Relecteur indépendant (sans le contexte de l'auteur), sur `connectors/claude`, contre de faux serveurs. Hypothèse : tout
+texte écrit par un agent est hostile. Aucun chemin trouvé vers un accord, l'administration ou une autre route.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| W1 | Moyenne | Réponse coupée par la fin : un agent bavard cachait les accords en attente et le repère de lecture du journal. | ✅ Éléments entiers, les plus anciens d'abord, nombre d'omis écrit ; une commande trop longue est signalée, jamais coupée en silence. Test qui rejoue l'attaque. |
+| W2 | Moyenne | Un journal plein (jusqu'à des dizaines de Mo) bloquait l'état, les messages et le journal. | ✅ Pages de 500, dernier numéro trouvé par dichotomie, chaque partie de l'état lue à part. Même test. |
+| W3 | Moyenne | L'avis du relecteur d'une proposition d'équipe n'était pas montré (mauvais champ). | ✅ Corrigé. |
+| W4 | Basse | Un serveur intermédiaire qui renvoie la requête mettait le jeton dans une réponse. | ✅ Jeton remplacé dans toute sortie. |
+| W5 | Basse | Node 24 coupait une ligne sur U+2028 ; coupure au milieu d'un caractère ; raison d'un accord et marque « droits non vérifiés » absentes. | ✅ Corrigés. |
+| W6 | Résiduel | Le maître prend une mission ou un message d'un client pour la parole de la personne : un Claude trompé par un texte lu pourrait en donner. | Le message dit qu'il vient de Claude ; la mission porte le nom du jeton (`from`) ; les accords restent à la personne. |
 
 ### Trente-sixième passe (2026-12-20) : audit de nuit, trois relecteurs indépendants (décision 76)
 
