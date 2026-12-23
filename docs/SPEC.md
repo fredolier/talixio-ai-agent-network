@@ -1566,6 +1566,17 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Pas fait (décisions de Fred, dans le rapport) : budget de jetons par défaut du maître et de ses enfants, pare-feu
       du port 7700 vers l'assistant seul, sauvegarde de l'état du maître, version figée des scripts d'installation,
       vérification par le maître de son propre accord avant de donner le secret d'une commande à accord.
+77. **Empreinte d'une commande et de son module partagé** (2026-12-23, v0.57.3, revue de la qualité du code, lot 7).
+    - Les commandes du paquet `publish` (v4) partagent `lib.py` : texte lu dans un fichier simple, journal verrouillé,
+      plafond du jour, essai à blanc, envoi sans redirection. Les messages et les règles des décisions précédentes
+      sont inchangés.
+    - Sortir ce code des commandes l'aurait sorti de leur empreinte : `check_program` ne relisait que le programme. La
+      règle retient maintenant le programme **et** le `lib.py` de son paquet (`publish`, `infra`, `debian`,
+      `inventory`), vérifiés à chaque lancement. Test qui rejoue l'attaque : `a_changed_shared_module_refuses_the_commands_that_load_it`.
+    - Les commandes de `publish` lancent Python avec `-IB` et cherchent `lib.py` après les modules du système : aucun
+      fichier écrit dans le paquet, aucun module du système remplacé par un fichier posé à côté.
+    - Effet : les secrets liés à ces commandes sont à confirmer une fois (`fleet-secrets.sh`).
+    - Pas fait : le `lib.sh` du paquet `code` n'est vérifié qu'au démarrage du maître, comme avant.
 
 ## 5. Architecture
 
@@ -1578,7 +1589,8 @@ src/
   node.rs       état d'un agent : enfants, budgets, journal, arrêt
   link.rs       lien parent-enfant : authentification mutuelle, battements, veille, extinction, relais des modèles
   agent.rs      boucle de l'agent : messages reçus, modèle, outils, suivi de mission
-  tools.rs      outils : fichiers, commandes, enfants, mission
+  tools/        outils d'un agent : `mod.rs` (aiguillage, commandes, comptes rendus), `specs.rs` (ce que le modèle
+                en lit), `files.rs`, `children.rs` (créer et suivre des enfants), `services.rs` (son, image, prévision…)
   audit.rs      audit : journal d'un agent (maître), indicateurs d'un sous-arbre sans modèle
   spawn.rs      lancement d'un enfant (process local)
   store.rs      base SQLite de l'agent : mémoire, journal du maître

@@ -7,6 +7,24 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.57.3"
+date = "2026-12-23"
+title = "Un code commun pour les publications"
+summary = "Les commandes du paquet `publish` partagent un même module, et le code des outils des agents est rangé par sujet. Mêmes commandes, mêmes règles."
+
+[[release.changes]]
+kind = "attention"
+text = "Les secrets des commandes des paquets `publish`, `infra`, `debian` et `inventory` sont à confirmer après la mise à jour, comme à chaque changement d'une commande : relancer `fleet-secrets.sh`, ou les ouvrir et les enregistrer dans la page « Secrets ». Une image d'agent construite avec l'un de ces paquets est à reconstruire."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Le module partagé par les commandes d'un paquet (`lib.py`) est vérifié à chaque lancement avec la commande elle-même : modifié, remplacé par un lien ou retiré, il la fait refuser."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Paquet `publish` v4 : lecture du texte, journal, plafond du jour, essai à blanc et envoi sont écrits une fois (`lib.py`) au lieu de cinq. Un `PUBLISH_MAX_PER_DAY` qui n'est pas un nombre est refusé partout (LinkedIn et le site reprenaient 2 sans le dire)."
+
+[[release]]
 version = "0.57.2"
 date = "2026-12-23"
 title = "Après la revue du code"
