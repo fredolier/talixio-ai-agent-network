@@ -1,6 +1,6 @@
 //! Les modèles : un format neutre, et un connecteur par famille d'API.
 
-mod anthropic;
+pub mod anthropic;
 pub mod cli;
 mod openai;
 pub mod service;
