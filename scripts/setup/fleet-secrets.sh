@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Gives the master the secrets and settings of the code sessions (and, if filled, of the assistant's
-# library), from /root/fleet-setup/fleet.env and the ssh key fleet-master.sh made. Each secret is
+# library, the infrastructure packs and the publish pack), from /root/fleet-setup/fleet.env and the ssh key fleet-master.sh made. Each secret is
 # tied to one command and one role, as the master's "Secrets" page does it. Run as root on the
 # master; running it again updates the values.
 set -euo pipefail
@@ -76,6 +76,24 @@ if env.get("DEBIAN_SSH_KEY") and env.get("DEBIAN_SSH_HOST") and env.get("DEBIAN_
         extra = {"DEBIAN_ROOT": env["DEBIAN_ROOT"]} if prog == "debian-look" and env.get("DEBIAN_ROOT") else {}
         plan.append((prog, f"debian/{prog}", "DEBIAN_SSH_KEY", env["DEBIAN_SSH_KEY"],
                      {"roles": ["debian/operator"], "master": False}, dict(debian_env, **extra)))
+
+# The publish pack (the visibility objective): each secret goes to publish/publisher alone, with the
+# settings of its command; a channel left empty in fleet.env is left alone.
+pub = {"roles": ["publish/publisher"], "master": False}
+def settings(*names):
+    return {k: env[k] for k in names if env.get(k)}
+common = ("PUBLISH_MAX_PER_DAY", "PUBLISH_DRY_RUN")
+if env.get("PUBLISH_LINKEDIN_TOKEN"):
+    need("PUBLISH_LINKEDIN_AUTHOR")
+    plan.append(("publish-linkedin", "publish/linkedin-post", "PUBLISH_LINKEDIN_TOKEN", env["PUBLISH_LINKEDIN_TOKEN"], pub,
+                 settings("PUBLISH_LINKEDIN_AUTHOR", *common)))
+if env.get("PUBLISH_SITE_SECRET"):
+    need("PUBLISH_SITE_URL")
+    plan.append(("publish-site", "publish/site-publish", "PUBLISH_SITE_SECRET", env["PUBLISH_SITE_SECRET"], pub,
+                 dict({"PUBLISH_SITE_KIND": "webhook", "PUBLISH_SITE_STATUS": "publish"}, **settings("PUBLISH_SITE_KIND", "PUBLISH_SITE_URL", "PUBLISH_SITE_USER", "PUBLISH_SITE_STATUS", *common))))
+if env.get("PUBLISH_SITE_STATS_TOKEN") and env.get("PUBLISH_SITE_STATS_URL"):
+    plan.append(("publish-site-stats", "publish/site-stats", "PUBLISH_SITE_STATS_TOKEN", env["PUBLISH_SITE_STATS_TOKEN"], pub,
+                 settings("PUBLISH_SITE_STATS_URL")))
 
 code, have = call("GET", "/api/secrets")
 if code != 200:
