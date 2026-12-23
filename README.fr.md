@@ -525,6 +525,7 @@ cargo test
 |---|---|
 | [docs/DESIGN.md](docs/DESIGN.md) | Architecture, modèle de sécurité, décisions, revues de sécurité, limites (en anglais). |
 | [talixio.example.toml](talixio.example.toml) | La configuration du maître, commentée. |
+| [connectors/claude](connectors/claude) | Le connecteur qui permet à Claude de donner des missions à la flotte et de les suivre (en anglais). |
 | [examples/catalogue](examples/catalogue) | Un exemple complet à trois agents. |
 | `talixio-agent releases` | Les notes de version ([releases.toml](releases.toml)), aussi dans l'interface. |
 
