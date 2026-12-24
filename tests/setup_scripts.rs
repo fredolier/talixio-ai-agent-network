@@ -44,7 +44,7 @@ fn the_setup_scripts_parse_and_ask_for_a_version_that_exists() {
         assert!(check.contains(&format!("\"{p}\"")), "fleet-check.sh does not check the pack {p}");
     }
     // and the packs of the person's agent team are all installed (the infra pack was left out when it came after the script)
-    for name in ["code", "assistant", "watch", "oversight", "publish", "infra", "prospect", "staffing", "debian"] {
+    for name in ["code", "assistant", "watch", "oversight", "publish", "infra", "prospect", "staffing", "debian", "park"] {
         assert!(packs.split_whitespace().any(|p| p == name), "fleet-master.sh does not install the pack {name}");
     }
     // the python parts of the two scripts that call the master's API compile
@@ -102,7 +102,7 @@ fn the_one_command_installation_carries_every_script_and_keeps_secrets_off_comma
     }
     // the jump host's account opens ssh to the sessions' machine and nothing else, and never logs in
     let jump = std::fs::read_to_string(dir.join("fleet-jump-host.sh")).unwrap();
-    for word in ["restrict,port-forwarding,permitopen=", "nologin", "passwd -l", "allowusers", "allowtcpforwarding"] {
+    for word in ["restrict,port-forwarding,permitopen=", "permitlisten=\\\"localhost:1\\\"", "nologin", "passwd -l", "allowusers", "allowtcpforwarding"] {
         assert!(jump.contains(word), "fleet-jump-host.sh lost: {word}");
     }
     assert!(!jump.contains("sshd_config.d"), "fleet-jump-host.sh must leave the ssh server's configuration alone");
@@ -114,6 +114,9 @@ fn the_one_command_installation_carries_every_script_and_keeps_secrets_off_comma
     for (args, why) in [
         (vec!["not-a-key", "--to", "10.10.20.10"], "a key that is not ed25519"),
         (vec!["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGzeK607A0ZVcON+DfjzwE/MbYisR+tcymjiXJcAEO3D x", "--to", "10.10.20.10\",x"], "a quote in --to"),
+        (vec!["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGzeK607A0ZVcON+DfjzwE/MbYisR+tcymjiXJcAEO3D x", "--to", "10.10.20.10", "--to", "10.10.20.11\",x"], "a quote in a second --to"),
+        (vec!["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGzeK607A0ZVcON+DfjzwE/MbYisR+tcymjiXJcAEO3D x", "--account", "root", "--to", "10.10.20.10"], "another account than fleet-..."),
+        (vec!["--revoke", "--account", "root"], "revoking another account than fleet-..."),
         (vec!["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGzeK607A0ZVcON+DfjzwE/MbYisR+tcymjiXJcAEO3D x"], "no --to"),
         (vec!["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGzeK607A0ZVcON+DfjzwE/MbYisR+tcymjiXJcAEO3D x", "--to", "h", "--from", "1.2.3.4\""], "a quote in --from"),
     ] {

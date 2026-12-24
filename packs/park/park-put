@@ -1,0 +1,30 @@
+#!/usr/bin/python3 -I
+"""Copies one file to a ready machine of the team's park. Usage: park-put <machine> <local file> <path on the machine>"""
+import os, re, shlex, stat, sys
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from lib import Park, machine_name, plain, stop
+
+NAME, MOST = "park-put", 20 * 1024 * 1024
+if len(sys.argv) != 4:
+    stop(NAME, "usage: park-put <machine> <local file> <path on the machine>")
+name, local, there = machine_name(NAME, sys.argv[1]), sys.argv[2], sys.argv[3]
+if not re.fullmatch(r"[A-Za-z0-9._/@+][A-Za-z0-9._/@+ -]{0,400}", there) or there.endswith("/") or ".." in there.split("/"):
+    stop(NAME, "the path on the machine is a file's path: letters, digits, spaces and . _ / @ + -, without ..")
+try:
+    with open(local, "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            stop(NAME, "only one plain file at a time (clone a repository on the machine with park-run instead)")
+        data = f.read(MOST + 1)
+except OSError as e:
+    stop(NAME, f"cannot read {local}: {e.strerror}")
+if len(data) > MOST:
+    stop(NAME, "the file is over 20 MB")
+if b"PRIVATE KEY-----" in data:
+    stop(NAME, "this file holds a private key: a machine of the park never gets a secret")
+# written beside, then moved: a cut connection never leaves half a file under its name
+script = 'set -e; umask 022; mkdir -p -- "$(dirname -- "$1")"; t="$1.part.$$"; trap \'rm -f -- "$t"\' EXIT; cat > "$t"; [ "$(stat -c %s -- "$t")" = "$2" ]; mv -f -- "$t" "$1"'
+target = there if there.startswith("/") else "./" + there
+code, out = Park(NAME).on(name, f"bash -c {shlex.quote(script)} park-put {shlex.quote(target)} {len(data)}", data, timeout=540)
+if code != 0:
+    stop(NAME, f"the file was not written (exit {code}):\n" + plain(out, 2000))
+print(f"Written on {name}: {there} ({len(data)} bytes).")

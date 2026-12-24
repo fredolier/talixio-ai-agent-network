@@ -1,0 +1,11 @@
+#!/usr/bin/python3 -I
+"""Moves a machine's end date to <hours> from now. Usage: park-extend <machine> <hours>"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from lib import Park, machine_name, show, stop, whole
+
+NAME = "park-extend"
+if len(sys.argv) != 3:
+    stop(NAME, "usage: park-extend <machine> <hours>")
+name, hours = machine_name(NAME, sys.argv[1]), whole(NAME, sys.argv[2], "hours", 10000)
+print(show(Park(NAME).call("POST", f"/api/v1/park/machines/{name}/extend", {"hours": hours})))

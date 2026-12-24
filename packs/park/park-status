@@ -1,0 +1,24 @@
+#!/usr/bin/python3 -I
+"""The team's park: sizes offered, limits, what is left, and its machines. Read only. Usage: park-status [machine]"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from lib import Park, machine_name, show, stop
+
+NAME = "park-status"
+if len(sys.argv) > 2:
+    stop(NAME, "usage: park-status [machine]")
+one = machine_name(NAME, sys.argv[1]) if len(sys.argv) == 2 else None
+park = Park(NAME)
+if one:
+    print(show(park.machine(one)))
+    sys.exit(0)
+p = park.overview()
+used, limits = p["used"], p["limits"]
+print(f"Park {p['park']}. In use, of what is allowed: {used['machines']} of {limits['machines']} machines, {used['cpu_cores']} of {limits['cpu_cores']} cores, "
+      f"{used['ram_gb']} of {limits['ram_gb']} GB of memory, {used['storage_gb']} of {limits['storage_gb']} GB of disk; "
+      f"{used['creations_today']} of {limits['creations_per_day']} creations in 24 hours.")
+print("Sizes: " + "; ".join(f"{n} ({s['cpu_cores']} cores, {s['ram_gb']} GB, disk {s['storage_gb']} GB)" for n, s in p["sizes"].items()) + ".")
+print(f"A machine lives {limits['max_hours']} hours at most from its creation; stopped at its end date, it is deleted {limits['grace_hours']} hours later unless a person keeps it.")
+print("Machines:" if p["machines"] else "No machine now.")
+for m in p["machines"]:
+    print(show(m))

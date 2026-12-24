@@ -1,0 +1,12 @@
+#!/usr/bin/python3 -I
+"""Gives a machine of the team's park back: it is deleted with everything on it. Usage: park-remove <machine>"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from lib import Park, machine_name, show, stop
+
+NAME = "park-remove"
+if len(sys.argv) != 2:
+    stop(NAME, "usage: park-remove <machine>")
+name = machine_name(NAME, sys.argv[1])
+print(show(Park(NAME).call("POST", f"/api/v1/park/machines/{name}/remove", {})))
+print("It is deleted within a minute or two; until then it still counts in the park.")

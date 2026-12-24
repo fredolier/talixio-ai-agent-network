@@ -84,6 +84,16 @@ if env.get("DEBIAN_SSH_KEY") and env.get("DEBIAN_SSH_HOST") and env.get("DEBIAN_
         extra = {"DEBIAN_ROOT": env["DEBIAN_ROOT"]} if prog == "debian-look" and env.get("DEBIAN_ROOT") else {}
         plan.append((prog, f"debian/{prog}", "DEBIAN_SSH_KEY", env["DEBIAN_SSH_KEY"],
                      {"roles": ["debian/operator"], "master": False}, dict(debian_env, **extra)))
+if env.get("PARK_SSH_KEY") and env.get("PARK_TOKEN") and env.get("PARK_API"):
+    need("PARK_API_HOSTKEY")
+    if env.get("PARK_JUMP"):
+        need("PARK_JUMP_HOSTKEY")
+    for prog in ("park-status", "park-create", "park-run", "park-put", "park-extend", "park-remove"):
+        names = ("PARK_API", "PARK_API_HOSTKEY") + (("PARK_JUMP", "PARK_JUMP_HOSTKEY") if prog in ("park-run", "park-put") else ())
+        where = {k: env[k] for k in names if env.get(k)}
+        only = {"roles": ["park/builder"], "master": False}
+        plan.append((f"{prog}-ssh", f"park/{prog}", "PARK_SSH_KEY", env["PARK_SSH_KEY"], only, where))
+        plan.append((f"{prog}-token", f"park/{prog}", "PARK_TOKEN", env["PARK_TOKEN"], only, {}))
 
 # The publish pack (the visibility objective): each secret goes to publish/publisher alone, with the
 # settings of its command; a channel left empty in fleet.env is left alone.

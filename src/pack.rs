@@ -168,6 +168,20 @@ const EMBEDDED: &[(&str, Files)] = &[(
         ("Dockerfile", include_bytes!("../packs/debian/Dockerfile")),
     ],
 ), (
+    "park",
+    &[
+        (MANIFEST, include_bytes!("../packs/park/pack.toml")),
+        ("guide.md", include_bytes!("../packs/park/guide.md")),
+        ("lib.py", include_bytes!("../packs/park/lib.py")),
+        ("park-status", include_bytes!("../packs/park/park-status")),
+        ("park-create", include_bytes!("../packs/park/park-create")),
+        ("park-run", include_bytes!("../packs/park/park-run")),
+        ("park-put", include_bytes!("../packs/park/park-put")),
+        ("park-extend", include_bytes!("../packs/park/park-extend")),
+        ("park-remove", include_bytes!("../packs/park/park-remove")),
+        ("Dockerfile", include_bytes!("../packs/park/Dockerfile")),
+    ],
+), (
     "staffing",
     &[
         (MANIFEST, include_bytes!("../packs/staffing/pack.toml")),
@@ -964,6 +978,12 @@ mod tests {
         let debian = packs.iter().find(|p| p.manifest.name == "debian").expect("debian pack");
         assert!(debian.manifest.commands.iter().all(|c| c.secrets == ["DEBIAN_SSH_KEY"] && c.approval == (c.program == "debian-run")));
         assert!(debian.manifest.roles.len() == 1 && debian.manifest.roles[0].name == "operator" && debian.manifest.roles[0].commands == ["debian-look", "debian-discover", "debian-simulate", "debian-run"]);
+        // the team's own machines: no approval, since talixio-debian holds the limits; one role alone has the park's key, and
+        // only the two commands that reach a machine are told how to get there
+        let park = packs.iter().find(|p| p.manifest.name == "park").expect("park pack");
+        assert!(park.manifest.commands.iter().all(|c| c.secrets == ["PARK_SSH_KEY", "PARK_TOKEN"] && !c.approval));
+        assert!(park.manifest.commands.iter().all(|c| c.env.contains(&"PARK_JUMP".to_string()) == ["park-run", "park-put"].contains(&c.program.as_str())));
+        assert!(park.manifest.roles.len() == 1 && park.manifest.roles[0].name == "builder" && park.manifest.roles[0].commands == ["park-status", "park-create", "park-run", "park-put", "park-extend", "park-remove"]);
         // looking for prospects: one read-only command without secret, one role that only proposes
         let prospect = packs.iter().find(|p| p.manifest.name == "prospect").expect("prospect pack");
         assert!(prospect.manifest.commands.iter().all(|c| c.program == "company-search" && c.secrets.is_empty() && c.env.is_empty() && !c.approval));
