@@ -1633,6 +1633,40 @@ Demandé le 2026-11-20. Rien n'est codé.
       parc ; des machines virtuelles (les conteneurs suffisent tant que Docker est le besoin).
     - Revue de sécurité : trente-neuvième passe, section 7.
 
+81. **Des sessions de code auxquelles la personne parle depuis son téléphone** (2026-12-24, v0.60.0, paquet `code` v13 ;
+    Fred : « lancer avec le remote control directement aussi, pour que [je] puisse dialoguer avec les différentes sessions
+    Claude qui seront lancées par la flotte », puis « Yep, go »).
+    - `code-start <projet> <sujet> <consigne> live`, pour un projet que l'exploitant a marqué `live` : Claude Code s'ouvre
+      avec Remote Control, sur un terminal, avec la consigne comme premier message. Fin : `/exit`, N minutes sans message
+      (30 par défaut), ou `CODE_MAX_MINUTES`. Clone, branche, poussée, PR : inchangés.
+    - Le jeton de `claude setup-token` ne peut pas ouvrir Remote Control (documentation du 24/12). Il faut une vraie
+      connexion : `scripts/setup/fleet-live-login.sh <projet>`, lancé une fois à la main sur la machine des sessions. Elle
+      reste dans un volume Docker de cette machine ; le maître ne la reçoit jamais. La personne répond elle-même aux
+      questions de Claude Code (confiance, permissions, Remote Control) : rien n'est accepté à sa place.
+    - Écartés : le mode serveur (`claude remote-control --spawn worktree`), qui ne prend pas de consigne au lancement et met
+      plusieurs sessions dans un conteneur ; une copie de la connexion par session (son renouvellement périmerait les
+      autres) ; une connexion commune à tous les projets (une session trompée laisserait des traces dans un autre projet).
+    - Abonnement : usage personnel de la personne, connexion par le parcours d'Anthropic, programme non modifié. Pour un
+      client, chacun se connecte avec son propre abonnement (conditions de Claude Code, « Legal and compliance »).
+    - Pas essayé : vraie connexion, Remote Control lui-même, vrai Docker. Essayé : le vrai Claude Code 2.1.358 sur un faux
+      modèle (terminal, crochets, réglages), et le script de session avec un faux `claude` (`tests/code_live.rs`).
+    - Revue de sécurité : quarantième passe, section 7.
+
+82. **Répondre à une session de code depuis le tableau de l'assistant** (2026-12-24, v0.61.0, paquet `code` v14 ; première
+    étape de la conception « pilote, outil de code et fournisseur d'IA interchangeables », demandée par Fred).
+    - La session qui a besoin d'une décision finit son tour par une ligne `QUESTION: …`. Ses commits sont poussés, la
+      question s'affiche dans Pilotage → Agents, le conteneur attend (30 minutes, règle `ask=N` ou `ask=off`), et la réponse
+      devient le tour suivant de la même conversation. Sans réponse, elle se termine : sa branche se reprend.
+    - Le protocole est celui du tableau, déjà employé par les sessions des machines de la personne. Rien n'y est propre à
+      Claude : un autre outil de code n'aura à fournir que « lancer un tour » et « reprendre la conversation ».
+    - Règle `client` seule : refusée désormais. Le code d'un client ne passe pas par le forfait de la personne, sauf
+      `client=claude`, qu'elle écrit elle-même. Défaut retenu pour la nuit, à confirmer par Fred.
+    - Écartés : faire répondre `code/lead` à la place de la personne ; garder le conteneur ouvert sans limite (il occupe une
+      place de `CODE_MAX_PARALLEL`) ; un canal propre à la flotte (un second écran).
+    - Pas essayé : vrai Docker, vrai abonnement. Essayé : le format et la reprise du vrai Claude Code 2.1.358 sur un faux
+      modèle, et le script de session avec un faux `claude` (`tests/code_board.rs`).
+    - Revue de sécurité : quarante et unième passe, section 7.
+
 ## 5. Architecture
 
 ```
@@ -1863,6 +1897,32 @@ lance la mise à jour.
 | X6 | Moyenne | `/etc/talixio` est partagé avec d'autres programmes Talixio : le retour en arrière aurait remis leurs fichiers aussi. | ✅ Seul `talixio.toml` est copié et remis. Test. |
 | X7 | Info | La copie contient les clés et les secrets du maître. | Dossier 0700 à root, une seule copie gardée ; dit dans GETTING-STARTED. |
 | X8 | Info | Les versions ne sont pas signées : qui prend le dépôt GitHub publie du code lancé en root. | Inchangé (comme `install.sh`). Le verrou de sommes et la signature du dépôt apt de talixio-debian y répondront. |
+
+### Quarante et unième passe (2026-12-24) : questions et réponses par le tableau (décision 82)
+
+Passe de l'auteur ; une relecture indépendante reste à faire. Hypothèse : la session est trompée par un fichier du dépôt.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| AA1 | Haute | Un process laissé par un tour changerait ce que root lit au tour suivant, ou resterait pendant l'attente. | ✅ Tous les process du compte sont arrêtés après chaque tour ; s'il en reste, rien n'est poussé et la session s'arrête. |
+| AA2 | Moyenne | Root lit le flux de Claude Code, que la session peut remplir de n'importe quoi. | ✅ Lu comme des données : une ligne bornée à 8 Mo, JSON analysé, rien n'est exécuté ; l'identifiant de reprise a un format strict. |
+| AA3 | Moyenne | Le détail des outils montré au tableau pourrait y copier un secret ou un fichier. | ✅ Un seul champ (commande, chemin, adresse, motif), 300 caractères, jamais un contenu. Une commande qui contient un secret l'y montrerait : le tableau est celui de la personne. |
+| AA4 | Résiduel | Qui répond au tableau dirige la session. | 📌 Même poids que la consigne, mêmes limites (une branche, pas de fusion). La réponse est présentée comme venant de la personne ou de l'assistant qui répond pour elle. Dit dans le guide. |
+| AA5 | Basse | Une session trompée peut poser une question trompeuse à la personne. | ✅ Bornée à 500 caractères, affichée comme les mots d'un agent ; l'assistant la traite comme écrite par d'autres. |
+| AA6 | Basse | Une session qui questionne sans fin garderait sa place. | ✅ Attente bornée par `ask` et par `CODE_MAX_MINUTES`, jamais prolongée. |
+
+### Quarantième passe (2026-12-24) : les sessions en direct (décision 81)
+
+Passe de l'auteur ; une relecture indépendante reste à faire. Hypothèse : la session est trompée par un fichier du dépôt.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| Z1 | Haute, résiduel | La session tient la connexion complète de la personne, plus large que le jeton de `setup-token` (elle ouvre ses autres sessions). | 📌 Liste d'hôtes obligatoire, projet marqué par l'exploitant, jamais un projet `client`, connecteurs claude.ai et messages entre sessions coupés, `--forget`. Un hôte de la liste où l'on peut écrire (`github.com`) reste une sortie : dit dans le guide. |
+| Z2 | Haute | Un crochet ou un serveur MCP posé dans le volume tournerait dans la session suivante. | ✅ Volume nettoyé avant chaque session, une seule à la fois, un volume par projet. Test. |
+| Z3 | Haute | Root recopie dans le résultat des notes écrites par la session : un lien vers le jeton git l'y mettrait. | ✅ Lues sous le compte de la session, après l'arrêt de ses process. Test qui rejoue l'attaque. |
+| Z4 | Moyenne | Le compte Docker de la machine des sessions, donc la clé ssh du maître, peut lire le volume. | 📌 Dit dans le guide ; la machine ne sert qu'à cela ; `fleet-sessions-host.sh --revoke` rappelle les connexions restées. |
+| Z5 | Basse | Une adresse écrite dans la consigne ou affichée par la session pourrait passer pour celle de la session. | ✅ Celles de la consigne sont écartées ; seule la forme `https://claude.ai/code/…` est reprise. Test. |
+| Z6 | Basse | Une question inattendue de Claude Code bloquerait la session jusqu'à la limite de temps. | ✅ Arrêt après cinq minutes sans prise en charge, dernier écran dans le résultat. Test. |
 
 ### Trente-neuvième passe (2026-12-24) : le parc de la flotte (décision 80)
 

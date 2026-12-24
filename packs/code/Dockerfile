@@ -8,14 +8,16 @@ RUN apt-get update \
  && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
  && npm cache clean --force \
  && useradd --uid 65532 --create-home --home-dir /home/agent agent \
- && mkdir -p /run/talixio /work /etc/claude-code \
+ && mkdir -p /run/talixio /work /etc/claude-code /home/agent/.claude \
+ && chown agent:agent /home/agent/.claude \
+ && chmod 700 /home/agent/.claude \
  && chmod 700 /run/talixio \
  && chmod 755 /work
 COPY managed-settings.json /etc/claude-code/managed-settings.json
 COPY session.sh /usr/local/bin/talixio-code-session
 COPY egress.js /usr/local/lib/talixio/egress.js
-COPY open-pr.js /usr/local/lib/talixio/open-pr.js
-RUN chmod 0644 /etc/claude-code/managed-settings.json && chmod 0755 /usr/local/bin/talixio-code-session && chmod 0644 /usr/local/lib/talixio/egress.js /usr/local/lib/talixio/open-pr.js
+COPY answer.js board.js open-pr.js live.sh live-login.js live-screen.js live-settings.json /usr/local/lib/talixio/
+RUN chmod 0644 /etc/claude-code/managed-settings.json && chmod 0755 /usr/local/bin/talixio-code-session && chmod 0644 /usr/local/lib/talixio/*
 USER 0:0
 WORKDIR /work
 ENTRYPOINT ["/usr/local/bin/talixio-code-session"]

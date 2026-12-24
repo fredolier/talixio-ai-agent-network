@@ -1,0 +1,218 @@
+//! A session of the `code` pack and the assistant's agent board, run as in its container, as root, with a fake `claude`
+//! and a stand-in for the board: a question waits there for the person's reply, which Claude Code gets in the same
+//! session; without a question the session ends at once; a stop asked there ends the work and keeps what was done.
+#![cfg(target_os = "linux")]
+
+use std::io::{BufRead, Read, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+
+/// The sessions run as the same account, and each one ends by stopping every process of that account: in turn.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+const CONVERSATION: &str = "1290270d-985b-401b-8511-7a96c5755dc3";
+const BRANCH: &str = "fleet/notes-20261224-1900";
+
+fn root_with_tools() -> bool {
+    let has = |program: &str| Command::new(program).arg("--version").output().is_ok();
+    let ok = unsafe { libc::geteuid() } == 0 && has("setpriv") && has("node");
+    if !ok {
+        eprintln!("skipped: needs root, setpriv and node, as in the session's container");
+    }
+    ok
+}
+
+fn run(program: &str, args: &[&str]) -> String {
+    let out = Command::new(program).args(args).output().unwrap();
+    assert!(out.status.success(), "{program} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// A stand-in for the board: keeps each request, and answers what `answer(path, body)` says.
+fn board(answer: impl Fn(&str, &str) -> (u16, String) + Send + 'static) -> (u16, Arc<Mutex<Vec<String>>>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let kept = heard.clone();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+            let (mut first, mut length, mut line) = (String::new(), 0usize, String::new());
+            while reader.read_line(&mut line).unwrap_or(0) > 0 && line != "\r\n" {
+                if first.is_empty() {
+                    first = line.split(' ').nth(1).unwrap_or("").to_string();
+                }
+                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = v.trim().parse().unwrap_or(0);
+                }
+                line.clear();
+            }
+            let mut body = vec![0; length];
+            let _ = reader.read_exact(&mut body);
+            let body = String::from_utf8_lossy(&body).into_owned();
+            let (status, text) = answer(&first, &body);
+            kept.lock().unwrap().push(format!("{first} {body}"));
+            let _ = write!(stream, "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len());
+        }
+    });
+    (port, heard)
+}
+
+struct Session {
+    dir: PathBuf,
+    _tmp: tempfile::TempDir,
+}
+
+impl Session {
+    /// A project with one commit and a `claude` that keeps what each turn receives, then does `work`.
+    fn new(port: u16, work: &str) -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().canonicalize().unwrap();
+        let at = |p: &str| dir.join(p).to_str().unwrap().to_string();
+        for d in ["run", "work", "bin", "seed", "home"] {
+            std::fs::create_dir(dir.join(d)).unwrap();
+        }
+        run("chmod", &["755", &at("")]);
+        run("chmod", &["700", &at("run")]);
+        run("git", &["init", "-q", "--bare", "-b", "main", &at("origin.git")]);
+        run("git", &["init", "-q", "-b", "main", &at("seed")]);
+        run("git", &["-C", &at("seed"), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]);
+        run("git", &["-C", &at("seed"), "push", "-q", &at("origin.git"), "main"]);
+        run("chown", &["65532:65532", &at("home")]);
+        let claude = dir.join("bin/claude");
+        std::fs::write(
+            &claude,
+            format!(
+                "#!/bin/bash\nturn=$(($(cat \"$HOME/turns\" 2>/dev/null || echo 0) + 1)); echo $turn > \"$HOME/turns\"\n\
+                 cat > \"$HOME/prompt-$turn\"; printf '[%s]\\n' \"$@\" > \"$HOME/args-$turn\"\n\
+                 answer() {{ printf '{{\"type\":\"result\",\"is_error\":false,\"num_turns\":2,\"duration_ms\":60000,\"total_cost_usd\":%s,\"session_id\":\"{CONVERSATION}\",\"result\":\"%s\"}}\\n' \"$1\" \"$2\"; }}\n\
+                 save() {{ echo \"$1\" > \"$1.txt\"; git add . && git commit -qm \"add $1\"; }}\n{work}"
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(
+            dir.join("run/session.env"),
+            format!("CODE_REPO_URL=file://{}\nCODE_BRANCH={BRANCH}\nCODE_MAX_MINUTES=3\nCODE_GIT_TOKEN=secret-git-token\nCLAUDE_CODE_OAUTH_TOKEN=secret-claude\nCODE_SESSION=cs-0123456789ab\nCODE_PROJECT=notes\nCODE_BOARD_URL=http://127.0.0.1:{port}\nCODE_BOARD_TOKEN=secret-board-token\nCODE_ASK=2\n", at("origin.git")),
+        )
+        .unwrap();
+        std::fs::write(dir.join("run/brief.md"), "Write the notes.\n").unwrap();
+        Session { dir, _tmp: tmp }
+    }
+
+    /// What the session printed; a minute of waiting lasts a second here.
+    fn go(&self) -> String {
+        let node = PathBuf::from(run("sh", &["-c", "command -v node"]).trim());
+        let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code");
+        let out = Command::new("bash")
+            .arg(pack.join("session.sh"))
+            .env("TALIXIO_CODE_RUN", self.dir.join("run"))
+            .env("TALIXIO_CODE_WORK", self.dir.join("work"))
+            .env("TALIXIO_CODE_HOME", self.dir.join("home"))
+            .env("TALIXIO_CODE_LIB", pack)
+            .env("TALIXIO_CODE_POLL_MS", "200")
+            .env("TALIXIO_CODE_ASK_MINUTE", "1")
+            .env("TALIXIO_CODE_PATH", format!("{}:{}:/usr/local/bin:/usr/bin:/bin", self.dir.join("bin").display(), node.parent().unwrap().display()))
+            .output()
+            .unwrap();
+        let printed = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success(), "{printed}");
+        assert!(!printed.contains("secret-"), "{printed}");
+        printed
+    }
+
+    fn home(&self, file: &str) -> String {
+        std::fs::read_to_string(self.dir.join("home").join(file)).unwrap_or_default()
+    }
+
+    fn commits(&self) -> String {
+        run("git", &["-C", self.dir.join("origin.git").to_str().unwrap(), "log", "--format=%s", BRANCH])
+    }
+}
+
+/// The events the board heard, in order, and what it heard whole.
+fn events(heard: &Arc<Mutex<Vec<String>>>) -> (Vec<String>, String) {
+    let heard = heard.lock().unwrap();
+    let kinds = heard.iter().filter_map(|h| h.split("\"hook_event_name\":\"").nth(1)).map(|h| h.split('"').next().unwrap().to_string());
+    (kinds.filter(|k| k != "PreToolUse").collect(), heard.join("\n"))
+}
+
+#[test]
+fn a_question_waits_on_the_board_and_its_reply_goes_on_with_the_same_conversation() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    if !root_with_tools() {
+        return;
+    }
+    // the reply comes at the third look; it is for the first turn (sequence number 7) only
+    let looks = Mutex::new(0);
+    let (port, heard) = board(move |path, body| match path {
+        p if p.starts_with("/api/agents/wait") && p.contains("seq=7") => {
+            let mut n = looks.lock().unwrap();
+            *n += 1;
+            if *n < 3 { (204, String::new()) } else { (200, "Take the blue one, « $(id) ».".into()) }
+        }
+        p if p.starts_with("/api/agents/wait") => (204, String::new()),
+        _ if body.contains("blue it is") => (200, r#"{"seq":9}"#.into()),
+        _ => (200, r#"{"seq":7}"#.into()),
+    });
+    let s = Session::new(
+        port,
+        "if [ $turn = 1 ]; then save first\n\
+         echo '{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Write\",\"input\":{\"file_path\":\"/work/repo/first.txt\",\"content\":\"private words\"}}]}}'\nsleep 1.5\n\
+         answer 0.10 'I wrote the first note.\\nQUESTION: red or blue?'\n\
+         else save second; answer 0.25 'Done, blue it is.'; fi\n",
+    );
+    let printed = s.go();
+    assert!(printed.contains("waits for the person's answer on the agent board, 0 minutes at most: red or blue?"), "{printed}");
+    assert!(printed.contains("outcome: ended; pushed to fleet/notes-") && printed.contains("Done, blue it is.") && printed.contains("0.25 USD") && printed.contains("2 min"), "{printed}");
+
+    // the second turn resumes the first one's conversation, with the reply as text, never as a command
+    assert_eq!(s.home("turns"), "2\n");
+    assert!(!s.home("args-1").contains("--resume") && s.home("args-2").contains(&format!("[--resume]\n[{CONVERSATION}]")), "{}", s.home("args-2"));
+    assert!(s.home("prompt-2").contains("Take the blue one, « $(id) ».") && s.home("prompt-2").contains("never rewrite those"), "{}", s.home("prompt-2"));
+    assert_eq!(s.commits(), "add second\nadd first\ninit\n");
+
+    let (kinds, all) = events(&heard);
+    assert_eq!(kinds, ["UserPromptSubmit", "Stop", "Stop", "SessionEnd"], "{all}");
+    // the question is said apart, at the end of the message, once the branch is pushed
+    let asked = all.lines().find(|l| l.contains("\"question\":\"red or blue?\"")).unwrap_or_else(|| panic!("{all}"));
+    assert!(asked.contains("pushed to fleet/notes-") && asked.contains("red or blue?\",") && !asked.contains("QUESTION:"), "{asked}");
+    // what it was doing: the tool and the file, never what it wrote there
+    assert!(all.contains("\"tool_name\":\"Write\"") && all.contains("/work/repo/first.txt") && !all.contains("private words"), "{all}");
+    assert!(!s.dir.join("run/board-auth").exists() && !s.dir.join("run/git-token").exists());
+}
+
+#[test]
+fn without_an_answer_or_a_question_the_session_ends_by_itself() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    if !root_with_tools() {
+        return;
+    }
+    for (said, looks) in [("QUESTION: red or blue?", 2..20), ("All done.", 1..2)] {
+        let (port, heard) = board(|path, _| if path.starts_with("/api/agents/wait") { (204, String::new()) } else { (200, r#"{"seq":7}"#.into()) });
+        let s = Session::new(port, &format!("save first; answer 0.10 '{said}'\n"));
+        let printed = s.go();
+        assert!(printed.contains("outcome: ended; pushed to") && s.home("turns") == "1\n", "{printed}");
+        let (kinds, all) = events(&heard);
+        assert_eq!(kinds, ["UserPromptSubmit", "Stop", "SessionEnd"], "{all}");
+        assert!(looks.contains(&all.matches("/api/agents/wait").count()), "{said}: {all}");
+    }
+}
+
+#[test]
+fn a_stop_asked_on_the_board_ends_the_work_and_keeps_what_was_done() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    if !root_with_tools() {
+        return;
+    }
+    let (port, heard) = board(|_, body| if body.contains("PreToolUse") { (200, r#"{"seq":8,"stop":true}"#.into()) } else { (200, r#"{"seq":7}"#.into()) });
+    let s = Session::new(port, "save first\nsleep 100\nanswer 0.10 'never said'\n");
+    let started = std::time::Instant::now();
+    let printed = s.go();
+    assert!(started.elapsed().as_secs() < 60 && printed.contains("outcome: stopped from the agent board; pushed to"), "{printed}");
+    assert_eq!(s.commits(), "add first\ninit\n");
+    // no « Stop », which would put the session back among those that wait for the person
+    assert_eq!(events(&heard).0, ["UserPromptSubmit", "Notification", "SessionEnd"]);
+}

@@ -725,8 +725,24 @@ script also opens the branch's pull request after the push, from root, with the 
 (`open-pr.js`: one read of the branch's open pull requests, reused when there is one, one read of the
 default branch, one request that opens it; nothing that merges, closes or edits). The token then needs
 "pull requests: write"; merging stays a person's (Decision 62). GitLab projects get a merge request the
-same way. Each project may carry rules after its address (Decision 64): `client`, `europe` (refused:
-Claude Code runs outside Europe), `max=N`, `pr=…`, `gitlab`; `code-status` lists them. First setup, in order: `docs/GETTING-STARTED.md`. Tested with a fake `claude` and a local repository; not yet with a real Docker and
+same way. Each project may carry rules after its address (Decision 64): `client` (refused, unless
+`client=claude`), `europe` (refused: Claude Code runs outside Europe), `ask=N`, `live`, `max=N`, `pr=…`, `gitlab`; `code-status` lists them.
+**Questions and replies** (Decision 82): with a board, a session's turn that ends on a line `QUESTION: …` is pushed, shown on
+the board with its question, and kept open for the answer (`ask=N` minutes, 30 by default, inside `CODE_MAX_MINUTES`).
+`board.js` (root) polls the board; the answer becomes the next prompt of the same Claude Code conversation
+(`--resume`), after every process of the last turn was stopped. A reply written while it works is read at the end of the
+turn; a stop asked there ends it. The board shows the tool in use from Claude Code's event stream: a command, a path or an address, cut, never a
+file's content. The protocol is the board's own, already used by sessions on the person's machines, and knows nothing of Claude.
+**Live sessions** (Decision 81): `code-start … live`, on a project marked `live`, opens Claude Code with Remote Control
+instead of its print mode, so that the person follows it and talks to it from the Claude app. Remote Control refuses the
+long-lived token, so the session runs on a sign-in the person made by hand, once per project, on the sessions machine
+(`fleet-live-login.sh`, a Docker volume; the master never receives it). `live.sh` gives Claude Code a terminal, watches
+its hooks for the end (`/exit`, N minutes of silence, the time limit) and stops it if it never takes up the task; cloning, pushing and
+the pull request are those of any session. The volume is cleaned before each session (sign-in and the person's own
+answers kept; hooks, MCP servers and transcripts removed), one live session at a time per project, never for a client's
+project, never without `CODE_EGRESS_HOSTS`; claude.ai connectors and messages between sessions are off. Tried with the
+real Claude Code on a fake model for the terminal, the hooks and the settings; not yet with a real sign-in, Remote
+Control itself or a real Docker. First setup, in order: `docs/GETTING-STARTED.md`. Tested with a fake `claude` and a local repository; not yet with a real Docker and
 subscription.
 
 ## 5. Operating modes
@@ -857,6 +873,7 @@ Scopes (section 3.7): every read route except `/api/secrets` needs `read`; `/api
 | 78 | Claude drives the fleet through a local MCP connector over the API, with its own `message` token. | Nothing new listens on the Internet and the master is unchanged; the assistant and Claude see the same missions, and only the person approves. |
 | 79 | The master is a Debian package whose upgrade is a transaction: copy, install, check, or everything back. | Updating took five steps by hand; one command must be as safe as a careful person. |
 | 80 | The team's machines are created by talixio-debian, in one park per token; the pack only asks. | An agent that needs a machine gets one without a person's yes, because what it may not exceed is enforced by a system it cannot change, and the person sees it all in one console. |
+| 82 | A code session asks its question on the assistant's board, not in the coding tool's own app. | The person answers every agent in one place, and another coding tool can take part the same way. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews
@@ -899,6 +916,8 @@ reviewer's.
 | 30 | `debian` pack: `debian-look`, `debian-discover`, `debian-simulate`, `debian-run` (by the author) | 7: 3 high, 3 medium, 1 residual | 6 fixed, 1 noted (an approved command acts with the account's rights, journal included) |
 | 33 | Second look at passes 29 to 31 (team factory, `debian` pack, audit of the audit) | 4: 1 medium, 1 low, 1 info, 1 residual | 2 fixed (secret values hidden in what `debian-look` shows; no run of spaces and at most 500 characters in a `debian-run` command), 2 accepted or noted |
 | 39 | `park` pack and the doors it goes through (by the author, over real `sshd` and talixio-cli's real API; an independent pass is still due) | 7: 1 high, 3 medium, 2 low, 1 residual | 5 fixed (the jump key could also open a listening port with `ssh -R`), 2 noted (one key for a park's machines; a machine reaches the internet) |
+| 40 | live sessions of the `code` pack (by the author; an independent pass is still due) | 6: 3 high, 1 medium, 2 low | 4 fixed; 2 residual, stated in the pack's guide (the session holds the person's full Claude sign-in; Docker's account on the sessions machine can read it) |
+| 41 | questions and replies of code sessions through the agent board (by the author; an independent pass is still due) | 6: 1 high, 2 medium, 2 low, 1 residual | 5 fixed or bounded by design; 1 residual (whoever may answer on the board steers the session, within a session's rights) |
 
 Findings knowingly left open:
 
