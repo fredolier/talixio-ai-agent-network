@@ -126,16 +126,19 @@ def fleet(candidate, brief, work, tmp, limit_usd):
         end = time.monotonic() + candidate.get("minutes", MINUTES) * 60
         error = None
         while True:
+            # the mission is read last: concluded meanwhile, it must not pass for one the agent left there
+            idle = master.call("GET", "/api/tree").get("status") == "idle"
+            events = master.call("GET", "/api/activity?after=0&limit=5000")["events"]
             mission = master.call("GET", f"/api/missions/{given['id']}")
             # a turn that ended on an error waits for the person: nobody will come
-            events = master.call("GET", "/api/activity?after=0&limit=5000")["events"]
             error = next((e["text"] for e in reversed(events) if e["kind"] == "error"), None)
             if mission["state"] != "running" or time.monotonic() > end or error:
                 break
-            idle = master.call("GET", "/api/tree").get("status") == "idle"
             if idle and any(e["kind"] == "message" for e in events):
                 break
             time.sleep(POLL_SECONDS)
+        # what happened up to the end, the last reading above being older than the conclusion
+        events = master.call("GET", "/api/activity?after=0&limit=5000")["events"]
         line = master.call("GET", "/api/spend?days=2")["total"]
     usd = cost(candidate, line)
     if error and mission["state"] == "running" and "budget" not in error:

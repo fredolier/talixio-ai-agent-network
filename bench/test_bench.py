@@ -11,9 +11,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import adapters  # noqa: E402
 import fake_model  # noqa: E402
 import run  # noqa: E402
 from lib import numbers  # noqa: E402
@@ -123,6 +125,37 @@ print(json.dumps({"result": "IMPOSSIBLE: september.csv is missing", "usage": usa
         self.assertIn("no credit", rows[0]["error"])
         self.assertNotIn("score", rows[0])
         self.assertIn("| reference | 0 |", summary)
+
+    def test_a_mission_concluded_between_two_readings_is_not_said_stopped(self):
+        """Whatever is read first, the agent concludes just after it."""
+        read = []
+
+        class Concluding:
+            def __init__(self, *_):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                pass
+
+            def call(self, method, path, body=None):
+                if method == "POST":
+                    return {"id": "m-1"}
+                if path.startswith("/api/spend"):
+                    return {"total": {"input": 1, "output": 1, "cache_read": 0, "cache_write": 0, "calls": 1}}
+                over = bool(read)
+                read.append(path)
+                if path.startswith("/api/missions"):
+                    return {"state": "achieved" if over else "running", "result": "done"}
+                if path.startswith("/api/activity"):
+                    return {"events": [{"kind": "message", "text": "Done."}] if over else []}
+                return {"status": "idle" if over else "working"}
+
+        with mock.patch.object(adapters, "Master", Concluding), mock.patch.object(adapters, "POLL_SECONDS", 0):
+            row = adapters.fleet({"price_in": 1, "price_out": 1}, {"objective": "o", "criterion": "c"}, "/w", self.tmp, 1)
+        self.assertEqual(row["state"], "achieved")
 
     @unittest.skipUnless(os.environ.get("TALIXIO_AGENT"), "no executable given")
     def test_the_harness_makes_a_clumsy_model_succeed(self):
