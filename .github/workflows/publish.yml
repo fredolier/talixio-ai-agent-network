@@ -1,5 +1,5 @@
-# Publishes the working branch in one gesture: Actions → publish → Run workflow (from a phone too). The tests on the
-# three systems first, then scripts/publier.sh: checks, `main` without the internal documents, the tag, the build of the
+# Publishes the working branch in one gesture: Actions → publish → Run workflow (from a phone too). The tests on
+# Linux and Windows first (release-macos.yml runs the macOS ones), then scripts/publier.sh: checks, `main` without the internal documents, the tag, the build of the
 # release (release.yml, "version"). Started by a person only, on the default branch only. Never goes to `main`.
 name: publish
 
@@ -17,6 +17,8 @@ jobs:
   tests:
     if: github.ref_name == github.event.repository.default_branch
     uses: ./.github/workflows/ci.yml
+    with:
+      without_macos: true
 
   publish:
     needs: tests

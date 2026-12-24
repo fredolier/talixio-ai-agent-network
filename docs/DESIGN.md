@@ -759,7 +759,8 @@ its conversation is not restored. Ordinary agents do not survive a master restar
 
 **Releases** (Decision 27). Each version tag builds executables for Linux (x86_64 and ARM,
 static), macOS and Windows, and the Debian packages of the master, published with `SHA256SUMS` and install scripts that verify the
-checksum. The checksum is published alongside the executable; releases are not signed.
+checksum. The checksum is published alongside the executable; releases are not signed. The macOS executables are tested, built and
+added a little later by a workflow of their own (`release-macos.yml`): the other files do not wait for a macOS machine.
 
 ## 6. HTTP API
 

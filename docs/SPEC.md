@@ -322,7 +322,8 @@ Demandé le 2026-11-20. Rien n'est codé.
 27. **Une version téléchargeable par système, installée en une ligne.** À chaque étiquette
     `vX.Y.Z`, l'intégration continue (`.github/workflows/release.yml`) compile un exécutable
     pour Linux (x86_64 et ARM, statiques), macOS (ARM et x86_64) et Windows (x86_64), refuse
-    une étiquette qui n'est pas la version du code, et publie le tout avec `SHA256SUMS` et
+    une étiquette qui n'est pas la version du code (les fichiers macOS suivent, par
+    `release-macos.yml`, sans retenir les autres : 2026-12-24), et publie le tout avec `SHA256SUMS` et
     deux scripts (`scripts/install.sh`, `scripts/install.ps1`). Le script ne fait que
     télécharger en HTTPS, vérifier l'empreinte et poser l'exécutable dans un dossier de
     l'utilisateur : ni root, ni service, ni lancement. Limites : l'empreinte vient de la même
