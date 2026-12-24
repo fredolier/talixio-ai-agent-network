@@ -7,6 +7,24 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.60.0"
+date = "2026-12-24"
+title = "Parler à une session de code depuis son téléphone"
+summary = "Une session Claude Code lancée par la flotte peut s'ouvrir dans l'application Claude : tu la suis, tu lui écris, et sa branche est poussée à la fin comme d'habitude."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `code` version 13 : `code-start … live` ouvre une session avec Remote Control, pour un projet marqué `live`. Elle s'arrête avec `/exit`, après 30 minutes sans message, ou à la limite de temps."
+
+[[release.changes]]
+kind = "attention"
+text = "Remote Control refuse le jeton de `claude setup-token` : il faut te connecter une fois par projet, à la main, sur la machine des sessions, avec `fleet-live-login.sh`. Rien ne change pour les sessions ordinaires."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Une session en direct tient ta connexion Claude complète. Elle exige donc une liste d'hôtes, n'est jamais ouverte sur un projet de client, et repart à chaque fois d'une connexion nettoyée."
+
+[[release]]
 version = "0.59.0"
 date = "2026-12-24"
 title = "La flotte a son propre parc de machines"

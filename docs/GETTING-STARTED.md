@@ -205,7 +205,7 @@ On the master's interface, **Secrets**, for `code/code-start` (and the ssh ones 
 | `CODE_SSH_HOSTKEY` | the `ssh-ed25519 AAAA…` line from `ssh-keyscan` |
 | `CODE_GIT_TOKEN` | the branch-only git token |
 | `CODE_CLAUDE_TOKEN` | the `claude setup-token` token |
-| `CODE_PROJECTS` | `demo=https://github.com/owner/demo;site=https://github.com/owner/site`; a project may add rules: `\|client`, `\|europe` (never to Claude Code), `\|max=N`, `\|pr=draft`, `\|gitlab` (see the code pack's guide) |
+| `CODE_PROJECTS` | `demo=https://github.com/owner/demo;site=https://github.com/owner/site`; a project may add rules: `\|client`, `\|europe` (never to Claude Code), `\|max=N`, `\|live` (sessions you talk to from the Claude app), `\|pr=draft`, `\|gitlab` (see the code pack's guide) |
 | `CODE_MAX_PARALLEL` | `2` (sessions at once on that Docker) |
 | `CODE_MAX_MINUTES` | `120` |
 | `CODE_BOARD_URL`, `CODE_BOARD_TOKEN` | optional: the assistant's address and a board token, so each session shows on the assistant's agent board and burndown, with what it cost (step 6) |
@@ -227,6 +227,12 @@ sed -n 's/^Authorization: Bearer //p' ~/.talixio/agent.auth
 Set it as `CODE_BOARD_TOKEN`, with `CODE_BOARD_URL` = the assistant's https address. Each session
 then shows on the board when it starts, with its brief, and when it ends, with its result and
 the branch it pushed. The token stays in the session script's hands: Claude Code never sees it.
+
+### Sessions you can talk to (optional)
+
+`sudo bash fleet-live-login.sh demo` on the sessions machine signs Claude Code in with your own subscription for the
+project `demo`; with the rule `|live`, the team can then open sessions you follow and steer from the Claude app. What it
+gives a session, and its limits: the code pack's guide, "Talk to a session".
 
 ## 7. A first trial
 

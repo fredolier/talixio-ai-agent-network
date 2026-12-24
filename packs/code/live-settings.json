@@ -1,0 +1,11 @@
+{
+  "disableClaudeAiConnectors": true,
+  "enableAllProjectMcpServers": true,
+  "crossSessionInbound": "refuse",
+  "permissions": { "deny": ["SendMessage", "ListAgents"] },
+  "statusLine": { "type": "command", "command": "cat > \"$HOME/live/status.tmp\" && mv \"$HOME/live/status.tmp\" \"$HOME/live/status.json\"; echo Talixio Fleet" },
+  "hooks": {
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "cat > /dev/null; touch \"$HOME/live/asked\"" }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "cat > \"$HOME/live/stop.tmp\" && mv \"$HOME/live/stop.tmp\" \"$HOME/live/stop.json\"" }] }]
+  }
+}

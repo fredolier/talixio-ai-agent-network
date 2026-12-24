@@ -49,7 +49,7 @@ objective into sessions, follows them and reports the branches to review.
      `client` (a client's repository: the session's brief starts with the rule to keep its code and
      data inside it, which the agent's brief cannot remove; `code/lead` keeps it out of other
      projects' briefs), `europe` (the owner's rule that this code stays in Europe: `code-start`
-     refuses it, since Claude Code runs at Anthropic, outside Europe), `max=N` (sessions at once on
+     refuses it, since Claude Code runs at Anthropic, outside Europe), `live` or `live=N` (see "Talk to a session" below), `max=N` (sessions at once on
      this project), `pr=draft|ready|off` (overrides `CODE_OPEN_PR`), `gitlab` (a self-hosted
      GitLab: merge requests instead of pull requests; `gitlab.com` is recognised alone), `email=you@example.com` (the address of the sessions' commits, so that the forge ties them to that account; the name stays Talixio Fleet, the default address fleet@talixio.invalid). Example:
      `site=https://github.com/me/site;acme=https://gitlab.com/me/acme|client|max=1|pr=draft`.
@@ -73,6 +73,43 @@ objective into sessions, follows them and reports the branches to review.
      Root clones and pushes outside the proxy, so the session does not need them.
    Give them to the role `code/lead` (and the master if it should start sessions itself).
 6. Have the master run `code-image` once per release of the pack.
+
+## Talk to a session: live sessions
+
+A session normally works alone from its brief. A **live** one is Claude Code opened with
+[Remote Control](https://code.claude.com/docs/en/remote-control): you see it in the Claude app (tab
+Code) or at claude.ai/code under the name `Fleet: <project>, <topic>-<date>`, read what it does, and
+write to it, from your phone too. The rest does not change: a disposable container, the branch
+pushed at the end by the script, merging yours.
+
+1. Sign Claude Code in once per project, by hand, on the sessions machine, after `code-image`:
+   `sudo bash fleet-live-login.sh <project>`. Remote Control needs a real sign-in to a Claude
+   subscription; the `claude setup-token` token cannot open it. Claude Code asks its own questions,
+   you answer them once, and the sign-in stays in a Docker volume of that machine
+   (`talixio-code-login-<project>`). The master never receives it. It lasts a few weeks.
+2. Give the project the rule `live` in `CODE_PROJECTS` (or `live=N`: minutes without a message after
+   which the session ends, 30 by default, 499 at most), and set `CODE_EGRESS_HOSTS`, which live
+   sessions require. `platform.claude.com`, where the sign-in is renewed, is added for them.
+3. Say it in the objective: "in a session I can follow and talk to". The lead then runs
+   `code-start <project> <topic> <brief> live`; `code-status <id>` shows the session's address.
+
+It ends when you type `/exit` in it, after the silence above, or at `CODE_MAX_MINUTES`; then the
+branch is pushed. While Claude waits for your answer to a question it asked with its question tool, only the last
+limit counts.
+
+What to know before you mark a project `live`:
+
+- **The session holds your full Claude sign-in**, not the narrower token of ordinary sessions. A
+  misled session could use it: hence the list of hosts, one volume per project, your claude.ai
+  connectors and messages between your sessions turned off, and never for a `client` project. Keep
+  `github.com` out of the list of hosts if the project does not need it.
+- Whoever can use Docker on that machine can read the volume, and the master's ssh key can. If in
+  doubt: `fleet-live-login.sh --forget <project>`, then sign out Claude Code in your claude.ai account.
+- The whole conversation is kept by Anthropic with your account, as for any Remote Control session.
+- One live session at a time per project; ordinary sessions can run beside it.
+- It is your subscription, for your own work. A customer signs in with their own.
+- After an update of the pack, a new question of Claude Code may hold a session's screen: it then stops
+  after five minutes and says so; run `fleet-live-login.sh <project>` again.
 
 ## Go on with a session
 

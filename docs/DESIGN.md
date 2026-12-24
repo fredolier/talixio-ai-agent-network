@@ -726,7 +726,17 @@ script also opens the branch's pull request after the push, from root, with the 
 default branch, one request that opens it; nothing that merges, closes or edits). The token then needs
 "pull requests: write"; merging stays a person's (Decision 62). GitLab projects get a merge request the
 same way. Each project may carry rules after its address (Decision 64): `client`, `europe` (refused:
-Claude Code runs outside Europe), `max=N`, `pr=…`, `gitlab`; `code-status` lists them. First setup, in order: `docs/GETTING-STARTED.md`. Tested with a fake `claude` and a local repository; not yet with a real Docker and
+Claude Code runs outside Europe), `live`, `max=N`, `pr=…`, `gitlab`; `code-status` lists them.
+**Live sessions** (Decision 81): `code-start … live`, on a project marked `live`, opens Claude Code with Remote Control
+instead of its print mode, so that the person follows it and talks to it from the Claude app. Remote Control refuses the
+long-lived token, so the session runs on a sign-in the person made by hand, once per project, on the sessions machine
+(`fleet-live-login.sh`, a Docker volume; the master never receives it). `live.sh` gives Claude Code a terminal, watches
+its hooks for the end (`/exit`, N minutes of silence, the time limit) and stops it if it never takes up the task; cloning, pushing and
+the pull request are those of any session. The volume is cleaned before each session (sign-in and the person's own
+answers kept; hooks, MCP servers and transcripts removed), one live session at a time per project, never for a client's
+project, never without `CODE_EGRESS_HOSTS`; claude.ai connectors and messages between sessions are off. Tried with the
+real Claude Code on a fake model for the terminal, the hooks and the settings; not yet with a real sign-in, Remote
+Control itself or a real Docker. First setup, in order: `docs/GETTING-STARTED.md`. Tested with a fake `claude` and a local repository; not yet with a real Docker and
 subscription.
 
 ## 5. Operating modes
@@ -899,6 +909,7 @@ reviewer's.
 | 30 | `debian` pack: `debian-look`, `debian-discover`, `debian-simulate`, `debian-run` (by the author) | 7: 3 high, 3 medium, 1 residual | 6 fixed, 1 noted (an approved command acts with the account's rights, journal included) |
 | 33 | Second look at passes 29 to 31 (team factory, `debian` pack, audit of the audit) | 4: 1 medium, 1 low, 1 info, 1 residual | 2 fixed (secret values hidden in what `debian-look` shows; no run of spaces and at most 500 characters in a `debian-run` command), 2 accepted or noted |
 | 39 | `park` pack and the doors it goes through (by the author, over real `sshd` and talixio-cli's real API; an independent pass is still due) | 7: 1 high, 3 medium, 2 low, 1 residual | 5 fixed (the jump key could also open a listening port with `ssh -R`), 2 noted (one key for a park's machines; a machine reaches the internet) |
+| 40 | live sessions of the `code` pack (by the author; an independent pass is still due) | 6: 3 high, 1 medium, 2 low | 4 fixed; 2 residual, stated in the pack's guide (the session holds the person's full Claude sign-in; Docker's account on the sessions machine can read it) |
 
 Findings knowingly left open:
 

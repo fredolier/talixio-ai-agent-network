@@ -15,7 +15,8 @@ echo "$*" >> {log}
 case "$1" in
   version) echo 27.0 ;;
   image) sed -n 's/^version = "\(.*\)"$/\1/p' {pack} | head -n 1 ;;
-  ps) case "$*" in *code-project=*) i=0; while [ $i -lt {n} ]; do i=$((i+1)); echo c$i; done ;; esac ;;
+  volume) [ -f {signed} ] ;;
+  ps) case "$*" in *code-live=*) cat {live} 2>/dev/null ;; *code-project=*) i=0; while [ $i -lt {n} ]; do i=$((i+1)); echo c$i; done ;; esac ;;
   create) echo 0123456789abcdef ;;
   cp) cp -r "${{2%/.}}/." {copied}/ ;;
   inspect) [ -f {state} ] || exit 1; n=$(wc -l < {calls_inspect} 2>/dev/null || echo 0); echo x >> {calls_inspect}; sed -n "$((n+1))p" {state} | grep . || tail -n 1 {state} ;;
@@ -28,7 +29,9 @@ esac
         n = running_on_project,
         copied = dir.join("copied").display(),
         state = dir.join("state").display(),
-        calls_inspect = dir.join("inspected").display()
+        calls_inspect = dir.join("inspected").display(),
+        signed = dir.join("signed-in").display(),
+        live = dir.join("live-running").display()
     );
     std::fs::create_dir_all(dir.join("bin")).unwrap();
     std::fs::create_dir_all(dir.join("copied")).unwrap();
@@ -37,9 +40,15 @@ esac
 }
 
 fn start(dir: &Path, projects: &str, project: &str) -> (bool, String) {
+    start_with(dir, projects, project, &[], &[])
+}
+
+/// code-start with more arguments (`live`) and more settings of the operator.
+fn start_with(dir: &Path, projects: &str, project: &str, more: &[&str], settings: &[(&str, &str)]) -> (bool, String) {
     std::fs::write(dir.join("brief.md"), "Add the export.\n").unwrap();
     let out = Command::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/code-start"))
         .args([project, "export", dir.join("brief.md").to_str().unwrap()])
+        .args(more)
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("TALIXIO_CODE_DOCKER", dir.join("bin/docker"))
@@ -50,6 +59,7 @@ fn start(dir: &Path, projects: &str, project: &str) -> (bool, String) {
         .env("CODE_CLAUDE_TOKEN", "secret-claude")
         .env("CODE_PROJECTS", projects)
         .env("CODE_OPEN_PR", "ready")
+        .envs(settings.iter().copied())
         .output()
         .unwrap();
     (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
@@ -101,6 +111,58 @@ fn the_operators_rules_per_project_hold_before_any_container() {
     fake_docker(t.path(), 0);
     let (ok, out) = start(t.path(), "a=https://github.com/acme/a|merge", "a");
     assert!(!ok && out.contains("is not a project rule") && !calls(t.path()).lines().any(|l| l.starts_with("create")), "{out}");
+}
+
+#[test]
+fn a_live_session_needs_the_owners_mark_their_sign_in_and_a_list_of_hosts() {
+    if Command::new("bash").arg("--version").output().is_err() {
+        return;
+    }
+    const HOSTS: &[(&str, &str)] = &[("CODE_EGRESS_HOSTS", "registry.npmjs.org")];
+    let site = "site=https://github.com/acme/site|live=45";
+    let made = |dir: &Path| calls(dir).lines().any(|l| l.starts_with("create"));
+    let fresh = |signed_in: bool| {
+        let t = tempfile::tempdir().unwrap();
+        fake_docker(t.path(), 0);
+        if signed_in {
+            std::fs::write(t.path().join("signed-in"), "").unwrap();
+        }
+        t
+    };
+
+    // allowed: the person's sign-in is mounted, the master's Claude token stays out, the idle time is the project's
+    let t = fresh(true);
+    let (ok, out) = start_with(t.path(), site, "site", &["live"], HOSTS);
+    assert!(ok && out.contains("under the name \"Fleet: site, export-") && out.contains("after 45 minutes"), "{out}");
+    let env = std::fs::read_to_string(t.path().join("copied/session.env")).unwrap();
+    assert!(env.contains("CODE_LIVE=45\n") && env.contains("CLAUDE_CODE_OAUTH_TOKEN=\n") && !env.contains("secret-claude"), "{env}");
+    assert!(calls(t.path()).contains("--mount type=volume,src=talixio-code-login-site,dst=/home/agent/.claude --label talixio.code-live=site"), "{}", calls(t.path()));
+
+    // the same project without the word: an ordinary session, without the sign-in
+    let t = fresh(true);
+    let (ok, out) = start_with(t.path(), site, "site", &[], HOSTS);
+    let env = std::fs::read_to_string(t.path().join("copied/session.env")).unwrap();
+    assert!(ok && env.contains("secret-claude") && !env.contains("CODE_LIVE") && !calls(t.path()).contains("talixio-code-login"), "{out}");
+
+    // refused, and nothing made
+    for (signed_in, projects, more, hosts, why) in [
+        (true, "site=https://github.com/acme/site", "live", HOSTS, "not marked live"),
+        (true, "site=https://github.com/acme/site|live|client", "live", HOSTS, "belongs to a client"),
+        (true, site, "live", &[][..], "CODE_EGRESS_HOSTS"),
+        (false, site, "live", HOSTS, "fleet-live-login.sh site"),
+        (true, site, "alive", HOSTS, "usage"),
+        (true, "site=https://github.com/acme/site|live=0", "live", HOSTS, "not a project rule"),
+    ] {
+        let t = fresh(signed_in);
+        let (ok, out) = start_with(t.path(), projects, "site", &[more], hosts);
+        assert!(!ok && out.contains(why) && !made(t.path()), "{projects} {more}: {out}");
+    }
+
+    // a second live session on the same sign-in
+    let t = fresh(true);
+    std::fs::write(t.path().join("live-running"), "c1\n").unwrap();
+    let (ok, out) = start_with(t.path(), site, "site", &["live"], HOSTS);
+    assert!(!ok && out.contains("a live session already runs") && !made(t.path()), "{out}");
 }
 
 fn wait(dir: &Path, id: &str) -> (bool, String) {
