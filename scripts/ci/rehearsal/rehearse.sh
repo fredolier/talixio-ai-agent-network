@@ -129,6 +129,46 @@ image="$(docker images talixio-code --format '{{.Repository}}:{{.Tag}}' | head -
 [ -n "$image" ] || die "no talixio-code image after code-image"
 echo "built: $image"
 
+step "4b. The Debian package over this master: an upgrade that fails, one that works, a way back"
+# the next version, built from the same tree: a new image version and a changed command (its secret is to confirm)
+src=/root/fleet-setup/src
+now="$(/opt/talixio/talixio-agent --version | awk '{ print $2 }')"
+sed -i "0,/^version = \"$now\"/s//version = \"99.0.0\"/" "$src/Cargo.toml" "$src/releases.toml"
+sed -i 's/^version = ".*"$/version = "99"/' "$src/packs/code/pack.toml"
+echo "# rehearsal" >> "$src/packs/code/code-status"
+(cd "$src" && /root/.cargo/bin/cargo build --release --offline -q)
+case "$(uname -m)" in x86_64) arch=amd64 ;; *) arch=arm64 ;; esac
+bash "$src/packaging/build-deb.sh" "$src/target/release/talixio-agent" "$arch" "$DIR/deb"
+# the version published just before it, whose installation stops once it is running
+broken="$(mktemp -d)"; chmod 755 "$broken"
+cp -a "$src/packaging" "$src/scripts" "$src/Cargo.toml" "$src/LICENSE" "$broken/"
+sed -i '0,/^version = "99.0.0"/s//version = "98.0.0"/' "$broken/Cargo.toml"
+sed -i 's/^\[ -z "${FLEET_BIN:-}" \] || exit 0$/echo "broken on purpose"; exit 1/' "$broken/scripts/setup/fleet-master.sh"
+grep -q "broken on purpose" "$broken/scripts/setup/fleet-master.sh" || die "the broken package is not broken"
+bash "$broken/packaging/build-deb.sh" "$src/target/release/talixio-agent" "$arch" "$DIR/deb-broken"
+chmod -R a+rX "$DIR/deb" "$DIR/deb-broken"
+installed() { /opt/talixio/talixio-agent --version | awk '{ print $2 }'; }
+stale() { curl -fsSk -H "Authorization: Bearer $(cat "$STATE/api-token")" https://127.0.0.1:7700/api/secrets | python3 -c 'import json,sys; print(sum(s["stale"] for s in json.load(sys.stdin)["secrets"]))'; }
+on_version() {   # on_version <version> <when>
+    [ "$(installed)" = "$1" ] && [ "$(stale)" = 0 ] || die "$2: version $(installed) instead of $1, $(stale) secret(s) to confirm"
+    [ "$(sha256sum < /etc/talixio/talixio.toml)" = "$config" ] || die "$2: the configuration changed"
+    echo "ok: $2: $1"
+}
+config="$(sha256sum < /etc/talixio/talixio.toml)"
+export DEBIAN_FRONTEND=noninteractive
+if apt-get install -y "$DIR/deb-broken/talixio-fleet_98.0.0_$arch.deb"; then die "apt did not see that the upgrade failed"; fi
+on_version "$now" "after an upgrade that failed"
+apt-get install -y "$DIR/deb/talixio-fleet_99.0.0_$arch.deb" || die "the package was not installed"
+on_version 99.0.0 "after the package"
+[ "$(dpkg-query -W -f '${Status}' talixio-fleet)" = "install ok installed" ] || die "dpkg: $(dpkg-query -W -f '${Status}' talixio-fleet)"
+docker image inspect talixio-code:99 >/dev/null || die "the new version's image was not built"
+fleet-update --rollback || die "going back failed"
+on_version "$now" "after going back"
+dpkg-reconfigure talixio-fleet || die "the package was not set up again"
+on_version 99.0.0 "after dpkg-reconfigure"
+! grep -rqF "$(cat /root/fleet-setup/assistant-token)" /var/log/apt /var/log/dpkg.log || die "a token is in apt's log"
+image=talixio-code:99
+
 step "The session image, with the stand-in Claude Code and the forge's CA on top (no Claude token in CI)"
 ctx="$(mktemp -d)"
 cp "$DIR/ca.crt" "$ctx/rehearsal-ca.crt"
@@ -170,5 +210,13 @@ sshq() { ssh -i /root/fleet-setup/fleet-code -o BatchMode=yes -o StrictHostKeyCh
 check "the master's key logs in on the sessions machine" 'sshq true'
 bash "$ROOT/scripts/setup/fleet-sessions-host.sh" --revoke
 check "after fleet-sessions-host.sh --revoke, it no longer does (PRD S-15)" '! sshq true'
+step "The package removed: the service is gone, what is the person's stays"
+apt-get purge -y talixio-fleet
+check "the service is gone" '! systemctl is-active -q talixio-agent && [ ! -e /etc/systemd/system/talixio-agent.service ]'
+check "the configuration, the memory and the settings are kept" '[ -f /etc/talixio/talixio.toml ] && [ -f "$STATE/api-token" ] && [ -f /root/fleet-setup/fleet.env ]'
+step "And installed on a machine without a master"
+rm -rf /var/lib/talixio /etc/talixio /root/fleet-setup/assistant-token
+apt-get install -y "$DIR/deb/talixio-fleet_99.0.0_$arch.deb"
+check "a new master answers" 'curl -fsk https://127.0.0.1:7700/api/health >/dev/null && [ -s /root/fleet-setup/assistant-token ]'
 [ "$fail" = 0 ] || die "see above"
 echo; echo "REHEARSAL PASSED"

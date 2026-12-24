@@ -19,9 +19,9 @@ Agents IA autonomes en grappe, en Rust. Un seul exécutable (`talixio-agent`).
 - Deux branches : le travail se fait sur la branche de travail ; `main` est la branche publique.
   `main` ne reçoit **jamais** `docs/SPEC.md`, `docs/PLAN.md`, `docs/EXIGENCES.md`,
   `docs/VERIFICATION.md` ni `CLAUDE.md` (propos du propriétaire, journal interne) : leur condensé
-  public est `docs/DESIGN.md`, à tenir à jour avec le code. Publier : `scripts/publier-main.sh`
-  (dans la branche de travail seulement), qui pose sur `main` un commit du même arbre moins ces
-  fichiers.
+  public est `docs/DESIGN.md`, à tenir à jour avec le code. Publier : le bouton « publish » d'Actions, ou
+  `scripts/publier.sh` à la main (dans la branche de travail seulement) ; `scripts/publier-main.sh`, qu'il
+  appelle, pose sur `main` un commit du même arbre moins ces fichiers.
 - Toute question au propriétaire passe par un formulaire HTML (une page privée publiée, où il
   répond et dont les réponses sont relues), jamais par une question posée dans le texte d'une
   réponse : il y répond, et la réponse est relue avant

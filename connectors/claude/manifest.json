@@ -1,0 +1,36 @@
+{
+  "manifest_version": "0.3",
+  "name": "talixio-fleet",
+  "display_name": "Talixio Fleet",
+  "version": "0.1.0",
+  "description": "Give missions to your Talixio agent fleet, follow them and stop them. Never approves in your place.",
+  "long_description": "Connects Claude to the master of a Talixio Agent Network. Claude reads the agents, the missions, the journal and the spending, gives a mission and stops it. It cannot answer an approval, decide on a team, or read a key or a secret. The token stays on this computer, in the system's secure storage, and is sent to your master only.",
+  "author": { "name": "Talixio", "url": "https://talixio.com" },
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/index.js"],
+      "env": { "FLEET_URL": "${user_config.url}", "FLEET_TOKEN": "${user_config.token}" }
+    }
+  },
+  "tools_generated": true,
+  "compatibility": { "platforms": ["darwin", "win32"], "runtimes": { "node": ">=18.17.0" } },
+  "user_config": {
+    "url": {
+      "type": "string",
+      "title": "Fleet address",
+      "description": "The address of the master's page, for example https://fleet.example.com",
+      "required": true
+    },
+    "token": {
+      "type": "string",
+      "title": "Fleet token",
+      "description": "The txm_… made for Claude alone, scope « message » (never the master's own token)",
+      "required": true,
+      "sensitive": true
+    }
+  },
+  "license": "AGPL-3.0-only"
+}

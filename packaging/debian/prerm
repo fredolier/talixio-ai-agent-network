@@ -1,0 +1,6 @@
+#!/bin/sh
+# Removal stops the master and removes its service. Its executable, configuration, keys and memory stay.
+set -e
+if [ "$1" = remove ] && [ -d /run/systemd/system ] && [ -x /opt/talixio/talixio-agent ]; then
+    /opt/talixio/talixio-agent service uninstall || systemctl disable --now talixio-agent.service || true
+fi

@@ -74,7 +74,11 @@ jobs:
       - name: Empreintes
         run: |
           cp scripts/install.sh scripts/install.ps1 talixio.example.toml sortie/
-          cd sortie && sha256sum talixio-agent-* > SHA256SUMS && cat SHA256SUMS
+          # the master as a Debian package (talixio-fleet)
+          chmod 755 sortie/talixio-agent-linux-*
+          packaging/build-deb.sh sortie/talixio-agent-linux-x86_64 amd64 sortie
+          packaging/build-deb.sh sortie/talixio-agent-linux-aarch64 arm64 sortie
+          cd sortie && sha256sum talixio-agent-* talixio-fleet_*.deb > SHA256SUMS && cat SHA256SUMS
       - name: Publier
         env:
           GH_TOKEN: ${{ github.token }}

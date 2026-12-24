@@ -3,18 +3,22 @@
 # library, the infrastructure packs and the publish pack), from /root/fleet-setup/fleet.env and the ssh key fleet-master.sh made. Each secret is
 # tied to one command and one role, as the master's "Secrets" page does it. Run as root on the
 # master; running it again updates the values.
+#   --after-update <file>   (fleet-update.sh) changes no value: confirms the secrets named in <file>, which were in order
+#                           before the update, for their command as it is now, and adds the ones that did not exist yet
 set -euo pipefail
 SETUP="${FLEET_SETUP:-/root/fleet-setup}"
 STATE="${FLEET_STATE:-/var/lib/talixio/.talixio}"
 URL="${FLEET_URL:-https://127.0.0.1:7700}"
+after=""
+case "${1:-}" in "") ;; --after-update) after="${2:?a file of names}" ;; *) echo "unknown option: $1" >&2; exit 2 ;; esac
 [ -r "$SETUP/fleet.env" ] || { echo "STOP: fill $SETUP/fleet.env first (model: fleet.env.example)" >&2; exit 1; }
 [ -r "$SETUP/fleet-code" ] || { echo "STOP: no ssh key $SETUP/fleet-code (run fleet-master.sh)" >&2; exit 1; }
 [ -r "$STATE/api-token" ] || { echo "STOP: no $STATE/api-token: is the master installed and started?" >&2; exit 1; }
 chmod 600 "$SETUP/fleet.env"
-exec python3 -I - "$SETUP" "$STATE" "$URL" <<'PY'
+exec python3 -I - "$SETUP" "$STATE" "$URL" "$after" <<'PY'
 import base64, json, ssl, sys, urllib.error, urllib.request
 
-setup, state, url = sys.argv[1:4]
+setup, state, url, after = sys.argv[1:5]
 env = {}
 for line in open(f"{setup}/fleet.env", encoding="utf-8"):
     line = line.strip()
@@ -47,7 +51,11 @@ def need(*names):
         sys.exit("STOP: fill in fleet.env: " + ", ".join(missing))
 
 
-need("CODE_SSH_HOST", "CODE_SSH_HOSTKEY", "CODE_GIT_TOKEN", "CODE_CLAUDE_TOKEN", "CODE_PROJECTS")
+core = ("CODE_SSH_HOST", "CODE_SSH_HOSTKEY", "CODE_GIT_TOKEN", "CODE_CLAUDE_TOKEN", "CODE_PROJECTS")
+filled = all(env.get(n) and "…" not in env[n] for n in core)
+if after and not filled:   # not filled yet: the secrets there are confirmed, none is added
+    env = dict.fromkeys(core, "")
+need(*core) if not after else None
 ssh_env = {k: env[k] for k in ("CODE_SSH_HOST", "CODE_SSH_HOSTKEY")}
 start_env = dict(ssh_env, **{k: env[k] for k in ("CODE_PROJECTS", "CODE_MAX_PARALLEL", "CODE_MAX_MINUTES", "CODE_BOARD_URL", "CODE_EGRESS_HOSTS", "CODE_OPEN_PR") if env.get(k)})
 lead = {"roles": ["code/lead"], "master": False}
@@ -100,6 +108,16 @@ if code != 200:
     sys.exit(f"STOP: the master answered {code} to GET /api/secrets: {have.get('error', '')}")
 known = {s.get("name") for s in (have.get("secrets") if isinstance(have, dict) else have) or []}
 failed = 0
+if after:
+    was_fine = set(open(after, encoding="utf-8").read().split())
+    for s in have.get("secrets", []):
+        if s.get("stale") and s["name"] in was_fine:
+            code, out = call("POST", f"/api/secrets/{s['name']}", {})   # nothing in it: saved as it is
+            failed += code != 200
+            print(f"ok   {s['name']}: confirmed ({s.get('command')})" if code == 200 else f"FAIL {s['name']}: {out.get('error', code)}")
+        elif s.get("stale"):
+            print(f"left {s['name']}: it was already to confirm before the update; open it on the Secrets page")
+    plan = [p for p in plan if p[0] not in known] if filled else []
 for name, command, variable, value, who, settings in plan:
     body = dict(who, value=value, env=settings, enabled=True)
     if name in known:
@@ -115,5 +133,6 @@ for name, command, variable, value, who, settings in plan:
         print(f"FAIL {name}: {out.get('error', code)}")
 if failed:
     sys.exit(f"{failed} secret(s) not saved")
-print("\nNext: sudo bash fleet-check.sh, then ask the master once: « run code-image » (builds the sessions' image).")
+if not after:
+    print("\nNext: sudo bash fleet-check.sh, then ask the master once: « run code-image » (builds the sessions' image).")
 PY

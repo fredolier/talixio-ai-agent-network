@@ -11,6 +11,7 @@ on:
       - "scripts/setup/**"
       - "scripts/ci/rehearsal/**"
       - "packs/code/**"
+      - "packaging/**"
       - ".github/workflows/rehearsal.yml"
 
 permissions:

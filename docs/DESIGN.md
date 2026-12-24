@@ -461,6 +461,12 @@ the master, gives or stops a mission and stops an agent; `approve` also answers 
 (private regular file, re-read when it changes); the token is printed once. A known token that
 is too narrow gets 403. Messages sent with a scoped token are attributed in the journal.
 
+**Claude as a client.** `connectors/claude` is an MCP server run by Claude Desktop on the owner's computer, over this
+same API. It takes a `message` or `read` token only (a wider one is refused by its prefix), requires a recognised
+certificate, follows no redirect, and has no tool that approves, decides or administers. What agents wrote is given to
+Claude as data, between random marks; long lists say how much they leave out. Stated limit: the master takes a mission
+from any client for its owner's, so a Claude misled by a text it read could give one; approvals still hold.
+
 ### 3.11 Human approvals
 
 An `exec` rule (written by the operator) or a pack command may carry `approval = true`. Each
@@ -739,13 +745,20 @@ that the master receives mounted read-only.
 the master at fixed times (`hours`, `daily`, `weekly`) as an ordinary message; it grants nothing.
 Tasks are managed only through the API; no agent tool can touch them. At most 32.
 
+**The Debian package** (Decision 79, 0.58.0). `talixio-fleet` (amd64, arm64; `packaging/`) brings the executable and the setup
+scripts to `/usr/lib/talixio-fleet`, and nothing else: no setting, no secret, no file in `/etc`, `/var` or `/opt`. Its postinst
+runs `fleet-update.sh`, which treats the installation as a transaction: a copy of the executable, packs, configuration and
+state; the new version put in place by `fleet-master.sh`; secrets confirmed; the sessions' image; `fleet-check.sh` compared
+with its result before. Any failure, or a check that passed before and no longer does, puts everything back and makes apt
+fail. The preinst refuses while a mission runs, so an ordinary `apt upgrade` never cuts one.
+
 **Permanent agents** (Decision 30). `spawn_agent` accepts `permanent: true`, at the master only.
 The master stores the creation request and replays it at each start through the ordinary creation
 path, so every check is made again. A local permanent agent keeps its identifier and its memory;
 its conversation is not restored. Ordinary agents do not survive a master restart.
 
 **Releases** (Decision 27). Each version tag builds executables for Linux (x86_64 and ARM,
-static), macOS and Windows, published with `SHA256SUMS` and install scripts that verify the
+static), macOS and Windows, and the Debian packages of the master, published with `SHA256SUMS` and install scripts that verify the
 checksum. The checksum is published alongside the executable; releases are not signed.
 
 ## 6. HTTP API
@@ -833,6 +846,8 @@ Scopes (section 3.7): every read route except `/api/secrets` needs `read`; `/api
 | 64 | Each code project carries the operator's rules (`client`, `europe`, `max=N`, `pr=`, `gitlab`); a Europe-only project is never given to Claude Code; a client's repository gets its rule before the agent's brief; GitLab merge requests as well as GitHub pull requests. | Client work goes through the same sessions under per-project limits the owner sets, without a separate system. |
 | 70 | Teams are composed by predefined, versioned roles (`staffing/architect`, `staffing/reviewer`), reviewed, then approved by the person; team roles only reuse installed commands and inherit secrets only from their template. | The fleet grows with the objectives without anyone writing roles by hand, and nothing changes a team or widens a right without the person. |
 | 72 | Team roles and their reviewer are judged on measured figures: a role ledger, drills with known answers, and an A/B trial before a new version is adopted. | Each level of audit is bounded by numbers the person reads, not by one more opinion. |
+| 78 | Claude drives the fleet through a local MCP connector over the API, with its own `message` token. | Nothing new listens on the Internet and the master is unchanged; the assistant and Claude see the same missions, and only the person approves. |
+| 79 | The master is a Debian package whose upgrade is a transaction: copy, install, check, or everything back. | Updating took five steps by hand; one command must be as safe as a careful person. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews
