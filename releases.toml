@@ -7,6 +7,16 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.58.1"
+date = "2026-12-24"
+title = "Une publication n'attend plus les Mac"
+summary = "Les fichiers Linux, Windows et le paquet Debian sortent tout de suite ; ceux de macOS les rejoignent ensuite."
+
+[[release.changes]]
+kind = "correction"
+text = "La 0.57.3 puis la 0.58.0 étaient retenues parce que GitHub n'avait aucune machine macOS libre. Les fichiers macOS sont maintenant testés, construits et ajoutés à part. Rien ne change dans le programme."
+
+[[release]]
 version = "0.58.0"
 date = "2026-12-24"
 title = "La flotte est un paquet Debian"

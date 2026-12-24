@@ -9,6 +9,10 @@ on:
   pull_request:
   workflow_dispatch:
   workflow_call:   # publish.yml runs them before it publishes
+    inputs:
+      without_macos:   # release-macos.yml runs the macOS ones, before it publishes the macOS files
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || inputs.without_macos && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
     steps:
       - uses: actions/checkout@v4
       - name: Outils Rust
