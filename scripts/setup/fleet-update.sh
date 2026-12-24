@@ -1,0 +1,398 @@
+#!/usr/bin/env bash
+# Updates the master of an agent team, a Debian package (talixio-fleet) since 0.58.0. Where the machine reads a package
+# repository that has it, `apt update && apt upgrade` is enough. Without one, as root on the master:
+#
+#   sudo fleet-update                 downloads the latest release's package, checks it, and installs it with apt
+#   sudo fleet-update --check         says whether there is a newer version, changes nothing
+#   sudo fleet-update --rollback      back to the version before the last update, by hand
+#   sudo fleet-update --force         even while missions are running (they would be cut)
+#
+# On a machine that has no package yet, a new one or one set up by fleet-master.sh before 0.58.0:
+#   curl -fsSL https://raw.githubusercontent.com/fredolier/talixio-ai-agent-network/main/scripts/setup/fleet-update.sh | sudo bash
+#
+# However the package arrives, its installation runs this script (--from-package), which does, in order: a copy of what
+# the master has now (executable, packs, configuration, state) to /root/fleet-setup/previous; fleet-master.sh, which puts
+# the new version in place; the secrets that were in order, confirmed for the new commands; the sessions' image, built if
+# its version changed; fleet-check.sh. If a step fails, or if fleet-check.sh finds something that was fine before,
+# everything is put back and apt reports the failure. Nothing starts while a mission is running. The work goes on if the
+# connection drops: its log is /root/fleet-setup/update.log.
+# A private repository: TALIXIO_GITHUB_TOKEN (Contents: Read), with sudo --preserve-env.
+set -euo pipefail
+
+REPO="${TALIXIO_REPO:-fredolier/talixio-ai-agent-network}"
+SETUP="${FLEET_SETUP:-/root/fleet-setup}"
+APP="${FLEET_APP:-/opt/talixio}"
+CONFIG="${FLEET_CONFIG:-/etc/talixio/talixio.toml}"   # /etc/talixio is shared with other Talixio programs: this file only
+HOME_DIR="${FLEET_HOME:-/var/lib/talixio}"
+UNIT="${FLEET_UNIT:-/etc/systemd/system/talixio-agent.service}"
+URL="${FLEET_URL:-https://127.0.0.1:7700}"
+SERVICE=talixio-agent
+ACCOUNT=talixio-agent
+EXE="$APP/talixio-agent"
+STATE="$HOME_DIR/.talixio"
+PREV="$SETUP/previous"      # what the master had before the update: holds its keys and secrets, root only
+NEW="${FLEET_PAYLOAD:-/usr/lib/talixio-fleet}"   # what the package brings: the executable and these scripts
+RUNNING="$SETUP/update-running"
+LOG="$SETUP/update.log"
+export FLEET_SETUP="$SETUP" FLEET_STATE="$STATE" FLEET_URL="$URL" FLEET_EXE="$EXE"
+
+say() { printf '\n== %s\n' "$*"; }
+die() { printf 'STOP: %s\n' "$*" >&2; exit 1; }
+newer_or_same() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | sed -n 1p)" = "$2" ]; }   # $1 >= $2
+version_of() { "$1" --version 2>/dev/null | awk '{ print $2 }' || true; }
+as_account() { if id "$ACCOUNT" >/dev/null 2>&1; then runuser -u "$ACCOUNT" -- "$@"; else "$@"; fi; }
+healthy() {
+    local _
+    for _ in $(seq "${FLEET_WAIT:-30}"); do
+        curl -fsk --max-time 5 "$URL/api/health" >/dev/null 2>&1 && return 0
+        sleep 2
+    done
+    return 1
+}
+problems() { sed -n 's/^FAIL //p' "$1" | sed 's/[0-9][0-9.]*/N/g' | sort -u; }   # versions and figures left out
+
+# api <what>: "running" prints the missions at work, "fine" the names of the secrets in order
+# The token is read by the master's account: a link in its folder would otherwise have root read any file for it.
+api() {
+    local token
+    token="$(as_account cat "$STATE/api-token")" || return 1
+    FLEET_TOKEN="$token" python3 -I - "$URL" "$1" <<'PY'
+import json, os, ssl, sys, urllib.request
+url, what = sys.argv[1:3]
+ctx = ssl.create_default_context()
+ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE   # the master's own certificate, on this machine's loopback
+path = "/api/missions" if what == "running" else "/api/secrets"
+req = urllib.request.Request(url + path, headers={"Authorization": "Bearer " + os.environ["FLEET_TOKEN"].strip()})
+with urllib.request.urlopen(req, context=ctx, timeout=20) as r:
+    got = json.load(r)
+if what == "running":
+    for m in got.get("missions", []):
+        if m.get("state") == "running":
+            print("  - " + "".join(c if c.isprintable() else " " for c in str(m.get("objective", "")))[:120])
+else:
+    for s in got.get("secrets", []):
+        if not s.get("stale"):
+            print(s["name"])
+PY
+}
+
+# The new sessions' image, by the pack's own command, under the master's account and with what the master would give it.
+# The key goes through the environment, never on a command line.
+build_image() {
+    python3 -I - "$SETUP" "$APP/packs/code/code-image" "$EXE" "$ACCOUNT" <<'PY'
+import base64, os, pwd, shutil, subprocess, sys
+setup, program, exe, account = sys.argv[1:5]
+env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "TALIXIO_AGENT": exe}
+for line in open(f"{setup}/fleet.env", encoding="utf-8"):
+    k, eq, v = line.strip().partition("=")
+    if eq and k.strip() in ("CODE_SSH_HOST", "CODE_SSH_HOSTKEY"):
+        env[k.strip()] = v.strip()
+env["CODE_SSH_KEY"] = base64.b64encode(open(f"{setup}/fleet-code", "rb").read()).decode()
+try:
+    pwd.getpwnam(account)
+    # by its full path: it is in /usr/sbin, which the command's own PATH leaves out
+    who = [shutil.which("runuser", path="/usr/sbin:/sbin:/usr/bin:/bin"), "-u", account, "--"]
+except KeyError:
+    who = []
+sys.exit(subprocess.run(who + [program], env=env, cwd="/tmp", stdin=subprocess.DEVNULL, timeout=1700).returncode)
+PY
+}
+
+# --- the copy kept for going back
+
+save() {
+    local need free
+    need="$(du -skc "$EXE" "$APP/packs" "$CONFIG" "$STATE" | awk 'END { print $1 }')"
+    free="$(df -Pk "$SETUP" | awk 'NR == 2 { print $4 }')"
+    [ "$free" -gt $((need * 2 + 200000)) ] || die "not enough disk space to keep a copy ($((need / 1024)) MB to copy, $((free / 1024)) MB free)"
+    rm -rf "$PREV.new"
+    install -d -m 700 "$PREV.new"
+    cp -a "$EXE" "$PREV.new/talixio-agent"
+    cp -a "$APP/packs" "$PREV.new/packs"
+    cp -a "$CONFIG" "$PREV.new/talixio.toml"
+    if [ -f "$UNIT" ]; then cp -a "$UNIT" "$PREV.new/unit"; fi
+    # an archive: it keeps a link as a link, and is given back by the master's account, never by root in its folder
+    tar -C "$HOME_DIR" -cf "$PREV.new/state.tar" .talixio
+    version_of "$EXE" > "$PREV.new/version"
+    rm -rf "$PREV"
+    mv "$PREV.new" "$PREV"
+}
+
+# systemd refuses a sixth start within ten seconds, and a version put back at that moment would stay down
+start_service() {
+    systemctl reset-failed "$SERVICE" 2>/dev/null || true
+    systemctl start "$SERVICE"
+}
+
+put_back() {   # put_back <saved> <place>
+    rm -rf "$2.back" "$2.failed"
+    cp -a "$1" "$2.back" || return 1
+    if [ -e "$2" ]; then mv "$2" "$2.failed" || return 1; fi
+    mv "$2.back" "$2" || return 1
+    rm -rf "$2.failed"
+}
+
+restore() {
+    [ -s "$PREV/version" ] && [ -s "$PREV/state.tar" ] && [ -x "$PREV/talixio-agent" ] && [ -d "$PREV/packs" ] || { echo "no complete copy in $PREV" >&2; return 1; }
+    systemctl stop "$SERVICE" || true
+    put_back "$PREV/talixio-agent" "$EXE" && put_back "$PREV/packs" "$APP/packs" && put_back "$PREV/talixio.toml" "$CONFIG" || return 1
+    if [ -f "$PREV/unit" ]; then cp -a "$PREV/unit" "$UNIT" || return 1; fi
+    # shellcheck disable=SC2016
+    as_account sh -c 'cd "$1" && rm -rf .talixio.back && mkdir -m 700 .talixio.back && tar -C .talixio.back -xf - \
+        && rm -rf .talixio.failed && { [ ! -e .talixio ] || mv .talixio .talixio.failed; } \
+        && mv .talixio.back/.talixio .talixio && rm -rf .talixio.back .talixio.failed' sh "$HOME_DIR" < "$PREV/state.tar" || return 1
+    systemctl daemon-reload || true
+    start_service || return 1
+}
+
+go_back() {   # go_back [blind]: blind when the master did not answer before the update either
+    say "Putting version $(cat "$PREV/version") back"
+    if restore && { healthy || [ "${1:-}" = blind ]; }; then
+        rm -f "$RUNNING"
+        echo "ok: version $(version_of "$EXE") is back"
+        return 0
+    fi
+    cat >&2 <<TXT
+STOP: the version before could not be put back entirely. The copy is intact in $PREV.
+  Try again:  sudo fleet-update --rollback --yes      Look:  journalctl -u $SERVICE -n 50
+TXT
+    return 1
+}
+
+# --- installing what the package brought, away from the terminal
+
+steps() {
+    local want="$1" blind="$2" before="$SETUP/check-before" after="$SETUP/check-after" new_problems
+    say "1. The new version is in place of the old one"
+    FLEET_BIN="$NEW/talixio-agent" bash "$NEW/fleet-master.sh"
+    [ "$(version_of "$EXE")" = "$want" ] || die "the installed version is $(version_of "$EXE"), not $want"
+    healthy || die "the master does not answer"
+    if [ "$blind" = blind ]; then
+        echo "the master did not answer before the update, so nothing to compare: sudo fleet-secrets, then sudo fleet-check"
+        return 0
+    fi
+
+    say "2. Secrets"
+    if [ -r "$SETUP/fleet.env" ]; then bash "$NEW/fleet-secrets.sh" --after-update "$SETUP/update-secrets"
+    else echo "no $SETUP/fleet.env: look at the Secrets page"; fi
+
+    say "3. Checks"
+    bash "$NEW/fleet-check.sh" > "$after" 2>&1 || true
+    if grep -q "^FAIL the sessions' image" "$after"; then
+        echo "the sessions' image has a new version: building it (a few minutes)"
+        build_image
+        bash "$NEW/fleet-check.sh" > "$after" 2>&1 || true
+    fi
+    new_problems="$(comm -13 <(problems "$before") <(problems "$after"))"
+    if [ -n "$new_problems" ]; then   # a network that hiccuped is not a failed update: looked at twice
+        sleep "${FLEET_RETRY:-20}"
+        bash "$NEW/fleet-check.sh" > "$after" 2>&1 || true
+        new_problems="$(comm -13 <(problems "$before") <(problems "$after"))"
+    fi
+    cat "$after"
+    grep -q '^ok ' "$after" || die "fleet-check.sh did not run"
+    [ -z "$new_problems" ] || die "this was fine before the update:
+$new_problems"
+}
+
+first_time() {
+    FLEET_BIN="$NEW/talixio-agent" bash "$NEW/fleet-master.sh"
+    [ -e "$SETUP/fleet.env" ] || install -m 600 "$NEW/fleet.env.example" "$SETUP/fleet.env"
+    cat <<TXT
+
+INSTALLED: $(version_of "$EXE"). Next:
+  1. The assistant (Settings → Connected accounts → My agent team): address https://<this machine>:7700, then
+       sudo cat $SETUP/assistant-token        sudo cat $STATE/tls-fingerprint
+  2. The code sessions' machine, as root there: fleet-sessions-host.sh '$(cat "$SETUP/fleet-code.pub" 2>/dev/null)'
+  3. Here: fill $SETUP/fleet.env, then  sudo fleet-secrets && sudo fleet-check
+  The web interface asks for: sudo cat $STATE/api-token
+TXT
+}
+
+refuse_if_busy() {   # missions a restart would cut
+    local busy
+    [ -z "${FLEET_FORCE:-}" ] || return 0
+    busy="$(api running)" || die "the missions could not be read: nothing was changed"
+    [ -z "$busy" ] || { printf 'missions are running:\n%s\n' "$busy"; die "nothing was changed. Do it again when they are over (or sudo fleet-update --force: they would be cut)"; }
+}
+
+apply() {
+    local want="$1" was rc blind=""
+    trap '' HUP INT          # a dropped connection does not stop an update half way
+    umask 022                # what is installed is read by the master's account; $SETUP itself is root's alone
+    if [ ! -x "$EXE" ]; then say "A new master"; first_time; exit 0; fi
+    was="$(version_of "$EXE")"
+    say "0. Version $was: what works now, then a copy of it"
+    if healthy; then
+        api fine > "$SETUP/update-secrets"
+        bash "$NEW/fleet-check.sh" > "$SETUP/check-before" 2>&1 || true
+        refuse_if_busy   # asked last, right before the service stops
+    else
+        blind=blind
+        echo "the master does not answer now: installed all the same, without comparing"
+    fi
+
+    systemctl stop "$SERVICE"
+    # from here the service is stopped: whatever happens, it starts again
+    set +e
+    ( set -e; save )
+    rc=$?
+    set -e
+    if [ $rc -ne 0 ]; then
+        start_service || true
+        die "the copy was not made: the update did not start, version $was is unchanged"
+    fi
+    echo "$was" > "$RUNNING"
+    echo "ok: $PREV"
+
+    set +e
+    ( set -e; steps "$want" "$blind" )
+    rc=$?
+    set -e
+    if [ $rc -ne 0 ]; then
+        say "The update to $want failed"
+        journalctl -u "$SERVICE" -n 25 --no-pager 2>/dev/null | cut -c1-300 || true
+        go_back "$blind" || exit 3
+        printf '\nNOT UPDATED: the master is on version %s, as before. What went wrong is above, and in %s\n' "$was" "$LOG"
+        echo "Once it is solved: sudo dpkg --configure -a (or install a newer version)"
+        exit 1
+    fi
+    rm -f "$RUNNING"
+    printf '\nUPDATED: %s → %s. ' "$was" "$want"
+    if [ -n "$blind" ]; then echo "Not checked: see above."
+    elif grep -q '^FAIL ' "$SETUP/check-after"; then echo "What the checks report was already so before the update."
+    else echo "All good."; fi
+    echo "To go back: sudo fleet-update --rollback"
+}
+
+lock() {
+    exec 9> "$SETUP/update.lock"
+    flock -n 9 || die "an update is already running: sudo tail -f $LOG"
+}
+
+from_package() {   # called by the package's postinst
+    local want have rc=0 pid
+    want="$(version_of "$NEW/talixio-agent")"
+    [ -n "$want" ] || die "$NEW/talixio-agent does not run on this machine"
+    lock
+    if [ -x "$EXE" ]; then
+        have="$(version_of "$EXE")"
+        [ ! -e "$RUNNING" ] || die "an update was cut half way (a restart of the machine?). Put version $(cat "$RUNNING") back first: sudo fleet-update --rollback --yes"
+        if [ "$have" = "$want" ]; then echo "ok: the master is already on version $want"; return 0; fi
+        newer_or_same "$want" "$have" || die "the master is on $have, newer than this package ($want). To go back: sudo fleet-update --rollback"
+    fi
+    # in a session of its own, writing to a file: closing the terminal or Ctrl-C leaves it to finish
+    ( umask 077; : > "$LOG" )
+    setsid bash "$NEW/fleet-update.sh" --apply "$want" < /dev/null >> "$LOG" 2>&1 &
+    pid=$!
+    tail -n +1 -s 0.5 -f --pid="$pid" "$LOG" || true
+    wait "$pid" || rc=$?
+    return "$rc"
+}
+
+# --- the package of the latest release, read through GitHub's API
+
+# release latest | release get <version> <file> <folder>. The token, if any, goes to api.github.com only: the storage the API redirects to is
+# asked without it.
+release() {
+    python3 -I - "$REPO" "$@" <<'PY'
+import json, os, sys, urllib.error, urllib.request
+repo, what, *rest = sys.argv[1:]
+api = f"https://api.github.com/repos/{repo}/"
+token = os.environ.get("TALIXIO_GITHUB_TOKEN", "")
+
+class Stay(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a):
+        return None
+
+def ask(url, accept):
+    if not url.startswith(api):
+        sys.exit("unexpected address from GitHub")
+    headers = {"Accept": accept, "User-Agent": "fleet-update"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    try:
+        return urllib.request.build_opener(Stay).open(urllib.request.Request(url, headers=headers), timeout=60)
+    except urllib.error.HTTPError as e:
+        if e.code in (301, 302, 303, 307, 308) and e.headers.get("Location", "").startswith("https://"):
+            return urllib.request.urlopen(urllib.request.Request(e.headers["Location"], headers={"User-Agent": "fleet-update"}), timeout=60)
+        sys.exit(f"GitHub answered {e.code}")
+    except OSError as e:
+        sys.exit(f"GitHub cannot be reached: {e}")
+
+if what == "latest":
+    print(json.load(ask(api + "releases/latest", "application/vnd.github+json"))["tag_name"].lstrip("v"))
+else:
+    version, name, folder = rest
+    assets = json.load(ask(f"{api}releases/tags/v{version}", "application/vnd.github+json"))["assets"]
+    url = next((a["url"] for a in assets if a["name"] == name), None) or sys.exit(f"release {version} has no {name}")
+    with ask(url, "application/octet-stream") as r, open(f"{folder}/{name}", "wb") as f:
+        while chunk := r.read(1 << 20):
+            f.write(chunk)
+PY
+}
+
+main() {
+    local mode=update yes=0 want have="" deb dir age
+    case "${1:-}" in   # called by the package, or by the lines above: never by hand
+        --apply) apply "$2"; exit 0 ;;
+        --ready) if [ -x "$EXE" ] && FLEET_WAIT=1 healthy; then refuse_if_busy; fi; exit 0 ;;
+    esac
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --check) mode=check ;;
+            --rollback) mode=rollback ;;
+            --from-package) mode=package ;;
+            --force) export FLEET_FORCE=1 ;;
+            --yes) yes=1 ;;
+            -h|--help) echo "sudo fleet-update [--check | --rollback [--yes] | --force]"; exit 0 ;;
+            *) echo "unknown option: $1" >&2; exit 2 ;;
+        esac
+        shift
+    done
+    [ "$(id -u)" = 0 ] || die "run as root (sudo fleet-update)"
+    [[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] && [[ "$REPO" != *..* ]] || die "TALIXIO_REPO: owner/name"
+    install -d -m 700 "$SETUP"
+
+    if [ "$mode" = package ]; then
+        from_package || exit $?
+        exit 0
+    fi
+    [ ! -x "$EXE" ] || have="$(version_of "$EXE")"
+    if [ "$mode" = rollback ]; then
+        lock
+        [ -s "$PREV/version" ] || die "no version to go back to ($PREV)"
+        age=$(( ($(date +%s) - $(stat -c %Y "$PREV/version")) / 3600 ))
+        echo "back from ${have:-nothing} to $(cat "$PREV/version"), as the master was $age hour(s) ago: what it did since (missions, conversations, secrets, settings) is lost"
+        [ "$age" -lt 24 ] || [ "$yes" = 1 ] || die "that copy is more than a day old: add --yes if this is what you want"
+        trap '' HUP INT
+        go_back || exit 3
+        echo "The package keeps its own version number; the next one published will be offered. To install it again: sudo dpkg-reconfigure talixio-fleet"
+        exit 0
+    fi
+
+    want="$(release latest)" || die "the latest release of $REPO cannot be read"
+    [[ "$want" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "unreadable version: ${want:-none}"
+    if [ -n "$have" ] && newer_or_same "$have" "$want"; then
+        echo "ok: version $have is installed, the latest published is $want: nothing to do"
+        exit 0
+    fi
+    echo "installed: ${have:-none}, published: $want"
+    if [ "$mode" = check ]; then echo "to install it: sudo fleet-update"; exit 0; fi
+
+    command -v apt-get >/dev/null || die "Debian or Ubuntu only"
+    deb="talixio-fleet_${want}_$(dpkg --print-architecture).deb"
+    dir="$(mktemp -d /var/tmp/talixio-fleet.XXXXXXXX)"
+    # shellcheck disable=SC2064
+    trap "rm -rf '$dir'" EXIT
+    release get "$want" "$deb" "$dir" && release get "$want" SHA256SUMS "$dir" || die "the package was not downloaded: nothing was changed"
+    ( cd "$dir" && awk -v n="$deb" '$2 == n' SHA256SUMS > one && [ -s one ] && sha256sum -c --quiet one ) || die "unexpected checksum for $deb: nothing was changed"
+    chmod 755 "$dir"
+    chmod 644 "$dir/$deb"
+    unset TALIXIO_GITHUB_TOKEN
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq < /dev/null || true
+    apt-get install -y "$dir/$deb" < /dev/null || die "apt did not finish: what happened is above"
+}
+
+main "$@"

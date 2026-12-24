@@ -119,8 +119,13 @@ if report(bool(host and hostkey and "…" not in hostkey), "CODE_SSH_HOST and CO
                 gb = int(mem) // 2**30 if mem.isdigit() else 0
                 par = int(env.get("CODE_MAX_PARALLEL", "2") or 2)
                 report(gb >= 4 * par, f"Docker {ver}, {gb} GB, {ncpu} CPUs for {par} session(s) at once", f"lower CODE_MAX_PARALLEL to {max(1, (gb - 2) // 4)}")
+                # the pack's version names its image: the one of another version is not used
+                try:
+                    pack = re.search(r'^version = "([0-9a-z.-]+)"$', open(f"{os.path.dirname(exe)}/packs/code/pack.toml", encoding="utf-8").read(), re.M).group(1)
+                except (OSError, AttributeError):
+                    pack = "?"
                 code, out = run(*base, "docker", "images", "talixio-code", "--format", "{{.Tag}}", timeout=30)
-                report(code == 0 and out.strip() != "", "the sessions' image is built (talixio-code)", "ask the master once: « run code-image »")
+                report(code == 0 and pack in out.split(), f"the sessions' image is built (talixio-code:{pack})", "ask the master once: « run code-image »")
 
 print("\n== Projects on the forge")
 gt = env.get("CODE_GIT_TOKEN", "")

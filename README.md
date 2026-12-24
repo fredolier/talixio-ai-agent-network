@@ -523,6 +523,7 @@ cargo test
 |---|---|
 | [docs/DESIGN.md](docs/DESIGN.md) | Architecture, security model, design decisions, security reviews, HTTP API, known limitations. |
 | [talixio.example.toml](talixio.example.toml) | The master's configuration, commented (in French for now). |
+| [connectors/claude](connectors/claude) | The connector that lets Claude give missions to the fleet and follow them. |
 | [examples/catalogue](examples/catalogue) | A complete three-agent example. |
 | `talixio-agent releases` | The release notes ([releases.toml](releases.toml)), also in the interface. |
 | [README.fr.md](README.fr.md) | This page in French. |

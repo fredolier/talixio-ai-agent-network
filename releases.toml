@@ -7,6 +7,32 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.58.0"
+date = "2026-12-24"
+title = "La flotte est un paquet Debian"
+summary = "Le maître s'installe et se met à jour avec apt, garde ses réglages et ses secrets, et revient seul à la version d'avant si quelque chose ne marche plus."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet Debian `talixio-fleet` (amd64, arm64) : `apt install`, puis `apt upgrade`. Un maître installé par les scripts est repris tel quel : configuration, clés, secrets, mémoire et missions. Tant qu'aucun dépôt ne porte le paquet, `sudo fleet-update` prend celui de la dernière version publiée, vérifie son empreinte et l'installe."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Une mise à jour copie d'abord le maître, confirme les secrets qui étaient en ordre, construit l'image des sessions si sa version a changé, puis relance `fleet-check`. Si une étape échoue ou si un contrôle qui passait ne passe plus, tout est remis comme avant. `sudo fleet-update --rollback` le fait à la main."
+
+[[release.changes]]
+kind = "sécurité"
+text = "L'installation du paquet n'affiche ni n'écrit aucun jeton dans les journaux d'apt. Un secret qui était déjà à confirmer avant la mise à jour le reste."
+
+[[release.changes]]
+kind = "attention"
+text = "Une mise à jour ne commence pas pendant qu'une mission est en cours : apt le dit et ne change rien. `sudo fleet-update --force` passe outre et coupe les missions."
+
+[[release.changes]]
+kind = "correction"
+text = "`fleet-check` vérifie que l'image des sessions est celle du paquet `code` installé, et plus seulement qu'il en existe une."
+
+[[release]]
 version = "0.57.3"
 date = "2026-12-23"
 title = "Un code commun pour les publications"

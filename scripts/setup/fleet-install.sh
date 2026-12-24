@@ -13,7 +13,7 @@
 #        [--projects 'demo=https://github.com/me/demo;site=https://github.com/me/site']
 #        [--from auto | --from 198.51.100.4]   sessions' machine: the master's key accepted from that address only
 #                                              (auto: the master's public address, as api.ipify.org sees it)
-#        [--from-source]                       build the master when no release 0.57.3+ is published
+#        [--from-source]                       build the master from the branch, instead of a release
 #        [--jump root@proxmox.example.org]     reach the master through that host (a VM without a public address,
 #                                              behind its Proxmox host): ssh -J. The assistant gets the master's own
 #                                              address, which it reaches on the same private network
@@ -35,7 +35,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="${TALIXIO_REPO:-fredolier/talixio-ai-agent-network}"   # owner/name
 BRANCH="${FLEET_BRANCH:-main}"
 RAW="https://raw.githubusercontent.com/$REPO/$BRANCH/scripts/setup"
-SCRIPTS=(fleet-master.sh fleet-sessions-host.sh fleet-jump-host.sh fleet-admin-host.sh fleet-secrets.sh fleet-check.sh fleet-measure.sh fleet.env.example)
+SCRIPTS=(fleet-master.sh fleet-sessions-host.sh fleet-jump-host.sh fleet-admin-host.sh fleet-secrets.sh fleet-check.sh fleet-measure.sh fleet-update.sh fleet.env.example)
 jump="" sjump="" master="" sessions="" admin="" admin_root="" admin_like="" admin_key="" projects="" from="" from_source=""
 while [ $# -gt 0 ]; do
     case "$1" in

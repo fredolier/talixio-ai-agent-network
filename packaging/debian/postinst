@@ -1,0 +1,12 @@
+#!/bin/sh
+# Puts the version the package brought in place. If it fails, the master is back on the version before, and apt says so.
+set -e
+case "$1" in
+    configure)
+        if [ -d /run/systemd/system ]; then
+            bash /usr/lib/talixio-fleet/fleet-update.sh --from-package
+        else
+            echo "talixio-fleet: systemd is not running here, the master is not set up. Later: dpkg-reconfigure talixio-fleet"
+        fi
+        ;;
+esac

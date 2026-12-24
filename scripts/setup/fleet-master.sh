@@ -3,8 +3,11 @@
 # as a service under its dedicated account, with the packs for code sessions, the assistant's
 # library, publishing, watching and auditing. Run as root; running it again is safe.
 #
+# Since 0.58.0 this installs the Debian package talixio-fleet (fleet-update.sh), whose installation runs this script
+# in its turn; later versions come with apt.
+#
 #   sudo bash fleet-master.sh                  # the release that matches this script, or newer
-#   sudo bash fleet-master.sh --from-source    # build it here when no such release is published yet
+#   sudo bash fleet-master.sh --from-source    # build it here from the branch, instead of a release
 #
 # At the end it prints what to copy into the assistant (address, token, certificate fingerprint)
 # and the ssh public key to give the machine that runs the code sessions (fleet-sessions-host.sh).
@@ -12,7 +15,7 @@
 # A private repository: TALIXIO_GITHUB_TOKEN=github_pat_… (read only), see below.
 set -euo pipefail
 
-NEED="0.57.3"                       # the first version with every pack this setup installs (publish v4; code v12: code-wait); an older master is updated
+NEED="0.58.0"                       # the first version published as a Debian package, with every pack this setup installs; an older master is updated
 REPO="${TALIXIO_REPO:-fredolier/talixio-ai-agent-network}"   # owner/name
 # A private repository: TALIXIO_GITHUB_TOKEN, a fine-grained token with Contents: Read on it alone (fleet-install.sh
 # passes it on standard input). It goes to api.github.com and to git over https, from a file or the environment, never
@@ -30,7 +33,7 @@ from_source=0
 for a in "$@"; do
     case "$a" in
         --from-source) from_source=1 ;;
-        -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
         *) echo "unknown option: $a" >&2; exit 2 ;;
     esac
 done
@@ -57,6 +60,7 @@ for d in / /opt; do   # the service refuses to install under a folder another ac
 done
 echo "ok: Linux $(uname -m), ${mem_mb} MB, systemd, apt"
 
+if [ -z "${FLEET_BIN:-}" ]; then   # the package depends on them, and apt cannot run inside apt
 say "Tools the packs use (curl, ssh, python3, the docker client)"
 DEBIAN_FRONTEND=noninteractive apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates openssh-client python3 >/dev/null
@@ -71,12 +75,18 @@ if ! command -v docker >/dev/null; then
 fi
 command -v docker >/dev/null || die "the docker client is not installed"
 echo "ok: $(docker --version)"
+fi
 install -d -m 700 "$SETUP" "$SETUP/bin"
 
 say "The talixio-agent executable (version $NEED or newer)"
 have=""
 [ -x "$EXE" ] && have="$("$EXE" --version | awk '{ print $2 }')"
-if [ -n "$have" ] && newer_or_same "$have" "$NEED"; then
+if [ -n "${FLEET_BIN:-}" ]; then   # the package talixio-fleet: this executable, which it brought
+    bin="$FLEET_BIN"
+    got="$("$bin" --version | awk '{ print $2 }')"
+    newer_or_same "$got" "$NEED" || die "$bin is version $got, $NEED is needed"
+    echo "ok: $got (was: ${have:-none})"
+elif [ -n "$have" ] && newer_or_same "$have" "$NEED"; then
     echo "ok: installed $have"
     bin="$EXE"
 else
@@ -87,15 +97,14 @@ else
         trap 'rm -f "$SETUP/github-auth"' EXIT   # the read token does not stay on the master's disk
     fi
     latest="$(curl -fsSL "${auth[@]}" "https://api.github.com/repos/$REPO/releases/latest" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))' 2>/dev/null || true)"
-    if [ -n "$latest" ] && newer_or_same "$latest" "$NEED"; then
-        if [ ${#auth[@]} -gt 0 ]; then   # the install script of that version, read through the API
-            curl -fsSL "${auth[@]}" -H 'Accept: application/vnd.github.raw' "https://api.github.com/repos/$REPO/contents/scripts/install.sh?ref=v$latest" -o "$SETUP/install.sh"
-        else
-            curl -fsSL "https://github.com/$REPO/releases/download/v$latest/install.sh" -o "$SETUP/install.sh"
-        fi
-        TALIXIO_VERSION="$latest" TALIXIO_REPO="$REPO" TALIXIO_INSTALL_DIR="$SETUP/bin" sh "$SETUP/install.sh"
+    if [ "$from_source" = 0 ] && [ -n "$latest" ] && newer_or_same "$latest" "$NEED"; then
+        # the Debian package: it runs this script again with its own executable, keeps what is there, and apt updates it later
+        updater="$(cd "$(dirname "$0")" && pwd)/fleet-update.sh"
+        [ -f "$updater" ] || { updater="$SETUP/fleet-update.sh"; curl -fsSL "${auth[@]}" -H 'Accept: application/vnd.github.raw' "https://api.github.com/repos/$REPO/contents/scripts/setup/fleet-update.sh?ref=v$latest" -o "$updater"; }
+        TALIXIO_REPO="$REPO" bash "$updater"
+        bin="$EXE"
     elif [ "$from_source" = 1 ]; then
-        echo "no release $NEED yet (latest: ${latest:-none}): building from $BRANCH, about 15 minutes"
+        echo "building from $BRANCH (latest release: ${latest:-none}), about 15 minutes"
         DEBIAN_FRONTEND=noninteractive apt-get install -y -qq build-essential git pkg-config >/dev/null
         [ -x /root/.cargo/bin/cargo ] || curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal >/dev/null
         rm -rf "$SETUP/src"
@@ -108,10 +117,10 @@ else
         fi
         (cd "$SETUP/src" && /root/.cargo/bin/cargo build --release --locked -q)
         install -m 755 "$SETUP/src/target/release/talixio-agent" "$SETUP/bin/talixio-agent"
+        bin="$SETUP/bin/talixio-agent"
     else
-        die "the latest published release is ${latest:-none}, older than $NEED. Publish one (Actions → release → Run workflow, after scripts/publier-main.sh), or run again with --from-source"
+        die "the latest published release is ${latest:-none}, older than $NEED. Publish one (Actions → publish → Run workflow), or run again with --from-source"
     fi
-    bin="$SETUP/bin/talixio-agent"
     got="$("$bin" --version | awk '{ print $2 }')"
     newer_or_same "$got" "$NEED" || die "got version $got, $NEED is needed"
     echo "ok: $got"
@@ -153,6 +162,8 @@ say "Service"
 if systemctl is-enabled -q "$ACCOUNT" 2>/dev/null && [ "$bin" = "$EXE" ]; then
     echo "ok: already installed"
 else
+    # systemd refuses a sixth start within ten seconds: starts made before this script do not count
+    systemctl reset-failed "$ACCOUNT" 2>/dev/null || true
     "$bin" service install --config "$cfg"
 fi
 # the folder where the team writes its work (a code session's brief is a file there; a child gets it only if
@@ -177,6 +188,7 @@ for p in "${PACKS[@]}"; do
 done
 "$EXE" pack verify >/dev/null
 echo "packs: ${PACKS[*]}"
+systemctl reset-failed "$ACCOUNT" 2>/dev/null || true
 systemctl restart "$ACCOUNT"
 for _ in $(seq 1 30); do
     curl -fsk "https://127.0.0.1:$PORT/api/health" >/dev/null 2>&1 && break
@@ -196,6 +208,9 @@ if [ ! -s "$SETUP/assistant-token" ]; then
     chmod 600 "$SETUP/assistant-token"
 fi
 echo "ok: $SETUP/assistant-token"
+
+# the package's installation says the rest itself, without the token: apt keeps what it shows in a file
+[ -z "${FLEET_BIN:-}" ] || exit 0
 
 ip4="$(hostname -I 2>/dev/null | awk '{ print $1 }')"
 fp="$(tr -d ' \n' < "$STATE/tls-fingerprint")"

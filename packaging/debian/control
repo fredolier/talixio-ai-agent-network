@@ -1,0 +1,17 @@
+Package: talixio-fleet
+Version: @VERSION@
+Section: admin
+Priority: optional
+Architecture: @ARCH@
+Installed-Size: @SIZE@
+Depends: curl, ca-certificates, openssh-client, python3 (>= 3.9), iproute2, procps, systemd, tar, util-linux, docker-cli | docker-ce-cli | docker.io
+Maintainer: Talixio <admin@talixio.com>
+Homepage: https://github.com/fredolier/talixio-ai-agent-network
+Description: Talixio Fleet, the master of a team of AI agents
+ Runs the master of a Talixio Agent Network as a service, under an account of
+ its own, with the packs of commands and roles its agents use.
+ .
+ An upgrade first copies what the master has, keeps its configuration, keys,
+ secrets and memory, checks it once updated, and puts the version before back
+ if something that worked no longer does. It does not start while a mission is
+ running.
