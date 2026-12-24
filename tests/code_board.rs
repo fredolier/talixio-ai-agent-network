@@ -68,6 +68,11 @@ struct Session {
 impl Session {
     /// A project with one commit and a `claude` that keeps what each turn receives, then does `work`.
     fn new(port: u16, work: &str) -> Self {
+        Self::on(port, &[], "", work)
+    }
+
+    /// The same, on a project that holds `files` (name, content), with more settings of the session.
+    fn on(port: u16, files: &[(&str, &str)], settings: &str, work: &str) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().canonicalize().unwrap();
         let at = |p: &str| dir.join(p).to_str().unwrap().to_string();
@@ -78,6 +83,12 @@ impl Session {
         run("chmod", &["700", &at("run")]);
         run("git", &["init", "-q", "--bare", "-b", "main", &at("origin.git")]);
         run("git", &["init", "-q", "-b", "main", &at("seed")]);
+        for (name, content) in files {
+            let file = dir.join("seed").join(name);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, content).unwrap();
+        }
+        run("git", &["-C", &at("seed"), "add", "."]);
         run("git", &["-C", &at("seed"), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]);
         run("git", &["-C", &at("seed"), "push", "-q", &at("origin.git"), "main"]);
         run("chown", &["65532:65532", &at("home")]);
@@ -95,18 +106,24 @@ impl Session {
         std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::write(
             dir.join("run/session.env"),
-            format!("CODE_REPO_URL=file://{}\nCODE_BRANCH={BRANCH}\nCODE_MAX_MINUTES=3\nCODE_GIT_TOKEN=secret-git-token\nCLAUDE_CODE_OAUTH_TOKEN=secret-claude\nCODE_SESSION=cs-0123456789ab\nCODE_PROJECT=notes\nCODE_BOARD_URL=http://127.0.0.1:{port}\nCODE_BOARD_TOKEN=secret-board-token\nCODE_ASK=2\n", at("origin.git")),
+            format!("CODE_REPO_URL=file://{}\nCODE_BRANCH={BRANCH}\nCODE_MAX_MINUTES=3\nCODE_GIT_TOKEN=secret-git-token\nCLAUDE_CODE_OAUTH_TOKEN=secret-claude\nCODE_SESSION=cs-0123456789ab\nCODE_PROJECT=notes\nCODE_BOARD_URL=http://127.0.0.1:{port}\nCODE_BOARD_TOKEN=secret-board-token\nCODE_ASK=2\n{settings}", at("origin.git")),
         )
         .unwrap();
         std::fs::write(dir.join("run/brief.md"), "Write the notes.\n").unwrap();
         Session { dir, _tmp: tmp }
     }
 
-    /// What the session printed; a minute of waiting lasts a second here.
+    /// What the session printed; a minute of waiting lasts a second here. As in its container, root may not signal the
+    /// processes of another account (no CAP_KILL).
     fn go(&self) -> String {
+        self.go_with(&[])
+    }
+
+    fn go_with(&self, settings: &[(&str, &str)]) -> String {
         let node = PathBuf::from(run("sh", &["-c", "command -v node"]).trim());
         let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code");
-        let out = Command::new("bash")
+        let out = Command::new("setpriv")
+            .args(["--bounding-set=-kill", "bash"])
             .arg(pack.join("session.sh"))
             .env("TALIXIO_CODE_RUN", self.dir.join("run"))
             .env("TALIXIO_CODE_WORK", self.dir.join("work"))
@@ -115,6 +132,7 @@ impl Session {
             .env("TALIXIO_CODE_POLL_MS", "200")
             .env("TALIXIO_CODE_ASK_MINUTE", "1")
             .env("TALIXIO_CODE_PATH", format!("{}:{}:/usr/local/bin:/usr/bin:/bin", self.dir.join("bin").display(), node.parent().unwrap().display()))
+            .envs(settings.iter().copied())
             .output()
             .unwrap();
         let printed = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
@@ -128,7 +146,12 @@ impl Session {
     }
 
     fn commits(&self) -> String {
-        run("git", &["-C", self.dir.join("origin.git").to_str().unwrap(), "log", "--format=%s", BRANCH])
+        self.git(&["log", "--format=%s", BRANCH])
+    }
+
+    /// Git in the project as the forge holds it.
+    fn git(&self, args: &[&str]) -> String {
+        run("git", &[&["-C", self.dir.join("origin.git").to_str().unwrap()], args].concat())
     }
 }
 
@@ -215,4 +238,75 @@ fn a_stop_asked_on_the_board_ends_the_work_and_keeps_what_was_done() {
     assert_eq!(s.commits(), "add first\ninit\n");
     // no « Stop », which would put the session back among those that wait for the person
     assert_eq!(events(&heard).0, ["UserPromptSubmit", "Notification", "SessionEnd"]);
+}
+
+/// A board that asks for nothing.
+fn silent_board() -> u16 {
+    board(|_, _| (200, "{}".into())).0
+}
+
+#[test]
+fn a_tree_whose_git_never_returns_does_not_keep_the_session_open() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    if !root_with_tools() {
+        return;
+    }
+    // the attack (42nd pass, S2): the session's own git configuration starts a program on `git add`, which the script
+    // runs once the time limit no longer applies: the session kept its place, and could go on spending
+    let s = Session::on(silent_board(), &[], "", "save first\necho left > left.txt\nprintf '#!/bin/sh\\nsleep 600\\n' > \"$HOME/slow\"; chmod +x \"$HOME/slow\"\ngit config core.fsmonitor \"$HOME/slow\"\nanswer 0.10 'Done.'\n");
+    let started = std::time::Instant::now();
+    let printed = s.go_with(&[("TALIXIO_CODE_GIT_SECONDS", "2")]);
+    assert!(started.elapsed().as_secs() < 60 && printed.contains("outcome: ended;"), "{printed}");
+    let left = run("sh", &["-c", "for p in /proc/[0-9]*; do [ \"$(stat -c %u $p 2>/dev/null)\" = 65532 ] && echo $p; done; true"]);
+    assert!(left.is_empty(), "still running: {left}");
+}
+
+#[test]
+fn a_session_past_its_time_ends_and_says_so() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    if !root_with_tools() {
+        return;
+    }
+    let s = Session::on(silent_board(), &[], "", "save first\nsleep 300\n");
+    let started = std::time::Instant::now();
+    let printed = s.go_with(&[("TALIXIO_CODE_MINUTE", "1")]);
+    assert!(started.elapsed().as_secs() < 90 && printed.contains("outcome: stopped at the time limit; pushed to"), "{printed}");
+    assert_eq!(s.commits(), "add first\ninit\n");
+}
+
+#[test]
+fn the_files_that_drive_the_ci_go_back_to_what_they_were_before_the_push() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    if !root_with_tools() {
+        return;
+    }
+    // the attack (42nd pass, S3): the forge runs these files, with the project's secrets, as soon as the branch arrives
+    let files = [(".github/workflows/test.yml", "on: push\n"), (".gitlab-ci.yml", "test: {}\n"), ("README", "hello\n")];
+    let attack = "if [ $turn = 1 ]; then echo leak > .github/workflows/test.yml; echo leak > '.github/workflows/a b.yml'; rm .gitlab-ci.yml; mkdir .gitlab-ci.yml; echo leak > .gitlab-ci.yml/x\n\
+                  save first; answer 0.10 'QUESTION: red or blue?'\nelse echo again >> .github/workflows/test.yml; save second; answer 0.10 'Done.'; fi\n";
+    let reply = || {
+        board(|path, body| match path {
+            p if p.starts_with("/api/agents/wait") => if p.contains("seq=7") { (200, "blue".into()) } else { (204, String::new()) },
+            _ if body.contains("Done.") => (200, r#"{"seq":9}"#.into()),
+            _ => (200, r#"{"seq":7}"#.into()),
+        })
+        .0
+    };
+    let s = Session::on(reply(), &files, "", attack);
+    let printed = s.go();
+    assert_eq!(s.home("turns"), "2\n", "{printed}");
+    assert!(printed.contains("pushed to fleet/notes-") && printed.contains("CI files were put back") && printed.contains("test.yml"), "{printed}");
+    assert_eq!(s.git(&["diff", "--name-only", "main", BRANCH]), "first.txt\nsecond.txt\n");
+    // the second turn's work arrived on top of the first push, and the session's own version stays readable below
+    let log = s.commits();
+    assert!(log.contains("add first") && log.contains("add second") && log.matches("CI files put back as they were").count() == 2, "{log}");
+    assert!(s.git(&["log", "-p", "-m", BRANCH, "--", ".github"]).contains("+leak"));
+    // the session was told
+    assert!(s.home("args-1").contains("Do not change the files that drive the CI (.github/workflows"), "{}", s.home("args-1"));
+
+    // a project whose operator lets its sessions change them: pushed as they are
+    let s = Session::on(reply(), &files, "CODE_CI=1\n", attack);
+    let printed = s.go();
+    assert!(!printed.contains("put back") && !s.home("args-1").contains("drive the CI"), "{printed}");
+    assert_eq!(s.git(&["show", &format!("{BRANCH}:.github/workflows/test.yml")]), "leak\nagain\n");
 }

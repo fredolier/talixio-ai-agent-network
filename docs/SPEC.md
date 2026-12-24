@@ -1898,6 +1898,25 @@ lance la mise à jour.
 | X7 | Info | La copie contient les clés et les secrets du maître. | Dossier 0700 à root, une seule copie gardée ; dit dans GETTING-STARTED. |
 | X8 | Info | Les versions ne sont pas signées : qui prend le dépôt GitHub publie du code lancé en root. | Inchangé (comme `install.sh`). Le verrou de sommes et la signature du dépôt apt de talixio-debian y répondront. |
 
+### Quarante-deuxième passe (2026-12-24) : relecture indépendante des sessions de code (décisions 81 et 82), et reste des passes 36, 38
+
+Faite par une autre session que l'auteur, à la lecture, puis par des essais. Hypothèses : la session est trompée par un
+fichier du dépôt ; un agent intermédiaire peut être compromis. Tenu pour bon : bloc de résultat, flux lu par root, format de
+l'identifiant de reprise, git de root hors d'atteinte, notes d'une session en direct, paquet `park`, présentation du lien,
+arbre déclaré.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| BB1 | Moyenne (V6) | Le maître remettait le secret d'une commande sous accord sur la seule parole du process qui le demande : un enfant ou un intermédiaire modifié pouvait sauter l'accord. | ✅ Le maître ne le remet que pour un lancement qu'il a lui-même vu accepter : même branche, même programme, une fois, dans les deux minutes. Test qui rejoue l'attaque. |
+| BB2 | Moyenne | Après la limite de temps, le script lançait `git add` dans l'arbre de la session, dont la configuration peut démarrer un programme sans fin : la session gardait sa place, et pouvait dépenser encore. | ✅ Process du compte arrêtés avant et après, chaque commande bornée. Test (l'ancien script ne finit pas). |
+| BB3 | Moyenne (V5) | Une session pouvait pousser un fichier de CI modifié, que la forge lance avec les secrets du projet dès que la branche arrive. | ✅ Remis comme avant par un dernier commit, fait dans la copie de root ; dit dans le résultat ; règle de projet `ci` pour permettre. Test sur deux tours. 📌 Les scripts que la CI appelle déjà ne sont pas couverts : dit dans le guide. |
+| BB4 | Moyenne (X2) | `fleet-secrets.sh` et `fleet-check.sh` lisaient `api-token` en root dans le dossier du compte du maître (attaque par un lien). | ✅ Lu par ce compte, comme `fleet-update.sh`. Test qui rejoue l'attaque. L'empreinte affichée par `fleet-master.sh` aussi. |
+| BB5 | Basse | Dans le conteneur, root n'a pas `CAP_KILL` : à la limite de temps ou à l'arrêt demandé au tableau, le premier signal n'arrivait pas. Claude Code travaillait 30 s de plus, et le résultat disait « exited with 137 ». | ✅ Signal envoyé depuis le compte de la session ; résultat juste. Les tests tournent désormais sans `CAP_KILL`. |
+| BB6 | Basse | `live-login.js` n'ôtait que les serveurs MCP du réglage gardé dans le volume : une clé ou une adresse d'API posée là serait restée. | ✅ Ne garde que des drapeaux, quelques textes nommés et le compte. Test. |
+| BB7 | Basse | `egress.js` ne tenait pas pour intérieures les adresses 198.18.0.0/15, la multidiffusion, ni celles qui portent une IPv4 (6to4, NAT64, Teredo). | ✅ En IPv6, seule la plage publique passe. |
+| BB8 | Résiduel | Une session en direct trompée peut remplacer la connexion du volume par celle d'un autre compte : la suivante serait suivie de là. | 📌 Rien ne permet de le vérifier sur place. Liste d'hôtes obligatoire ; `--forget` en cas de doute. |
+| BB9 | Basse | `code-start` vérifie la consigne, puis la lit : un autre process de l'agent peut l'échanger entre les deux. | 📌 Il ne lirait que ce que le compte de l'agent lit déjà. |
+
 ### Quarante et unième passe (2026-12-24) : questions et réponses par le tableau (décision 82)
 
 Passe de l'auteur ; une relecture indépendante reste à faire. Hypothèse : la session est trompée par un fichier du dépôt.

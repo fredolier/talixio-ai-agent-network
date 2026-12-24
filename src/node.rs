@@ -124,6 +124,8 @@ pub struct Node {
     pub mission: Mutex<Mission>,
     /// The master's runs waiting for a person's approval (D9), by request id.
     pub approvals: Mutex<BTreeMap<String, tokio::sync::oneshot::Sender<Result<(), String>>>>,
+    /// The master's runs a person just approved: what the secrets of a gated command are given against.
+    pub grants: Mutex<crate::approvals::Grants>,
     /// Approval requests waiting, per child they came through.
     pub approval_waits: Mutex<BTreeMap<String, usize>>,
     /// At the master: until when (ms) a model that just failed is passed over by routes.
@@ -418,6 +420,7 @@ impl Node {
             tree_dirty: Notify::new(),
             mission: Mutex::new(Mission::default()),
             approvals: Mutex::default(),
+            grants: Mutex::default(),
             approval_waits: Mutex::default(),
             resting: Mutex::default(),
         };
@@ -477,6 +480,7 @@ impl Node {
             tree_dirty: Notify::new(),
             mission: Mutex::new(Mission::default()),
             approvals: Mutex::default(),
+            grants: Mutex::default(),
             approval_waits: Mutex::default(),
             resting: Mutex::default(),
         };
@@ -817,8 +821,9 @@ impl Node {
             }
             *count += 1;
         }
+        let program = ask.program.clone();
         let result = match &self.uplink {
-            None => crate::approvals::wait(self, ask, via).await,
+            None => crate::approvals::wait(self, ask, via).await.inspect(|()| self.grants.lock().unwrap().add(child_id, &program)),
             Some(uplink) => uplink.approval_request(ask, via).await,
         };
         let mut waits = self.approval_waits.lock().unwrap();
@@ -895,9 +900,14 @@ impl Node {
                 return Err("agent stopped".into());
             }
             // nothing below a child holds more than the child: its own rule must carry these secrets
-            let held = child.caps.exec.iter().any(|rule| rule.program == ask.program && ask.variables.iter().all(|v| rule.secrets.contains(v)));
-            if !held {
+            let mut rules = child.caps.exec.iter().filter(|rule| rule.program == ask.program && ask.variables.iter().all(|v| rule.secrets.contains(v))).peekable();
+            if rules.peek().is_none() {
                 return Err("this agent does not hold a command that accepts these secrets".into());
+            }
+            // a command under approval gets its secrets for a run the master itself saw approved: the word of the
+            // process that asks, or of one it came through, is not enough
+            if self.vault.is_some() && rules.all(|rule| rule.approval) && !ask.program.to_str().is_some_and(|program| self.grants.lock().unwrap().take(child_id, program)) {
+                return Err("this command runs only once a person approved it, and no approval of this run was given".into());
             }
             if ask.origin == child_id {
                 ask.role = Some(child.role.clone());
