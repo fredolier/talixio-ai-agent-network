@@ -21,6 +21,7 @@ case "$1" in
   cp) cp -r "${{2%/.}}/." {copied}/ ;;
   inspect) [ -f {state} ] || exit 1; n=$(wc -l < {calls_inspect} 2>/dev/null || echo 0); echo x >> {calls_inspect}; sed -n "$((n+1))p" {state} | grep . || tail -n 1 {state} ;;
   logs) echo "last line" ;;
+  build) cp -r "${{@: -1}}" {built} ;;
   *) ;;
 esac
 "#,
@@ -31,7 +32,8 @@ esac
         state = dir.join("state").display(),
         calls_inspect = dir.join("inspected").display(),
         signed = dir.join("signed-in").display(),
-        live = dir.join("live-running").display()
+        live = dir.join("live-running").display(),
+        built = dir.join("built").display()
     );
     std::fs::create_dir_all(dir.join("bin")).unwrap();
     std::fs::create_dir_all(dir.join("copied")).unwrap();
@@ -222,4 +224,32 @@ fn code_wait_returns_when_the_session_ends_or_after_its_limit() {
     assert!(!ok && out.contains("no session"), "{out}");
     let (ok, out) = wait(t.path(), "cs-0123;rm -rf /");
     assert!(!ok && out.contains("a session id looks like"), "{out}");
+}
+
+/// `code-image` sends the build every file the Dockerfile copies (a file missing there only shows on a real Docker).
+#[test]
+fn the_image_is_built_with_every_file_its_dockerfile_copies() {
+    let t = tempfile::tempdir().unwrap();
+    fake_docker(t.path(), 0);
+    let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code");
+    let out = Command::new(pack.join("code-image"))
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("TALIXIO_CODE_DOCKER", t.path().join("bin/docker"))
+        .env("TMPDIR", t.path())
+        .env("TALIXIO_AGENT", "/opt/talixio-agent")
+        .env("CODE_SSH_KEY", "this-machine")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let dockerfile = std::fs::read_to_string(pack.join("Dockerfile")).unwrap();
+    let copied: Vec<&str> = dockerfile
+        .lines()
+        .filter_map(|line| line.strip_prefix("COPY "))
+        .flat_map(|rest| rest.rsplit_once(' ').unwrap().0.split(' '))
+        .collect();
+    assert!(copied.contains(&"board.js"), "{copied:?}");
+    for file in copied {
+        assert_eq!(std::fs::read(t.path().join("built").join(file)).ok(), std::fs::read(pack.join(file)).ok(), "{file}");
+    }
 }

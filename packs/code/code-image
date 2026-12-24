@@ -7,7 +7,12 @@ ME=code-image
 . "$(dirname "$(readlink -f "$0")")/lib.sh"
 [ $# -eq 0 ] || die "usage: code-image"
 mkdir "$work/context"
-for f in Dockerfile session.sh egress.js open-pr.js managed-settings.json live.sh live-login.js live-screen.js live-settings.json; do
+# what the Dockerfile copies is what the build receives: one list, there
+files=(Dockerfile)
+while read -r -a words; do
+    [ "${words[0]:-}" != COPY ] || files+=("${words[@]:1:${#words[@]}-2}")
+done < "$here/Dockerfile"
+for f in "${files[@]}"; do
     [ -f "$here/$f" ] && [ ! -L "$here/$f" ] || die "the pack is missing $f"
     cp "$here/$f" "$work/context/$f"
 done
