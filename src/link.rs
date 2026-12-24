@@ -70,6 +70,7 @@ pub struct Uplink {
     pending_services: Mutex<HashMap<String, oneshot::Sender<ServiceReply>>>,
     pending_secrets: Mutex<HashMap<String, oneshot::Sender<Result<String, String>>>>,
     pending_approvals: Mutex<HashMap<String, oneshot::Sender<Result<(), String>>>>,
+    pending_relays: Mutex<HashMap<String, oneshot::Sender<Result<String, String>>>>,
     last_recv_seq: AtomicU64,
 }
 
@@ -90,6 +91,7 @@ impl Uplink {
             pending_services: Mutex::new(HashMap::new()),
             pending_secrets: Mutex::new(HashMap::new()),
             pending_approvals: Mutex::new(HashMap::new()),
+            pending_relays: Mutex::new(HashMap::new()),
             last_recv_seq: AtomicU64::new(0),
         }
     }
@@ -203,7 +205,28 @@ impl Uplink {
         }
     }
 
+    /// Hands something to the parent (a message for another agent, a file) and waits until it says what became of it.
+    /// Not sent twice: it may have arrived.
+    pub async fn relay(&self, within: Duration, build: impl FnOnce(String) -> Msg) -> Result<String, String> {
+        let request_id = random_hex(1);
+        let (tx, rx) = oneshot::channel();
+        self.pending_relays.lock().unwrap().insert(request_id.clone(), tx);
+        let answer = if self.is_connected() {
+            self.send(build(request_id.clone()));
+            tokio::time::timeout(within, rx).await
+        } else {
+            Ok(Ok(Err("parent out of reach: try again later".into())))
+        };
+        self.pending_relays.lock().unwrap().remove(&request_id);
+        match answer {
+            Ok(Ok(reply)) => reply,
+            Ok(Err(_)) => Err("the link to the parent was cut: it may have arrived".into()),
+            Err(_) => Err("the parent did not answer in time: it may have arrived".into()),
+        }
+    }
+
     fn fail_pending(&self) {
+        self.pending_relays.lock().unwrap().clear();
         self.pending_secrets.lock().unwrap().clear();
         self.pending_approvals.lock().unwrap().clear();
         for (_, tx) in self.pending_services.lock().unwrap().drain() {
@@ -441,6 +464,26 @@ fn child_receive(node: &Arc<Node>, uplink: &Arc<Uplink>, frame: Frame, ended: &m
                 let _ = tx.send(if approved { Ok(()) } else { Err(crate::clean(&error.unwrap_or_else(|| "refused".into()), 1000, false)) });
             }
         }
+        Msg::Relayed { request_id, result } => {
+            if let Some(tx) = uplink.pending_relays.lock().unwrap().remove(&request_id) {
+                let _ = tx.send(result.map(|id| crate::clean(&id, 64, false)).map_err(|e| crate::clean(&e, 500, false)));
+            }
+        }
+        Msg::PeerMessage { request_id, message } => {
+            let (node, uplink) = (node.clone(), uplink.clone());
+            tokio::spawn(async move {
+                let result = node.peer_from_parent(*message).await.map(|()| String::new());
+                uplink.send(Msg::Relayed { request_id, result });
+            });
+        }
+        Msg::InstructDescendant { target, from, text } => {
+            if let Err(e) = node.pass_instruction(&target, &from, &text) {
+                node.emit("error", format!("message for {}: {e}", crate::clean(&target, 64, false)));
+            }
+        }
+        Msg::ExchangeOpened { with, outside, messages } => {
+            let _ = node.inbox.send(Input::System(crate::exchange::opened(&with, outside, messages)));
+        }
         Msg::SecretResponse { request_id, sealed, error } => {
             if let Some(tx) = uplink.pending_secrets.lock().unwrap().remove(&request_id) {
                 let _ = tx.send(sealed.filter(|s| s.len() <= 64 * 1024).ok_or_else(|| crate::clean(&error.unwrap_or_else(|| "empty answer".into()), 300, false)));
@@ -641,8 +684,8 @@ pub async fn serve_child(node: Arc<Node>, socket: WebSocket, permit: tokio::sync
                 Some(Ok(WsMessage::Text(text))) => {
                     last_rx = Instant::now();
                     let Some(frame) = decode(text.as_str()) else { continue };
-                    // seuls un appel de modèle (une conversation entière) ou de service (un son) peuvent être volumineux
-                    if text.len() > MAX_SMALL_FRAME && !matches!(frame.msg, Msg::ModelRequest { .. } | Msg::ServiceRequest { .. }) {
+                    // only a model call (a whole conversation), a service call (a sound) or a delivered file may be large
+                    if text.len() > MAX_SMALL_FRAME && !matches!(frame.msg, Msg::ModelRequest { .. } | Msg::ServiceRequest { .. } | Msg::Deliver { .. }) {
                         continue;
                     }
                     for reply in parent_receive(&node, &agent_id, frame) {
@@ -892,6 +935,9 @@ fn parent_receive(node: &Arc<Node>, child_id: &str, frame: Frame) -> Vec<Frame> 
             };
             node.file_answer(child_id, &request_id, answer);
         }
+        Msg::Relayed { request_id, result } => node.relays.answer(child_id, &request_id, result),
+        Msg::PeerMessage { request_id, message } => relayed(node, child_id, request_id, |node, child| async move { node.peer_from_child(&child, *message).await.map(|()| String::new()) }),
+        Msg::Deliver { request_id, parcel } => relayed(node, child_id, request_id, |node, child| async move { crate::delivery::from_child(&node, &child, *parcel).await }),
         Msg::ApprovalRequest { request_id, ask, via } => {
             if request_id.len() > 64 {
                 return replies;
@@ -923,6 +969,19 @@ fn parent_receive(node: &Arc<Node>, child_id: &str, frame: Frame) -> Vec<Frame> 
         _ => {}
     }
     replies
+}
+
+/// Does what a child asked, apart from the link's own task, and tells it how it went.
+fn relayed<F: std::future::Future<Output = Result<String, String>> + Send + 'static>(node: &Arc<Node>, child_id: &str, request_id: String, work: impl FnOnce(Arc<Node>, String) -> F) {
+    if request_id.len() > 64 {
+        return;
+    }
+    let work = work(node.clone(), child_id.to_string());
+    let (node, child_id) = (node.clone(), child_id.to_string());
+    tokio::spawn(async move {
+        let result = work.await;
+        let _ = node.send_child(&child_id, Msg::Relayed { request_id, result }, false);
+    });
 }
 
 /// Surveille les enfants : process terminé, ou silence trop long.

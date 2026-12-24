@@ -1,0 +1,36 @@
+#!/usr/bin/python3 -I
+"""Carries out a change of one configuration file proposed with debian-propose, after a person approved it: the lines that
+change are the arguments of the command, so the approval shows them. Refused if they are not the ones of the proposal, if
+the file changed since, or if the proposal is older than a day or was already carried out. The file as it was is kept
+beside the journal. It writes the file and nothing else: what applies it to a machine is a command of its own
+(debian-simulate, debian-run). Each line comes after a "|", so that none is
+taken for an option. Usage: debian-apply <path> <proposal> "|<changed line>"... """
+import os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from lib import CONFIGURATION, checked_path, checked_root, remote, stop
+
+NAME = "debian-apply"
+if len(sys.argv) < 4 or not re.fullmatch(r"[0-9a-f]{12}", sys.argv[2]):
+    stop(NAME, "usage: debian-apply <path> <proposal> |<changed line>... (the exact arguments debian-propose printed)")
+if not all(line.startswith("|") for line in sys.argv[3:]):
+    stop(NAME, "each changed line starts with \"|\", as debian-propose printed it")
+path, root = checked_path(NAME, sys.argv[1]), checked_root(NAME)
+
+SCRIPT = CONFIGURATION + r'''
+root="$1"; path="$2"; id="$3"; shift 3
+locate
+kept="$proposals/$id"
+[ -f "$kept/new" ] && [ "$(cat "$kept/file")" = "$file" ] || refuse "no such proposal for $file: run debian-propose"
+[ -n "$(find "$kept/new" -mmin -1440)" ] || refuse "the proposal is older than a day: run debian-propose again"
+[ "$(sha256sum < "$before")" = "$(cat "$kept/before")" ] || refuse "the file changed since the proposal: read it, then run debian-propose again"
+[ "$(printf '%s\n' "$@")" = "$(changes "$kept/new")" ] || refuse "these lines are not the ones of the proposal: give exactly what debian-propose printed"
+backup="$journal_dir/before/$(date +%Y%m%d-%H%M%S)-$id"
+( umask 077; mkdir -p "$journal_dir/before" && cat -- "$before" > "$backup" ) || refuse "the file as it is cannot be kept first"
+note apply "$id" "$(printf '%s' "$file" | base64 -w0)"
+cat -- "$kept/new" > "$file" || { echo "Could not write $file; as it was: $backup"; exit 4; }
+rm -rf -- "$kept"
+echo "Written: $file, as proposed ($id). As it was: $backup"
+'''
+code, out = remote(NAME, SCRIPT, [root, path, sys.argv[2]] + [line[1:] for line in sys.argv[3:]])
+print(out, end="" if out.endswith("\n") else "\n")
+sys.exit(0 if code == 0 else 1)

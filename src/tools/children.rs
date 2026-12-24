@@ -15,17 +15,32 @@ use crate::policy::{Capabilities, SpawnPolicy};
 use crate::protocol::{Msg, NodeInfo, Outbox, Status};
 use crate::{now_ms, random_hex, spawn};
 
-/// A message to a child.
+/// A message to a child, or to an agent further down, through each parent on the way.
 pub(super) fn send_to_agent(node: &Arc<Node>, input: &Value) -> Result<String, String> {
-    let id = node.child_id(text(input, "agent")?).ok_or("aucun enfant de ce nom")?;
+    let agent = text(input, "agent")?;
     let message = text(input, "message")?;
-    node.send_child(&id, Msg::Instruction { text: message.to_string() }, true)?;
+    let done = match node.child_id(agent) {
+        Some(id) => node.send_child(&id, Msg::Instruction { text: message.to_string() }, true).map(|()| "message transmis ; sa réponse arrivera dans un prochain message".to_string())?,
+        None => node.instruct_descendant(agent, message)?,
+    };
     // S-12 (R256): what one agent learns of another is the parent's decision, and on record
     if let Some(about) = input["about"].as_str().map(str::trim).filter(|a| !a.is_empty()) {
-        let to = text(input, "agent")?;
-        node.emit("message", format!("passed to « {} » about « {} »: {}", crate::clean(to, 80, false), crate::clean(about, 80, false), crate::clean(message, 600, false)));
+        node.emit("message", format!("passed to « {} » about « {} »: {}", crate::clean(agent, 80, false), crate::clean(about, 80, false), crate::clean(message, 600, false)));
     }
-    Ok("message transmis ; sa réponse arrivera dans un prochain message".into())
+    Ok(done)
+}
+
+/// Lets children write to each other, or to agents outside this branch.
+pub(super) fn open_exchange(node: &Arc<Node>, input: &Value) -> Result<String, String> {
+    if node.caps.spawn.is_none() {
+        return Err("outil inconnu ou non autorisé : open_exchange".into());
+    }
+    let agents: Vec<String> = input["agents"].as_array().ok_or("`agents`: a list of names")?.iter().filter_map(|a| a.as_str().map(str::to_string)).collect();
+    let messages = match &input["messages"] {
+        Value::Null => crate::exchange::MESSAGES,
+        given => given.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or("`messages`: a number, 0 to close")?,
+    };
+    node.open_exchange(&agents, input["outside"].as_bool().unwrap_or(false), messages)
 }
 
 /// Stops a child and everything under it, for good.
@@ -42,14 +57,30 @@ pub(super) fn list_agents(node: &Node) -> Result<String, String> {
     if children.is_empty() {
         return Ok("aucun enfant".into());
     }
-    let lines: Vec<String> = children
-        .iter()
-        .map(|c| format!("{} ({}) — rôle : {} — état : {:?} — {} descendant(s)", c.name, c.id, c.role, c.status, c.children.len()))
-        .collect();
+    let mut lines = Vec::new();
+    for c in &children {
+        lines.push(format!("{} ({}) — rôle : {} — état : {:?} — {} descendant(s)", c.name, c.id, c.role, c.status, c.children.len()));
+        below(c, &c.name, &mut lines);
+    }
     // polling costs a whole turn each time, and the report comes by itself
     let working = children.iter().any(|c| format!("{:?}", c.status) == "Working");
     let wait = if working { "\nA child at work reports to you by itself, in a message, when it is done: do not call list_agents again to wait. End your turn now, with no tool call; you will be woken." } else { "" };
     Ok(format!("{}{wait}", lines.join("\n")))
+}
+
+/// Agents further down shown by `list_agents`, at most.
+const MAX_LISTED: usize = 60;
+
+/// The agents under a child, by the path `send_to_agent` takes.
+fn below(info: &NodeInfo, path: &str, lines: &mut Vec<String>) {
+    for c in &info.children {
+        if lines.len() >= MAX_LISTED {
+            return;
+        }
+        let path = format!("{path}/{}", c.name);
+        lines.push(format!("  {path} — role: {} — state: {:?}", c.role, c.status));
+        below(c, &path, lines);
+    }
 }
 
 /// Takes a file or a directory from a child. The child's process answers from its agent's

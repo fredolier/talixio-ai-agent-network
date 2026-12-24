@@ -84,8 +84,8 @@ if env.get("INFRA_MONIT_TOKEN") and env.get("INFRA_MONIT_URL"):
                      {"roles": ["infra/watcher"], "master": False}, {"INFRA_MONIT_URL": env["INFRA_MONIT_URL"]}))
 if env.get("DEBIAN_SSH_KEY") and env.get("DEBIAN_SSH_HOST") and env.get("DEBIAN_SSH_HOSTKEY"):
     debian_env = {"DEBIAN_SSH_HOST": env["DEBIAN_SSH_HOST"], "DEBIAN_SSH_HOSTKEY": env["DEBIAN_SSH_HOSTKEY"]}
-    for prog in ("debian-look", "debian-discover", "debian-simulate", "debian-run"):
-        extra = {"DEBIAN_ROOT": env["DEBIAN_ROOT"]} if prog == "debian-look" and env.get("DEBIAN_ROOT") else {}
+    for prog in ("debian-look", "debian-discover", "debian-simulate", "debian-run", "debian-propose", "debian-apply"):
+        extra = {"DEBIAN_ROOT": env["DEBIAN_ROOT"]} if prog in ("debian-look", "debian-propose", "debian-apply") and env.get("DEBIAN_ROOT") else {}
         plan.append((prog, f"debian/{prog}", "DEBIAN_SSH_KEY", env["DEBIAN_SSH_KEY"],
                      {"roles": ["debian/operator"], "master": False}, dict(debian_env, **extra)))
 if env.get("PARK_SSH_KEY") and env.get("PARK_TOKEN") and env.get("PARK_API"):
