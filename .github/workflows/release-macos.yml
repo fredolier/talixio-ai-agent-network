@@ -1,0 +1,77 @@
+# The macOS files of a version already published by release.yml, which starts this at its end: tests on macOS, one
+# executable per processor, then both are added to the release and to its SHA256SUMS. On its own, so that a day when
+# GitHub has no macOS machine free holds up nothing else: "Re-run failed jobs" later is enough.
+name: version macOS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-macos-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    if: github.ref_type == 'tag'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test --no-fail-fast -- --nocapture
+
+  executables:
+    if: github.ref_type == 'tag'
+    name: ${{ matrix.name }}
+    runs-on: macos-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-aarch64, target: aarch64-apple-darwin }
+          - { name: macos-x86_64, target: x86_64-apple-darwin }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: The tag is the version of the code
+        run: test "v$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" = "$GITHUB_REF_NAME"
+      - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - run: cp "target/${{ matrix.target }}/release/talixio-agent" "talixio-agent-${{ matrix.name }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: talixio-agent-${{ matrix.name }}
+          if-no-files-found: error
+
+  publication:
+    needs: [tests, executables]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - name: Added to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --pattern SHA256SUMS
+          if grep -q ' talixio-agent-macos-' SHA256SUMS; then echo "The macOS files are already there."; exit 0; fi
+          ( cd files && sha256sum talixio-agent-macos-aarch64 talixio-agent-macos-x86_64 ) >> SHA256SUMS
+          cat SHA256SUMS
+          # the executables first: a checksum never names a file that is not there
+          gh release upload "$GITHUB_REF_NAME" files/talixio-agent-macos-* --clobber
+          gh release upload "$GITHUB_REF_NAME" SHA256SUMS --clobber
