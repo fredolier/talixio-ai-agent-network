@@ -2,7 +2,8 @@
 # Starts a Claude Code session on a project the operator listed, in a disposable container: a
 # fresh clone, a new branch fleet/<topic>-<date>, the brief given as the task. Returns at once
 # with a session id; the session runs on (CODE_MAX_MINUTES, 120 by default) and pushes its work
-# to its own branch only. Merging, tagging and deploying stay with a person.
+# to its own branch only. Merging, tagging and deploying stay with a person. With the assistant's agent board, a
+# session may ask the person a question there and go on with the answer (rule ask=N).
 # Usage: code-start <project> <topic> <brief file>
 #        code-start <project> <topic> <brief file> live   the person can follow the session and talk to it from
 #        the Claude app (Remote Control); for the projects the operator marked `live`
@@ -31,15 +32,18 @@ for entry in ${entries[@]+"${entries[@]}"}; do
     [ "${entry%%=*}" = "$project" ] && url="${entry#*=}"
 done
 [ -n "$url" ] || die "no project \"$project\" in the operator's list (CODE_PROJECTS): ask your parent which projects exist (code-status lists them)"
-# the operator's rules for this project, after the address: name=https://…|client|europe|max=N|pr=draft|gitlab|email=…
-client=0; europe=0; projmax=""; projpr=""; forge=""; projemail=""
+# the operator's rules for this project, after the address: name=https://…|client|client=claude|europe|ask=N|max=N|pr=draft|gitlab|email=…
+client=""; europe=0; ask=30; projmax=""; projpr=""; forge=""; projemail=""
 LIVE_IDLE=30; projlive=""   # a live session ends after so many minutes without a message, unless live=N says otherwise
 IFS='|' read -r -a flags <<< "$url"; url="${flags[0]}"
 for flag in ${flags[@]+"${flags[@]:1}"}; do
     case "$flag" in
         live) projlive="$LIVE_IDLE" ;;
         live=[1-9] | live=[1-9][0-9] | live=[1-4][0-9][0-9]) projlive="${flag#live=}" ;;
-        client) client=1 ;;
+        client) client=closed ;;
+        client=claude) client=claude ;;   # the owner lets that client's code go through Claude Code on their subscription
+        ask=off) ask=0 ;;                 # minutes a question of the session waits for an answer on the assistant's board
+        ask=[1-9] | ask=[1-9][0-9] | ask=1[01][0-9] | ask=120) ask="${flag#ask=}" ;;
         europe) europe=1 ;;
         max=[1-9] | max=1[0-6]) projmax="${flag#max=}" ;;
         pr=draft | pr=ready | pr=off) projpr="${flag#pr=}" ;;
@@ -47,14 +51,15 @@ for flag in ${flags[@]+"${flags[@]:1}"}; do
         # who the commits are by: an address the forge knows ties them to that account (the name stays Talixio Fleet)
         email=*) [[ "${flag#email=}" =~ ^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}$ ]] && projemail="${flag#email=}" \
                  || die "CODE_PROJECTS: \"$flag\" is not an email address: this is for the operator" ;;
-        *) die "CODE_PROJECTS: \"$flag\" is not a project rule (client, europe, live, live=N, max=N, pr=draft|ready|off, gitlab, email=…): this is for the operator" ;;
+        *) die "CODE_PROJECTS: \"$flag\" is not a project rule (client, client=claude, europe, live, live=N, ask=N|off, max=N, pr=draft|ready|off, gitlab, email=…): this is for the operator" ;;
     esac
 done
 [ "$europe" = 0 ] || die "project \"$project\" stays in Europe by its owner's rule: Claude Code (Anthropic, outside Europe) never works on it; tell your parent"
+[ "$client" != closed ] || die "project \"$project\" belongs to a client: its code does not go through the owner's Claude subscription; tell your parent (the owner can allow it, with the rule client=claude)"
 login="talixio-code-login-$project"   # the volume of the person's sign-in for this project (fleet-live-login.sh makes it)
 if [ -n "$live" ]; then
     [ -n "$projlive" ] || die "project \"$project\" is not marked live by its owner: start the session without \"live\", or tell your parent"
-    [ "$client" = 0 ] || die "project \"$project\" belongs to a client: no live session there (its whole conversation would be kept in the owner's Claude account); start it without \"live\""
+    [ -z "$client" ] || die "project \"$project\" belongs to a client: no live session there (its whole conversation would be kept in the owner's Claude account); start it without \"live\""
     [ -n "${CODE_EGRESS_HOSTS:-}" ] || die "a live session holds the owner's Claude sign-in: it only runs with a list of hosts (CODE_EGRESS_HOSTS): this is for the operator"
 fi
 [[ "$url" =~ ^https://[a-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._/-]+$ ]] || die "the operator's address for \"$project\" is not an https address of a git repository"
@@ -127,14 +132,14 @@ mount=(); [ -z "$live" ] || mount=(--mount "type=volume,src=$login,dst=/home/age
       "$url" "$branch" "$minutes" "$CODE_GIT_TOKEN" "$claude_token" "$id" "$project" "$continue" > "$work/session.env"
   if [ -n "$live" ]; then printf 'CODE_LIVE=%s\n' "$projlive" >> "$work/session.env"; fi
   # the assistant's agent board, when given: the session shows there and on its burndown
-  if [ -n "$board_url" ]; then printf 'CODE_BOARD_URL=%s\nCODE_BOARD_TOKEN=%s\n' "$board_url" "$CODE_BOARD_TOKEN" >> "$work/session.env"; fi
+  if [ -n "$board_url" ]; then printf 'CODE_BOARD_URL=%s\nCODE_BOARD_TOKEN=%s\nCODE_ASK=%s\n' "$board_url" "$CODE_BOARD_TOKEN" "$ask" >> "$work/session.env"; fi
   if [ -n "$egress" ]; then printf 'CODE_EGRESS_HOSTS=%s\n' "$egress" >> "$work/session.env"; fi
   if [ -n "$openpr" ]; then printf 'CODE_OPEN_PR=%s\nCODE_FORGE=%s\n' "$openpr" "$forge" >> "$work/session.env"; fi
-  if [ "$client" = 1 ]; then printf 'CODE_CLIENT=1\n' >> "$work/session.env"; fi
+  if [ -n "$client" ]; then printf 'CODE_CLIENT=1\n' >> "$work/session.env"; fi
   if [ -n "$projemail" ]; then printf 'CODE_GIT_EMAIL=%s\n' "$projemail" >> "$work/session.env"; fi
   mkdir "$work/in"; cp "$work/session.env" "$work/in/session.env"
   # a client's repository: the session is told the rule before the brief (the agent's brief cannot remove it)
-  if [ "$client" = 1 ]; then
+  if [ -n "$client" ]; then
       printf '%s\n\n' "This repository belongs to a client of the operator. Keep its code and data inside it: do not copy them to any other place, service or file outside this repository, do not add secrets or personal data to commits, and do not send its content to any other tool than the ones this session already has." > "$work/in/brief.md"
   fi
   cat "$brief" >> "$work/in/brief.md" )
@@ -142,7 +147,7 @@ unset CODE_GIT_TOKEN CODE_CLAUDE_TOKEN CODE_BOARD_TOKEN claude_token
 
 container="$(docker create --init --cap-drop=ALL --cap-add=CHOWN --cap-add=SETUID --cap-add=SETGID --cap-add=FOWNER --cap-add=DAC_OVERRIDE ${netcap[@]+"${netcap[@]}"} \
     --security-opt=no-new-privileges --pids-limit=1024 --memory="$memory" --memory-swap="$memory" --cpus=2 \
-    --name "talixio-code-$id" --label talixio.code="$id" --label talixio.code-project="$project" --label talixio.code-branch="$branch" --label talixio.code-client="$client" \
+    --name "talixio-code-$id" --label talixio.code="$id" --label talixio.code-project="$project" --label talixio.code-branch="$branch" --label talixio.code-client="${client:+1}" \
     --label talixio.code-started="$(date +%s)" --tmpfs=/tmp ${mount[@]+"${mount[@]}"} --pull=never "$image" 2>"$work/err")" || {
     tail -n 5 "$work/err" | cut -c1-300 | plain >&2; die "the container could not be created"; }
 [[ "$container" =~ ^[0-9a-f]{12,64}$ ]] || die "unexpected answer from docker"

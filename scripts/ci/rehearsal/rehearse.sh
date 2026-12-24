@@ -174,7 +174,7 @@ ctx="$(mktemp -d)"
 cp "$DIR/ca.crt" "$ctx/rehearsal-ca.crt"
 cat > "$ctx/claude" <<'SH'
 #!/bin/bash
-# stand-in for Claude Code in the rehearsal: reads the brief, commits HELLO.md, answers as `claude -p --output-format json`
+# stand-in for Claude Code in the rehearsal: reads the brief, commits HELLO.md, answers with the last line of `claude -p --output-format stream-json`
 cat > /dev/null
 echo "hello from the rehearsal" > HELLO.md
 git add HELLO.md && git -c user.name="Stand-in" -c user.email=stand-in@rehearsal.invalid commit -qm "Add HELLO.md"

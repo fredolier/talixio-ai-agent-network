@@ -77,13 +77,19 @@ fn the_operators_rules_per_project_hold_before_any_container() {
     // a client's project on GitLab, as a draft merge request: the rule comes before the brief
     let t = tempfile::tempdir().unwrap();
     fake_docker(t.path(), 0);
-    let (ok, out) = start(t.path(), "site=https://github.com/acme/site;client-a=https://gitlab.com/talixio/clients/a|client|pr=draft|max=1", "client-a");
+    let (ok, out) = start(t.path(), "site=https://github.com/acme/site;client-a=https://gitlab.com/talixio/clients/a|client=claude|pr=draft|max=1", "client-a");
     assert!(ok && out.contains("session cs-") && out.contains("project client-a"), "{out}");
     let env = std::fs::read_to_string(t.path().join("copied/session.env")).unwrap();
     assert!(env.contains("CODE_REPO_URL=https://gitlab.com/talixio/clients/a\n") && env.contains("CODE_OPEN_PR=draft\n") && env.contains("CODE_FORGE=gitlab\n") && env.contains("CODE_CLIENT=1\n"), "{env}");
     let brief = std::fs::read_to_string(t.path().join("copied/brief.md")).unwrap();
     assert!(brief.starts_with("This repository belongs to a client of the operator.") && brief.ends_with("Add the export.\n"), "{brief}");
     assert!(calls(t.path()).contains("--label talixio.code-client=1"), "{}", calls(t.path()));
+
+    // the same without the owner's word: a client's code does not go through their subscription
+    let t = tempfile::tempdir().unwrap();
+    fake_docker(t.path(), 0);
+    let (ok, out) = start(t.path(), "client-a=https://gitlab.com/talixio/clients/a|client|pr=draft", "client-a");
+    assert!(!ok && out.contains("client=claude") && !calls(t.path()).lines().any(|l| l.starts_with("create")), "{out}");
 
     // a project of the owner's on GitHub: no client rule, the operator's CODE_OPEN_PR
     let t = tempfile::tempdir().unwrap();
@@ -105,6 +111,16 @@ fn the_operators_rules_per_project_hold_before_any_container() {
     fake_docker(t.path(), 1);
     let (ok, out) = start(t.path(), "a=https://github.com/acme/a|max=1", "a");
     assert!(!ok && out.contains("its cap: 1") && !calls(t.path()).lines().any(|l| l.starts_with("create")), "{out}");
+
+    // how long a question waits on the assistant's board: 30 minutes, the project's own rule, or never
+    for (rule, wanted) in [("", "CODE_ASK=30\n"), ("|ask=5", "CODE_ASK=5\n"), ("|ask=off", "CODE_ASK=0\n")] {
+        let t = tempfile::tempdir().unwrap();
+        fake_docker(t.path(), 0);
+        let board = [("CODE_BOARD_URL", "https://assistant.example"), ("CODE_BOARD_TOKEN", "0123456789abcdef0123")];
+        let (ok, out) = start_with(t.path(), &format!("a=https://github.com/acme/a{rule}"), "a", &[], &board);
+        let env = std::fs::read_to_string(t.path().join("copied/session.env")).unwrap_or_default();
+        assert!(ok && env.contains(wanted), "{rule}: {out}\n{env}");
+    }
 
     // a rule the pack does not know: refused, for the operator
     let t = tempfile::tempdir().unwrap();

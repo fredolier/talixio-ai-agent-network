@@ -2,7 +2,6 @@
 # Claude app. Sourced by session.sh, which prepares the project before and pushes the branch after, as for any session.
 # Claude Code is signed in to the person's own plan: they did it once, by hand, on this machine
 # (scripts/setup/fleet-live-login.sh), in a volume mounted at $LIVE_CONFIG. No token of the master is used.
-LIVE_LIB="${TALIXIO_CODE_LIB:-/usr/local/lib/talixio}"
 LIVE_CONFIG="$AGENT_HOME/.claude"
 LIVE_STEP="${TALIXIO_CODE_LIVE_STEP:-5}"   # seconds between two looks at whether the session is idle
 LIVE_START="${TALIXIO_CODE_LIVE_START:-300}"   # seconds Claude Code has to take up the task: past them, a question holds its screen
@@ -11,7 +10,7 @@ live_ended=""
 # Says why the session cannot start, or nothing.
 live_ready() {
     [ -d "$LIVE_CONFIG" ] || { echo "no sign-in volume is mounted"; return; }
-    as_agent CLAUDE_CONFIG_DIR="$LIVE_CONFIG" node "$LIVE_LIB/live-login.js" "$LIVE_CONFIG" "$W" 2>/dev/null \
+    as_agent CLAUDE_CONFIG_DIR="$LIVE_CONFIG" node "$LIB/live-login.js" "$LIVE_CONFIG" "$W" 2>/dev/null \
         || { echo "the sign-in volume could not be prepared"; return; }
     as_agent CLAUDE_CONFIG_DIR="$LIVE_CONFIG" timeout 30 claude auth status 2>/dev/null | grep -q '"authMethod": *"claude.ai"' \
         || echo "Claude Code is not signed in for this project, or its sign-in has ended: on the sessions machine, run fleet-live-login.sh $project"
@@ -34,14 +33,14 @@ live_run() {
     # what Claude Code is told goes through variables the shell drops before it starts: nothing to quote
     timeout --kill-after=30 "${minutes}m" setpriv --reuid="$AGENT_UID" --regid="$AGENT_UID" --clear-groups --inh-caps=-all --bounding-set=-all \
         env -i HOME="$AGENT_HOME" CLAUDE_CONFIG_DIR="$LIVE_CONFIG" PATH="$PATH" LANG=C.UTF-8 TERM=xterm-256color SHELL=/bin/sh DISABLE_AUTOUPDATER=1 "${proxy[@]}" \
-        L_DIR="$W" L_NAME="$name" L_RULES="$rules" L_SETTINGS="$LIVE_LIB/live-settings.json" L_TASK="Your task:
+        L_DIR="$W" L_NAME="$name" L_RULES="$rules" L_SETTINGS="$LIB/live-settings.json" L_TASK="Your task:
 
 $(cat "$S/brief.md")" \
         script -qefc 'stty rows 50 cols 200; cd "$L_DIR" || exit 1
             set -- --remote-control "$L_NAME" --settings "$L_SETTINGS" --permission-mode bypassPermissions --append-system-prompt "$L_RULES" "$L_TASK"
             unset L_DIR L_NAME L_RULES L_SETTINGS L_TASK
             exec claude "$@"' /dev/null \
-        <&8 8>&- 2>&1 > >(node "$LIVE_LIB/live-screen.js" "$S/brief.md" "$S/claude.err" 8>&-) &
+        <&8 8>&- 2>&1 > >(node "$LIB/live-screen.js" "$S/brief.md" "$S/claude.err" 8>&-) &
     pid=$!
     while kill -0 "$pid" 2>/dev/null; do
         sleep "$LIVE_STEP"
