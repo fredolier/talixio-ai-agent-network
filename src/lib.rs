@@ -18,6 +18,7 @@ pub mod model;
 pub mod node;
 pub mod os;
 pub mod depot;
+pub mod harness;
 pub mod pack;
 pub mod policy;
 pub mod protocol;

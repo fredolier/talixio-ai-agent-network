@@ -27,6 +27,11 @@ heartbeat_secs = 5        # un battement toutes les 5 s
 suspend_after_secs = 20   # sans nouvelles du parent : mise en veille
 die_after_secs = 300      # toujours sans nouvelles : extinction, descendance comprise
 
+# What the loop of every agent does around its model. Nothing to write here in general.
+# [harness]
+# context_tokens = 90000    # beyond this, old tool results are cut; lower it for a small window
+# off = ["fold"]            # parts switched off, to compare: repair, fold, repeat, evidence
+
 # Le maître fabrique son certificat au premier démarrage (dossier d'état). Pour un certificat
 # reconnu par les navigateurs, fournir le vôtre :
 # [tls]

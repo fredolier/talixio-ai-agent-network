@@ -3,6 +3,7 @@
 pub mod anthropic;
 pub mod cli;
 mod openai;
+pub mod repair;
 pub mod service;
 
 use std::collections::BTreeMap;

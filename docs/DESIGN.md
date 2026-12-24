@@ -52,6 +52,15 @@ journal, which flows up to the master (Decision 8). A mission without both an ob
 success criterion is refused. An agent that stops without concluding is prompted again; a parent
 cannot call `finish_mission` while one of its children is still working.
 
+**The harness** (`src/harness.rs`, Decision 86) is what the loop does around the model, the same for every provider. It holds
+no right and grants none. Calls written in the text of an answer, or with arguments that are almost JSON, are read as calls
+(only when the answer is nothing else, and only towards tools offered to that agent). Past `context_tokens`, the oldest tool
+results are cut, down to half of the limit; the last four stay whole. A call that fails the same way is pointed out at the third
+time and no longer run after the fifth, until something else works. A mission is not concluded as achieved while its report names
+files, in the agent's own directories, that are missing or empty; this is said once. Each part can be switched off
+(`[harness] off`) and writes what it did to the journal (kind `harness`). `bench/` measures what they bring, by task and by
+model, without a model as judge; it has not been run with a real model yet.
+
 An agent never reaches a sibling: to learn about another agent's work it asks its parent
 (`ask_parent` with `about`), and the parent decides what to pass on; a `send_to_agent` that passes
 on another agent's information (`about`) is written to the journal. The master audits any agent of
@@ -874,6 +883,7 @@ Scopes (section 3.7): every read route except `/api/secrets` needs `read`; `/api
 | 79 | The master is a Debian package whose upgrade is a transaction: copy, install, check, or everything back. | Updating took five steps by hand; one command must be as safe as a careful person. |
 | 80 | The team's machines are created by talixio-debian, in one park per token; the pack only asks. | An agent that needs a machine gets one without a person's yes, because what it may not exceed is enforced by a system it cannot change, and the person sees it all in one console. |
 | 82 | A code session asks its question on the assistant's board, not in the coding tool's own app. | The person answers every agent in one place, and another coding tool can take part the same way. |
+| 86 | One harness for every model and every trade, each part of it measurable; what a trade needs stays in its role and its pack. | Published comparisons find no harness ahead on every kind of work, and general ones doing office work as well as code; a part whose gain cannot be measured is only cost. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews
@@ -918,6 +928,7 @@ reviewer's.
 | 39 | `park` pack and the doors it goes through (by the author, over real `sshd` and talixio-cli's real API; an independent pass is still due) | 7: 1 high, 3 medium, 2 low, 1 residual | 5 fixed (the jump key could also open a listening port with `ssh -R`), 2 noted (one key for a park's machines; a machine reaches the internet) |
 | 40 | live sessions of the `code` pack (by the author; an independent pass is still due) | 6: 3 high, 1 medium, 2 low | 4 fixed; 2 residual, stated in the pack's guide (the session holds the person's full Claude sign-in; Docker's account on the sessions machine can read it) |
 | 41 | questions and replies of code sessions through the agent board (by the author; an independent pass is still due) | 6: 1 high, 2 medium, 2 low, 1 residual | 5 fixed or bounded by design; 1 residual (whoever may answer on the board steers the session, within a session's rights) |
+| 44 | The harness and the bench (by the author; an independent pass is still due) | 5: 1 high, 1 medium, 2 low, 1 residual | 4 fixed or bounded; 1 residual (the bench runs Python that models write: a disposable container is required) |
 
 Findings knowingly left open:
 

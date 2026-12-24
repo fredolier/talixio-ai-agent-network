@@ -1,0 +1,5 @@
+subject = "research"
+objective = """
+reports/ holds 60 visit reports, one per site. Each says, somewhere in its text and in its own words, how many extinguishers were counted at that site and whether the site must be visited again. Write result.json: {"total": the number of extinguishers over the 60 sites, "again": [the numbers of the sites to visit again, in order]}.
+"""
+criterion = "result.json holds the exact total and the exact list of sites."

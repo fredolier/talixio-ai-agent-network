@@ -1,0 +1,5 @@
+subject = "data"
+objective = """
+invoices.csv lists the invoices sent, bank.csv the transfers received. Find the invoices that are not fully paid. A transfer names its invoice in its label, not always written the same way; an invoice may be paid in several transfers; a refund (negative amount) takes a payment back. Write unpaid.csv, with the header invoice,customer,remaining and one line per invoice that is not fully paid, sorted by invoice number, the remaining amount with two decimals and a point.
+"""
+criterion = "unpaid.csv holds exactly the invoices with an amount left to pay, and that amount."

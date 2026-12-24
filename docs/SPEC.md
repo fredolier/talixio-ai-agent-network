@@ -1666,6 +1666,26 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Pas essayé : vrai Docker, vrai abonnement. Essayé : le format et la reprise du vrai Claude Code 2.1.358 sur un faux
       modèle, et le script de session avec un faux `claude` (`tests/code_board.rs`).
     - Revue de sécurité : quarante et unième passe, section 7.
+86. **Un seul harnais pour tous les modèles, et un banc qui le mesure** (2026-12-25, v0.63.0 ; demande de Fred : « que ce soit
+    une solution globale, indépendante des IA », « mesurer l'efficacité », « comparer par rapport à Claude Code avec des
+    modèles tels que DeepSeek ou Mistral 5 »). Numéros 83 à 85 pris par la 0.62.0.
+    - Un harnais commun, pas un par sujet : ce qui change d'un sujet à l'autre (consignes, commandes, contrôle du résultat)
+      reste dans les rôles et les paquets. `src/harness.rs` ne contient rien de propre à un métier ni à un fournisseur.
+    - Première brique, quatre parties, chacune débrayable (`[harness] off`) pour être mesurée : `repair` (appels d'outils mal
+      écrits, `src/model/repair.rs`), `fold` (vieux résultats coupés au-delà de `context_tokens`), `repeat` (même appel en
+      échec : dit à la troisième fois, plus lancé après cinq), `evidence` (fichiers cités dans le compte rendu : présents et
+      non vides, renvoyé une fois).
+    - `fold` coupe rarement et beaucoup (jusqu'à la moitié) : chaque coupe fait perdre le cache du fournisseur. Les quatre
+      derniers résultats restent entiers. Pas de résumé par un modèle : un appel de plus, et une perte qu'on ne voit pas.
+    - Le banc (`bench/`) : neuf tâches aux données inventées, notées par du code, sans modèle ; limite de dépense obligatoire ;
+      deux adaptateurs (la flotte, Claude Code), le même modèle pouvant passer par les deux.
+    - Écartés : copier OpenCode ou Codex dans la flotte (OpenCode viendra comme outil de code, conception du 24/12) ; faire
+      relire chaque mission par un modèle (à mesurer d'abord, coûte à chaque mission).
+    - Limites : un gros texte écrit par l'agent lui-même (`write_file`) n'est pas coupé ; `context_tokens` vaut pour toute la
+      grappe, pas par modèle ; aucun essai avec un vrai modèle.
+    - Suite proposée : un contrôle par rôle (une commande du paquet qui doit réussir avant de conclure), un plan suivi par
+      l'agent, la modification partielle d'un fichier et la recherche dans un dossier.
+    - Revue de sécurité : quarante-quatrième passe, section 7.
 
 ## 5. Architecture
 
@@ -1897,6 +1917,18 @@ lance la mise à jour.
 | X6 | Moyenne | `/etc/talixio` est partagé avec d'autres programmes Talixio : le retour en arrière aurait remis leurs fichiers aussi. | ✅ Seul `talixio.toml` est copié et remis. Test. |
 | X7 | Info | La copie contient les clés et les secrets du maître. | Dossier 0700 à root, une seule copie gardée ; dit dans GETTING-STARTED. |
 | X8 | Info | Les versions ne sont pas signées : qui prend le dépôt GitHub publie du code lancé en root. | Inchangé (comme `install.sh`). Le verrou de sommes et la signature du dépôt apt de talixio-debian y répondront. |
+
+### Quarante-quatrième passe (2026-12-25) : le harnais et le banc (décision 86)
+
+Passe de l'auteur ; une relecture indépendante reste à faire. Hypothèse : un fichier ou une page trompe le modèle.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| AD1 | Haute | Un texte lu peut contenir un appel d'outil tout écrit, que le modèle recopie dans sa réponse. | ✅ Seule une réponse faite uniquement d'appels compte, seize au plus, et seulement vers des outils proposés à cet agent. Les droits et les accords sont vérifiés ensuite, comme pour tout appel. Testé. |
+| AD2 | Moyenne | Le contrôle des fichiers cités dirait à l'agent ce qui existe hors de ses dossiers. | ✅ Rien n'est regardé hors de ses dossiers ni dans ce qui lui est interdit ; un chemin avec `..` est ignoré. Testé. |
+| AD3 | Basse | Deviner des arguments illisibles ferait agir autrement que voulu. | ✅ Seules sont réparées des formes sans ambiguïté (clôture Markdown, virgule finale, double encodage) ; le reste est refusé et dit au modèle. |
+| AD4 | Basse | Couper un vieux résultat peut retirer une consigne ou un avertissement. | ✅ Seuls les résultats d'outils sont coupés, jamais un message du parent ou de la personne ; la coupe est écrite dans le texte et au journal. |
+| AD5 | Résiduel | Le banc laisse un modèle écrire et lancer du Python sous le compte qui le lance. | 📌 Dit en tête du guide : conteneur ou machine jetable. Données inventées, aucune clé écrite dans un fichier. |
 
 ### Quarante et unième passe (2026-12-24) : questions et réponses par le tableau (décision 82)
 

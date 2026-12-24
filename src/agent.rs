@@ -6,9 +6,11 @@
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
+use serde_json::Value;
 use tokio::sync::mpsc;
 
-use crate::model::{Block, Message, ModelRequest, Role};
+use crate::harness::{self, Part, Watch};
+use crate::model::{repair, Block, Message, ModelRequest, Role, ToolSpec};
 use crate::node::{Input, Node};
 use crate::protocol::{Msg, ReportKind, Status};
 use crate::tools;
@@ -124,11 +126,18 @@ fn after_turn(node: &Node) {
 /// Un tour : appels de modèle et d'outils jusqu'à ce que le modèle n'ait plus rien à faire.
 async fn turn(node: &Arc<Node>, system: &str, history: &mut Vec<Message>) -> Result<String, String> {
     let specs = tools::specs(node);
+    let mut watch = Watch::default();
     for _ in 0..MAX_STEPS {
         gate(node).await;
         let model = node.model();
         if model.is_empty() {
             return Err("Je n'ai pas encore de modèle pour réfléchir. Dans l'interface : « Fournisseurs » pour en connecter un, puis « Modèles » pour en activer un.".into());
+        }
+        if node.harness.on(Part::Fold) {
+            let cut = harness::fold(history, node.harness.context_tokens);
+            if cut > 0 {
+                node.emit("harness", format!("{}: {cut} old results cut", Part::Fold.name()));
+            }
         }
         let request = ModelRequest {
             model,
@@ -136,10 +145,16 @@ async fn turn(node: &Arc<Node>, system: &str, history: &mut Vec<Message>) -> Res
             messages: history.clone(),
             tools: specs.clone(),
         };
-        let response = node.complete(&node.id, request).await?;
+        let mut response = node.complete(&node.id, request).await?;
         node.tokens_used.fetch_add(response.usage.total(), Ordering::Relaxed);
         node.tree_dirty.notify_one();
 
+        if node.harness.on(Part::Repair) {
+            let mended = repair::mend(&mut response.message, &specs);
+            if mended > 0 {
+                node.emit("harness", format!("{}: {mended} calls read despite their form", Part::Repair.name()));
+            }
+        }
         let text = response.message.text();
         let calls = response.message.tool_uses();
         history.push(response.message);
@@ -153,7 +168,7 @@ async fn turn(node: &Arc<Node>, system: &str, history: &mut Vec<Message>) -> Res
         for (id, name, input) in calls {
             gate(node).await;
             node.emit("tool", format!("{name} {input}"));
-            let (content, is_error) = match tools::execute(node, &name, &input).await {
+            let (content, is_error) = match call(node, &mut watch, &specs, &name, &input).await {
                 Ok(output) => (output, false),
                 Err(error) => {
                     node.emit("tool_error", format!("{name} : {error}"));
@@ -169,6 +184,26 @@ async fn turn(node: &Arc<Node>, system: &str, history: &mut Vec<Message>) -> Res
         }
     }
     Ok("(limite d'étapes atteinte pour ce tour)".into())
+}
+
+/// One call: the tool itself, unless the harness has a reason not to run it, and what it adds to a failure.
+async fn call(node: &Arc<Node>, watch: &mut Watch, specs: &[ToolSpec], name: &str, input: &Value) -> Result<String, String> {
+    let held = |part: Part, reason: String| {
+        node.emit("harness", format!("{}: {name} not run", part.name()));
+        Err(reason)
+    };
+    if node.harness.on(Part::Evidence) {
+        if let Some(reason) = watch.unproven(name, input, &node.caps, &node.deny) {
+            return held(Part::Evidence, reason);
+        }
+    }
+    if !node.harness.on(Part::Repeat) {
+        return tools::execute(node, name, input).await;
+    }
+    if let Some(reason) = watch.refuse(name, input) {
+        return held(Part::Repeat, reason);
+    }
+    watch.after(name, input, tools::execute(node, name, input).await, specs)
 }
 
 /// Sans parent joignable, l'agent ne fait rien : il attend.

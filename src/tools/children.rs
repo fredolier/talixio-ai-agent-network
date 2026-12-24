@@ -245,6 +245,7 @@ pub(super) async fn spawn_agent(node: &Arc<Node>, input: &Value, resumed: Option
         depth: node.depth + 1,
         target: target_name.clone(),
         timing: node.timing,
+        harness: node.harness.clone(),
         // les interdits ne valent que sur cette machine
         deny: if target.is_none() { node.deny.iter().filter(|p| **p != node.state_dir).cloned().collect() } else { Vec::new() },
         ceiling,

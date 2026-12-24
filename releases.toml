@@ -7,6 +7,32 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.63.0"
+date = "2026-12-25"
+title = "Des agents plus solides, quel que soit le modèle"
+summary = "La boucle de chaque agent aide désormais les modèles ouverts là où ils trébuchent, et un banc de mesure compare les modèles et les harnais sur les mêmes tâches."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Un appel d'outil mal écrit par le modèle (dans le texte de sa réponse, ou avec un JSON presque juste) est lu et exécuté, sous les mêmes droits que les autres."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Une longue conversation est allégée de ses plus vieux résultats d'outils au-delà de `context_tokens` (90 000 par défaut, section `[harness]`), au lieu de grandir jusqu'au refus du modèle."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Un agent qui répète un appel toujours en échec est prévenu à la troisième fois, puis l'appel n'est plus lancé après la cinquième, tant que rien d'autre n'a réussi. Un outil inconnu reçoit la liste des outils permis."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Une mission n'est plus conclue sur des fichiers absents ou vides : l'agent est renvoyé une fois vérifier ce que son compte rendu cite."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`bench/` : neuf tâches (code, données, rédaction, devis, panne…) notées sans modèle, pour comparer la flotte et Claude Code avec le modèle de ton choix, sous une limite de dépense. Pas encore lancé avec un vrai modèle."
+
+[[release]]
 version = "0.61.0"
 date = "2026-12-24"
 title = "Répondre à une session de code depuis l'assistant"

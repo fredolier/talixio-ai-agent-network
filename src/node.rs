@@ -69,6 +69,7 @@ pub struct Node {
     /// Chez le maître : modèles activés et appels accordés depuis l'interface, en plus de `caps`.
     live: RwLock<Live>,
     pub timing: Timing,
+    pub harness: crate::harness::HarnessConfig,
     pub target: String,
     pub state_dir: PathBuf,
     /// Chemins interdits aux outils quoi qu'accordent les droits : l'état de l'agent, les clés.
@@ -386,6 +387,7 @@ impl Node {
             live: RwLock::default(),
             caps: cfg.capabilities.clone(),
             timing: cfg.timing,
+            harness: cfg.harness.clone(),
             target: "root".into(),
             state_dir: cfg.state_dir.clone(),
             deny,
@@ -445,6 +447,7 @@ impl Node {
             live: RwLock::default(),
             caps: boot.capabilities.clone(),
             timing: boot.timing,
+            harness: boot.harness.clone(),
             target: boot.target.clone(),
             deny: std::iter::once(state_dir.clone()).chain(boot.deny.iter().cloned()).collect(),
             state_dir,
