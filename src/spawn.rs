@@ -22,8 +22,17 @@ pub fn apply_safe_env(command: &mut Command) {
             command.env(name, value);
         }
     }
+    count_child(command);
     // git exécute ce que sa configuration lui dit : celle de la machine et du compte est ignorée
     command.env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" });
+}
+
+/// Coverage builds only (`scripts/coverage.sh`): the child says where it went, like its parent. Does nothing otherwise.
+pub fn count_child(_command: &mut Command) {
+    #[cfg(coverage)]
+    if let Ok(value) = std::env::var("LLVM_PROFILE_FILE") {
+        _command.env("LLVM_PROFILE_FILE", value);
+    }
 }
 
 /// Lance le même exécutable en mode enfant. Les consignes, jeton compris, passent par

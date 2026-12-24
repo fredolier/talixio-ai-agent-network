@@ -51,6 +51,26 @@ A security vulnerability is not reported in a public issue: see [SECURITY.md](SE
   (`web/src/locales/fr/`): a new text needs both, and `npm run build` checks it.
 - **Never a secret** in the repository, in an example configuration or in a journal.
 
+## Code rules
+
+The aim: a developer with a few years of experience finds their way in the code.
+
+- **One subject, one place.** A file of `src/` holds one subject and says which in its first line; past about 1,000 lines it
+  becomes a folder (`src/tools/`, `src/model/`). A pack holds one trade, a script does one thing.
+- **Layers.** A route of `api.rs` or a tool of `tools/` checks the right, reads the request and calls the module of the
+  subject, which holds the rules. The database is reached through `store.rs` alone, the secrets through `secrets.rs`, a
+  model through `model/`, a child's process through `spawn.rs`.
+- **No duplication.** Look for the function before writing it. What the commands of a pack share is in its `lib.py` or
+  `lib.sh`, checked like them; a text shown in two places is written once.
+- **No hard-coded value.** What depends on the installation is in the configuration (`config.rs`, with its default); a limit is
+  a named constant next to what it limits, with its reason; providers, models and prices are in the catalogue. No name, address
+  or project of a person or a customer: this repository is public.
+- **Every change is tested, and all the tests pass**: what it must do, what it must refuse, the error in between. A bug fixed
+  comes with the test that failed before; a security fix replays the attack. No test is removed or loosened to pass.
+- **Coverage is measured**: `scripts/coverage.sh` gives the lines and the branches of each file that the tests go through. On
+  2026-12-24: 86.9 % of the lines, 68.0 % of the branches. A change does not lower the figure of the file it touches; first the
+  branches that refuse. What needs root, systemd or a real terminal (`service.rs`, `tui.rs`, part of `main.rs`) stays low.
+
 ## License of contributions
 
 The project is licensed under [AGPL-3.0-only](LICENSE). By proposing a change, you agree that it
