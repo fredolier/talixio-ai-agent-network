@@ -144,6 +144,13 @@ host keys only), `debian-simulate` checks a shell command and takes its dry run 
 carries out the exact command simulated within the hour, after a person approved that run. Simulations and runs are
 journaled on the admin machine. Role `debian/operator` is the template a team role starts from to keep the key.
 
+The `park` pack gives the team machines of its own: unprivileged containers with Docker that talixio-debian creates in one
+closed area of a Proxmox host. The six commands call talixio-cli's park API through `ssh -W` and reach a machine through an
+account that opens only the park's addresses, every host key pinned; a machine's address, account and host key come from
+the API, and only a private address is followed. No command waits for an approval, because the limits (one park per
+token, sizes, number, creations per day, lifetime, network) are held by talixio-debian, where a person sees each machine
+with its purpose and keeps or deletes it. Role `park/builder` alone holds the key and the token.
+
 New resources are watched by the `watch` pack: `new-models` compares the public lists of models
 (OpenRouter, models.dev) with its last snapshot, without a model, and prints new models, models gone
 and prices moved by 20 % or more. The weekly `watch/lookout` role keeps what matters to the team's
@@ -566,7 +573,7 @@ Manifest fields are single-line, bounded and free of control characters, or the 
 | `pack tui` | Full-screen browser over the same operations and checks: `i` install, `r` remove, `v` verify, `q` quit, each change confirmed explicitly. It shows whether the source is signed and how much of a pack's text has been read. |
 | `pack keygen --out <file>`, `pack publish --from <packs> --out <dir> --key-file <file>` | For publishers: create a signing key (private part in a 0600 file) and write a signed repository. |
 
-Sources: the packs embedded in the executable (`catalogue`, `audit`, `notify`, `inventory`, `code`, `docker`, `task`, `assistant`, `publish`, `prospect`, `watch`, `infra`, `debian`, `oversight`, `staffing`, `workshop`), a local directory
+Sources: the packs embedded in the executable (`catalogue`, `audit`, `notify`, `inventory`, `code`, `docker`, `task`, `assistant`, `publish`, `prospect`, `watch`, `infra`, `debian`, `park`, `oversight`, `staffing`, `workshop`), a local directory
 (`--from`, unsigned), or a signed repository (`--depot` with `--key`). Destination: `--dir`,
 `TALIXIO_PACKS`, or `/opt/talixio/packs` as root with the dedicated account. An installed role is
 named `pack/role`: `spawn_agent` with that name gives the child the role's instructions and
@@ -849,6 +856,7 @@ Scopes (section 3.7): every read route except `/api/secrets` needs `read`; `/api
 | 72 | Team roles and their reviewer are judged on measured figures: a role ledger, drills with known answers, and an A/B trial before a new version is adopted. | Each level of audit is bounded by numbers the person reads, not by one more opinion. |
 | 78 | Claude drives the fleet through a local MCP connector over the API, with its own `message` token. | Nothing new listens on the Internet and the master is unchanged; the assistant and Claude see the same missions, and only the person approves. |
 | 79 | The master is a Debian package whose upgrade is a transaction: copy, install, check, or everything back. | Updating took five steps by hand; one command must be as safe as a careful person. |
+| 80 | The team's machines are created by talixio-debian, in one park per token; the pack only asks. | An agent that needs a machine gets one without a person's yes, because what it may not exceed is enforced by a system it cannot change, and the person sees it all in one console. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews
@@ -890,9 +898,13 @@ reviewer's.
 | 31 | Role ledger, drills, A/B trials of team roles (by the author; an independent pass is still due) | 6: 3 medium, 2 low, 1 info | 5 fixed or bounded, 1 noted (figures come from each branch's journal and tokens) |
 | 30 | `debian` pack: `debian-look`, `debian-discover`, `debian-simulate`, `debian-run` (by the author) | 7: 3 high, 3 medium, 1 residual | 6 fixed, 1 noted (an approved command acts with the account's rights, journal included) |
 | 33 | Second look at passes 29 to 31 (team factory, `debian` pack, audit of the audit) | 4: 1 medium, 1 low, 1 info, 1 residual | 2 fixed (secret values hidden in what `debian-look` shows; no run of spaces and at most 500 characters in a `debian-run` command), 2 accepted or noted |
+| 39 | `park` pack and the doors it goes through (by the author, over real `sshd` and talixio-cli's real API; an independent pass is still due) | 7: 1 high, 3 medium, 2 low, 1 residual | 5 fixed (the jump key could also open a listening port with `ssh -R`), 2 noted (one key for a park's machines; a machine reaches the internet) |
 
 Findings knowingly left open:
 
+- **Machines of a park share a key and the host's kernel.** Two missions using one park can reach each other's machines, and
+  a kernel flaw would lead out of an unprivileged container (pass 39). One park per team, on a host that carries nothing
+  precious.
 - **Files leave a remote machine as they are.** A parent whose model is misled can pull, byte
   for byte and up to 64 MiB a call, anything its child's agent may read, including from an ssh
   target; before, only text reported by the child's model came up. No right is exceeded, but

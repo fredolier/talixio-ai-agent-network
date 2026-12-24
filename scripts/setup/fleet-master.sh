@@ -21,7 +21,7 @@ REPO="${TALIXIO_REPO:-fredolier/talixio-ai-agent-network}"   # owner/name
 # passes it on standard input). It goes to api.github.com and to git over https, from a file or the environment, never
 # on a command line.
 BRANCH="${FLEET_BRANCH:-main}"   # for --from-source
-PACKS=(code assistant watch oversight publish infra prospect staffing debian)
+PACKS=(code assistant watch oversight publish infra prospect staffing debian park)
 SETUP=/root/fleet-setup
 EXE=/opt/talixio/talixio-agent
 CONFIG=/etc/talixio/talixio.toml

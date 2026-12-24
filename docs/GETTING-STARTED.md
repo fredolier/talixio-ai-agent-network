@@ -75,6 +75,8 @@ bash fleet-install.sh --master root@192.168.1.20 --sessions root@203.0.113.7 --f
   talixio-debian's `pve-host` role does), it stops and says to add `fleet-jump` there (`security.ssh.allow_users` of
   the host's declaration). `CODE_SSH_HOST` and `CODE_SSH_HOSTKEY` then hold two entries, comma-separated: the
   sessions' machine, then the host to go through; both host keys are checked. `fleet-jump-host.sh --revoke` cuts it.
+- Machines of its own for the team (pack `park`): `fleet-jump-host.sh` makes the two doors it goes through, under an
+  account `fleet-park`; the steps are in the pack's guide (`talixio-agent pack show park --file guide.md`).
 - `--admin local` (or `--admin root@host`) prepares the fleet's talixio-debian admin machine with
   `fleet-admin-host.sh` (below) and gives the master the `debian` pack's four settings; the master's key for it never
   leaves the master. `--admin-like <user>` names whose talixio-cli settings to copy there (local: you),

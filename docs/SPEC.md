@@ -1616,6 +1616,22 @@ Demandé le 2026-11-20. Rien n'est codé.
       n'obtiendrait donc qu'une mise à jour officielle. Éteint par défaut, allumé par la personne sur le maître. Variante
       sans l'assistant : une minuterie de nuit. À décider par Fred.
     - Revue de sécurité : trente-huitième passe, section 7.
+80. **La flotte a son propre parc de machines, tenu par talixio-debian** (2026-12-24, v0.59.0 ; idée de Fred : « créer un
+    parc flotte et restreindre l'accès à flotte juste à son parc à lui », « réservé du coup avec une clé unique » ;
+    lancement accordé par lui le même jour, jusqu'au premier essai exclu).
+    - Le paquet `park` ne crée rien : il **demande** à l'API de talixio-cli (1.24.0), qui crée, compte, arrête et supprime.
+      Un jeton ouvre un seul parc et aucune autre route. Une machine = un conteneur non privilégié avec Docker.
+    - Aucun accord par machine : les limites (tailles, nombre, créations par jour, durée, réseau) sont chez talixio-debian,
+      là où aucun agent ne peut les changer. Restent à la personne : ouvrir ou agrandir un parc, une machine payante,
+      garder une machine, publier un site.
+    - Chemin : ssh sortant, comme pour `code` et `debian`. `ssh -W` vers l'API (aucun port ouvert chez le maître), puis un
+      compte de passage qui n'ouvre que les adresses du parc. L'adresse, le compte et la clé d'hôte d'une machine viennent
+      de l'API, jamais de l'agent.
+    - Écartés : un MCP (une pièce de plus pour la même API) ; donner à la flotte un jeton Proxmox (elle tiendrait
+      elle-même ses limites) ; passer par `debian-run` (un accord par geste, et les droits de tout le parc).
+    - Pas fait : essai sur un vrai Proxmox ; une clé ssh par machine (voir Y4, trente-neuvième passe) ; publier un site du
+      parc ; des machines virtuelles (les conteneurs suffisent tant que Docker est le besoin).
+    - Revue de sécurité : trente-neuvième passe, section 7.
 
 ## 5. Architecture
 
@@ -1847,6 +1863,23 @@ lance la mise à jour.
 | X6 | Moyenne | `/etc/talixio` est partagé avec d'autres programmes Talixio : le retour en arrière aurait remis leurs fichiers aussi. | ✅ Seul `talixio.toml` est copié et remis. Test. |
 | X7 | Info | La copie contient les clés et les secrets du maître. | Dossier 0700 à root, une seule copie gardée ; dit dans GETTING-STARTED. |
 | X8 | Info | Les versions ne sont pas signées : qui prend le dépôt GitHub publie du code lancé en root. | Inchangé (comme `install.sh`). Le verrou de sommes et la signature du dépôt apt de talixio-debian y répondront. |
+
+### Trente-neuvième passe (2026-12-24) : le parc de la flotte (décision 80)
+
+Passe de l'auteur, avec un essai réel (vrais `sshd`, vraie API de talixio-cli, faux Proxmox) ; une relecture indépendante
+reste à faire. Hypothèse : l'agent et tout ce qui tourne dans une machine sont hostiles. Le côté talixio-debian a sa propre
+revue, dans son dépôt (`docs/fleet-state.md`, « The parks »).
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| Y1 | Haute | `port-forwarding` dans la clé de passage rouvre aussi `ssh -R` : la clé pouvait ouvrir un port d'écoute sur l'hôte (déjà noté en V11). | ✅ `permitlisten="localhost:1"`, pour `fleet-jump` aussi. Essayé à la main : refusé. |
+| Y2 | Moyenne | Un tunnel local vers l'API aurait laissé un port ouvert chez le maître, à la portée de ses autres process. | ✅ `ssh -W` sur une paire de sockets, aucun port. |
+| Y3 | Moyenne | Une réponse fausse de l'API pourrait envoyer la clé vers une autre machine. | ✅ Adresse privée seulement, compte et clé d'hôte au format strict, configuration ssh à nous seule. Test. |
+| Y4 | Moyenne | Une même clé ouvre toutes les machines du parc : un agent du rôle peut atteindre celle d'une autre mission. | 📌 Consigne du rôle, dit dans le guide. Un parc par équipe ; une clé par machine plus tard. |
+| Y5 | Résiduel | Les machines ont Internet : `park-put` peut faire sortir un fichier que l'agent a le droit de lire, sans accord. | 📌 Une clé privée est refusée, le rôle ne met ni secret ni donnée de client. Ne donner à ce rôle aucun dossier confidentiel. |
+| Y6 | Basse | Une machine peut afficher de quoi tromper l'agent ou le terminal. | ✅ Caractères de contrôle ôtés, sortie bornée et annoncée comme matière. Test. |
+| Y7 | Basse | Les commandes laissées tourner après la coupure. | ✅ Limite de temps aussi sur la machine (25 min) ; elle s'arrête à sa date de fin. |
+
 ### Trente-septième passe (2026-12-23) : le connecteur pour Claude (décision 78)
 
 Relecteur indépendant (sans le contexte de l'auteur), sur `connectors/claude`, contre de faux serveurs. Hypothèse : tout

@@ -1,0 +1,32 @@
+#!/usr/bin/python3 -I
+"""Asks talixio-debian for a machine in the team's park and waits until it is ready.
+Usage: park-create <size> <hours> "<purpose>" [mission id]"""
+import os, re, sys, time
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from lib import Park, show, stop, whole
+
+NAME = "park-create"
+if len(sys.argv) not in (4, 5):
+    stop(NAME, "usage: park-create <size> <hours> \"<purpose>\" [mission id]")
+size, purpose = sys.argv[1], sys.argv[3]
+if not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", size):
+    stop(NAME, "the size is one of those park-status lists")
+wanted = {"size": size, "hours": whole(NAME, sys.argv[2], "hours", 10000), "purpose": purpose}
+if len(sys.argv) == 5:
+    wanted["mission"] = sys.argv[4]
+park = Park(NAME)
+m = park.call("POST", "/api/v1/park/machines", wanted)
+print(f"Asked for: {m['name']}.", flush=True)
+until = time.monotonic() + 780
+while m["state"] in ("requested", "creating") and time.monotonic() < until:
+    time.sleep(float(os.environ.get("PARK_POLL_SECONDS", "10")))
+    m = park.machine(m["name"])
+print(show(m))
+if m["state"] == "ready":
+    print(f"Ready. Next: park-run {m['name']} \"<command>\"; when done: park-remove {m['name']}.")
+    sys.exit(0)
+if m["state"] == "failed":
+    print(f"Its creation failed and it still counts in the park: park-remove {m['name']}, then tell your parent why.")
+else:
+    print("Not ready yet: read it again later with park-status, do not ask for another one.")
+sys.exit(1)

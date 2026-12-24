@@ -7,6 +7,24 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.59.0"
+date = "2026-12-24"
+title = "La flotte a son propre parc de machines"
+summary = "Une équipe peut demander une machine avec Docker, y travailler et la rendre, dans un parc fermé que talixio-debian tient et que tu vois dans sa console."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `park` et rôle `park/builder` : six commandes pour voir le parc, demander une machine, y lancer une commande, y poser un fichier, la prolonger et la rendre. Tailles, nombre, durée de vie et réseau sont fixés dans talixio-debian, pas dans une consigne."
+
+[[release.changes]]
+kind = "sécurité"
+text = "`fleet-jump-host.sh` accepte plusieurs adresses et un compte à part (`--account fleet-…`), et ne laisse plus ouvrir de port en retour (`ssh -R`) avec la clé du maître. Le relancer sur un hôte déjà préparé applique cette restriction."
+
+[[release.changes]]
+kind = "attention"
+text = "Rien ne s'active tout seul : il faut un parc ouvert dans talixio-debian (talixio-cli 1.24.0) et ses réglages dans `fleet.env`. Le guide du paquet donne les étapes."
+
+[[release]]
 version = "0.58.1"
 date = "2026-12-24"
 title = "Une publication n'attend plus les Mac"
