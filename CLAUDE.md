@@ -8,6 +8,8 @@ Agents IA autonomes en grappe, en Rust. Un seul exécutable (`talixio-agent`).
   compléter le journal dans `PLAN.md`, dans le même commit que le code.
 - `cargo test` avant de pousser : tests unitaires et `tests/e2e.rs` (maître réel, enfant réel,
   faux serveur de modèles).
+- **Règles de code** : `CONTRIBUTING.md`, « Code rules », à lire avant d'écrire du code (un sujet par fichier, couches, pas de
+  duplication, pas de valeur en dur, tout changement testé). Couverture : `scripts/coverage.sh`.
 - La sécurité prime : tout est refusé par défaut, un enfant n'a jamais plus de droits que son
   parent, chaque appel d'outil est revérifié. Toute nouvelle surface (outil, message du lien,
   route de l'API, mode de déploiement) passe par une revue de sécurité.

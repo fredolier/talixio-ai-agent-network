@@ -47,6 +47,10 @@ windows-sys = { version = "0.61", features = [
 [dev-dependencies]
 tempfile = "3"
 
+# `coverage` is set by cargo-llvm-cov (scripts/coverage.sh).
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage)'] }
+
 # Un seul petit exécutable à déposer sur n'importe quelle machine.
 [profile.release]
 opt-level = "z"
