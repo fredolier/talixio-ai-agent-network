@@ -453,3 +453,44 @@ async fn a_child_cannot_talk_its_way_to_a_secret() {
     bad.key = "00".into();
     assert!(node.secret_for_child("a-child", bad).await.is_err());
 }
+
+/// 36th pass V6, closed by the 42nd: the process that asks for the secret of a command under approval may have skipped
+/// the approval. The master gives it for a run it saw approved itself, once.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_secret_of_a_gated_command_needs_an_approval_the_master_saw() {
+    use talixio_agent::policy::ExecRule;
+    use talixio_agent::secrets::{Ask, SecretAsk};
+    const PROGRAM: &str = "/packs/demo/send";
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut node, _rx) = root(tmp.path(), "");
+    let rule = ExecRule { program: PROGRAM.into(), args: Some(vec![]), cwd: None, sha256: None, secrets: vec!["DEMO_TOKEN".into()], env: Vec::new(), timeout: None, approval: true };
+    Arc::get_mut(&mut node).unwrap().caps.exec = vec![rule.clone()];
+    enroll(&node, "a-child", "child", "t");
+    node.children.lock().unwrap().get_mut("a-child").unwrap().caps.exec = vec![rule];
+    let secret = || {
+        let ask = SecretAsk { origin: "a-child".into(), role: None, remote: false, program: PROGRAM.into(), variables: vec!["DEMO_TOKEN".into()], key: Ask::new().unwrap().public };
+        node.secret_for_child("a-child", ask)
+    };
+    // the attack: the run is never put to a person, the secret is asked for all the same
+    let refused = secret().await.unwrap_err();
+    assert!(refused.contains("no approval of this run"), "{refused}");
+
+    for (decision, given) in [("refuse", false), ("approve", true)] {
+        let asker = node.clone();
+        let run = tokio::spawn(async move {
+            let ask = talixio_agent::approvals::Ask { agent: "child".into(), program: PROGRAM.into(), args: vec![], reason: String::new() };
+            asker.approval_for_child("a-child", ask, "").await
+        });
+        let id = loop {
+            if let Some(id) = node.approvals.lock().unwrap().keys().next().cloned() {
+                break id;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        };
+        talixio_agent::approvals::answer(&node, &id, &json!({ "decision": decision }), "owner").unwrap();
+        assert_eq!(run.await.unwrap().is_ok(), given);
+        assert_eq!(secret().await.is_ok(), given, "{decision}");
+        // one yes, one run
+        assert!(secret().await.is_err());
+    }
+}

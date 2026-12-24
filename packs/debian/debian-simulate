@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """Simulates one shell command on the fleet's admin machine, before debian-run carries it out: checks its syntax, runs
-its dry run when one is known (apt-get -s for apt, --check for talixio-cli backup:enroll, the unit's state for
-systemctl), and writes the simulation in the admin machine's journal. debian-run refuses a command that was not
+its dry run when one is known (apt-get -s for apt, --check or --dry-run for talixio-cli, the unit's
+state for systemctl), and writes the simulation in the admin machine's journal. debian-run refuses a command that was not
 simulated within the hour. A dry run is only taken for a plain command (no ; | & $ ` < > or brackets), so that nothing
 else runs. Changes nothing but the journal. Usage: debian-simulate "<command>" """
 import hashlib, os, re, shlex, sys
@@ -16,6 +16,11 @@ sha = hashlib.sha256(cmd.encode()).hexdigest()
 
 APT_VERBS = {"install", "reinstall", "upgrade", "dist-upgrade", "full-upgrade", "remove", "purge", "autoremove"}
 UNIT_VERBS = {"restart", "reload", "stop", "start", "enable", "disable", "try-restart", "reload-or-restart"}
+
+# talixio-cli's own commands that say what they would do (cli 1.23.0 and later); --yes is taken out of the dry run
+HOST = r"[A-Za-z0-9][A-Za-z0-9._-]*"
+CLI_DRY = [rf"machine:apply {HOST} --one( --yes| --dry-run)?", rf"client:apply {HOST}( --yes| --dry-run)?",
+           rf"apt:setup {HOST}( --one)?( --dry-run)?", r"apt:enable( --dry-run)?", rf"mail:setup {HOST} --one( --dry-run)?"]
 
 
 def dry_run(line):
@@ -37,6 +42,8 @@ def dry_run(line):
         return ["systemctl", "status", "--no-pager", "--lines=5", "--"] + words[2:]
     if len(words) >= 3 and words[0] == "talixio-cli" and words[1] == "backup:enroll" and all(not w.startswith("-") or w == "--check" for w in words[2:]):
         return sudo + words + (["--check"] if "--check" not in words else [])
+    if words[:1] == ["talixio-cli"] and any(re.fullmatch(form, " ".join(words[1:])) for form in CLI_DRY):
+        return sudo + [w for w in words if w != "--yes"] + (["--dry-run"] if "--dry-run" not in words else [])
     return None
 
 

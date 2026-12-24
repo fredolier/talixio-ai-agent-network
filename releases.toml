@@ -33,6 +33,36 @@ kind = "nouveau"
 text = "`bench/` : neuf tâches (code, données, rédaction, devis, panne…) notées sans modèle, pour comparer la flotte et Claude Code avec le modèle de ton choix, sous une limite de dépense. Pas encore lancé avec un vrai modèle."
 
 [[release]]
+version = "0.62.0"
+date = "2026-12-24"
+title = "Des agents qui s'écrivent et te remettent des fichiers"
+summary = "Les agents peuvent échanger entre eux sous le contrôle de leur parent, remettre des fichiers avec leur mission, et te proposer un changement de configuration de talixio-debian ligne par ligne."
+
+[[release.changes]]
+kind = "attention"
+text = "Refais l'image des sessions (`code-image`) après la mise à jour : le script des sessions a changé. Relance aussi `fleet-secrets.sh`, pour donner la clé de la machine d'admin aux deux nouvelles commandes du paquet `debian`."
+
+[[release.changes]]
+kind = "attention"
+text = "Une session de code ne pousse plus de changement de CI (`.github/workflows`, `.gitlab-ci.yml`…) : elle le dit dans son résultat. Pour le permettre à un projet, ajoute-lui la règle `ci`. Un jeton `read` peut lire les fichiers remis par les agents."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Relecture indépendante des sessions de code, sept défauts corrigés. Le secret d'une commande sous accord n'est plus donné sans l'accord, une session ne garde plus sa place après la limite de temps, et les scripts d'installation ne lisent plus en root un fichier que le maître pourrait remplacer."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`open_exchange` et `message_agent` : un parent met deux agents en relation, pour un nombre de messages. Chaque message passe par les parents et s'écrit au journal. Une consigne peut aussi descendre à un agent plus bas (`send_to_agent` avec un chemin)."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`deliver_file` : un agent remet un fichier avec sa mission (rapport, tableau, image). Le maître le garde 30 jours, et l'assistant (1.261.0) le range dans sa bibliothèque."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Paquet `debian` version 3 : `debian-propose` montre ce qui changerait dans un fichier de configuration, `debian-apply` l'écrit après ton accord, qui affiche ces lignes. `debian-simulate` fait l'essai à blanc des commandes de talixio-cli."
+
+[[release]]
 version = "0.61.0"
 date = "2026-12-24"
 title = "Répondre à une session de code depuis l'assistant"

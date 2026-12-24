@@ -32,8 +32,8 @@ for entry in ${entries[@]+"${entries[@]}"}; do
     [ "${entry%%=*}" = "$project" ] && url="${entry#*=}"
 done
 [ -n "$url" ] || die "no project \"$project\" in the operator's list (CODE_PROJECTS): ask your parent which projects exist (code-status lists them)"
-# the operator's rules for this project, after the address: name=https://…|client|client=claude|europe|ask=N|max=N|pr=draft|gitlab|email=…
-client=""; europe=0; ask=30; projmax=""; projpr=""; forge=""; projemail=""
+# the operator's rules for this project, after the address: name=https://…|client|client=claude|europe|ask=N|max=N|pr=draft|gitlab|ci|email=…
+client=""; europe=0; ask=30; projmax=""; projpr=""; forge=""; projemail=""; ci=""
 LIVE_IDLE=30; projlive=""   # a live session ends after so many minutes without a message, unless live=N says otherwise
 IFS='|' read -r -a flags <<< "$url"; url="${flags[0]}"
 for flag in ${flags[@]+"${flags[@]:1}"}; do
@@ -48,10 +48,11 @@ for flag in ${flags[@]+"${flags[@]:1}"}; do
         max=[1-9] | max=1[0-6]) projmax="${flag#max=}" ;;
         pr=draft | pr=ready | pr=off) projpr="${flag#pr=}" ;;
         gitlab | github) forge="$flag" ;;
+        ci) ci=1 ;;                       # its sessions may change the files that drive the CI (put back otherwise)
         # who the commits are by: an address the forge knows ties them to that account (the name stays Talixio Fleet)
         email=*) [[ "${flag#email=}" =~ ^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}$ ]] && projemail="${flag#email=}" \
                  || die "CODE_PROJECTS: \"$flag\" is not an email address: this is for the operator" ;;
-        *) die "CODE_PROJECTS: \"$flag\" is not a project rule (client, client=claude, europe, live, live=N, ask=N|off, max=N, pr=draft|ready|off, gitlab, email=…): this is for the operator" ;;
+        *) die "CODE_PROJECTS: \"$flag\" is not a project rule (client, client=claude, europe, live, live=N, ask=N|off, max=N, pr=draft|ready|off, gitlab, ci, email=…): this is for the operator" ;;
     esac
 done
 [ "$europe" = 0 ] || die "project \"$project\" stays in Europe by its owner's rule: Claude Code (Anthropic, outside Europe) never works on it; tell your parent"
@@ -135,6 +136,7 @@ mount=(); [ -z "$live" ] || mount=(--mount "type=volume,src=$login,dst=/home/age
   if [ -n "$board_url" ]; then printf 'CODE_BOARD_URL=%s\nCODE_BOARD_TOKEN=%s\nCODE_ASK=%s\n' "$board_url" "$CODE_BOARD_TOKEN" "$ask" >> "$work/session.env"; fi
   if [ -n "$egress" ]; then printf 'CODE_EGRESS_HOSTS=%s\n' "$egress" >> "$work/session.env"; fi
   if [ -n "$openpr" ]; then printf 'CODE_OPEN_PR=%s\nCODE_FORGE=%s\n' "$openpr" "$forge" >> "$work/session.env"; fi
+  if [ -n "$ci" ]; then printf 'CODE_CI=1\n' >> "$work/session.env"; fi
   if [ -n "$client" ]; then printf 'CODE_CLIENT=1\n' >> "$work/session.env"; fi
   if [ -n "$projemail" ]; then printf 'CODE_GIT_EMAIL=%s\n' "$projemail" >> "$work/session.env"; fi
   mkdir "$work/in"; cp "$work/session.env" "$work/in/session.env"

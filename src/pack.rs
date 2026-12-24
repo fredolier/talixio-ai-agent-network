@@ -171,6 +171,8 @@ const EMBEDDED: &[(&str, Files)] = &[(
         ("debian-discover", include_bytes!("../packs/debian/debian-discover")),
         ("debian-simulate", include_bytes!("../packs/debian/debian-simulate")),
         ("debian-run", include_bytes!("../packs/debian/debian-run")),
+        ("debian-propose", include_bytes!("../packs/debian/debian-propose")),
+        ("debian-apply", include_bytes!("../packs/debian/debian-apply")),
         ("Dockerfile", include_bytes!("../packs/debian/Dockerfile")),
     ],
 ), (
@@ -491,8 +493,10 @@ impl Pack {
             if !files.contains_key(&command.program) || command.program == MANIFEST {
                 bail!("commande « {} » : ce fichier n'est pas dans le paquet", crate::clean(&command.program, 80, false));
             }
-            // ni suite libre, ni option glissée : chaque argument est fixé, ou un emplacement connu
-            if command.args.iter().any(|a| a == "**" || a.starts_with('-') && a != "-") {
+            // no option slipped in: each argument is fixed, or a known slot; a free sequence at the end only where a
+            // person approves each run, since the approval shows every argument whole
+            let sequence = |i: usize| command.approval && i + 1 == command.args.len();
+            if command.args.iter().enumerate().any(|(i, a)| a == "**" && !sequence(i) || a.starts_with('-') && a != "-") {
                 bail!("commande « {} » : arguments trop libres pour un paquet", command.program);
             }
             if command.args.len() > 16 || command.args.iter().any(|a| !plain_line(a, 200)) {
@@ -980,10 +984,17 @@ mod tests {
         let infra = packs.iter().find(|p| p.manifest.name == "infra").expect("infra pack");
         assert!(infra.manifest.commands.iter().all(|c| ["infra-state", "infra-cve"].contains(&c.program.as_str()) && c.secrets == ["INFRA_MONIT_TOKEN"] && !c.approval));
         assert!(infra.manifest.roles.len() == 1 && infra.manifest.roles[0].commands == ["infra-state", "infra-cve"]);
-        // the fleet's admin machine: one ssh key for the four commands, only debian-run acts and it always asks a person
+        // the fleet's admin machine: one ssh key for its commands, only debian-run and debian-apply act, and they always ask a person
         let debian = packs.iter().find(|p| p.manifest.name == "debian").expect("debian pack");
-        assert!(debian.manifest.commands.iter().all(|c| c.secrets == ["DEBIAN_SSH_KEY"] && c.approval == (c.program == "debian-run")));
-        assert!(debian.manifest.roles.len() == 1 && debian.manifest.roles[0].name == "operator" && debian.manifest.roles[0].commands == ["debian-look", "debian-discover", "debian-simulate", "debian-run"]);
+        assert!(debian.manifest.commands.iter().all(|c| c.secrets == ["DEBIAN_SSH_KEY"] && c.approval == ["debian-run", "debian-apply"].contains(&c.program.as_str())));
+        assert!(debian.manifest.roles.len() == 1 && debian.manifest.roles[0].name == "operator" && debian.manifest.roles[0].commands == ["debian-look", "debian-discover", "debian-simulate", "debian-run", "debian-propose", "debian-apply"]);
+        // a free sequence of arguments: only at the end of a command whose every run a person reads and approves
+        let free = |approval: bool, args: &str| {
+            let text = format!("name = \"free\"\nversion = \"1\"\ndescription = \"x\"\n[[command]]\nprogram = \"go\"\napproval = {approval}\nargs = {args}\n");
+            let files = BTreeMap::from([(MANIFEST.to_string(), text.into_bytes()), ("go".to_string(), b"#!/bin/sh\n".to_vec())]);
+            Pack::parse(files).is_ok()
+        };
+        assert!(free(true, "[\"*\", \"**\"]") && !free(false, "[\"*\", \"**\"]") && !free(true, "[\"**\", \"*\"]"));
         // the team's own machines: no approval, since talixio-debian holds the limits; one role alone has the park's key, and
         // only the two commands that reach a machine are told how to get there
         let park = packs.iter().find(|p| p.manifest.name == "park").expect("park pack");

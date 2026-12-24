@@ -32,6 +32,19 @@ def command_text(name, value):
     return value
 
 
+def checked_path(name, path):
+    if not re.fullmatch(r"[~/][A-Za-z0-9._/@+-]{0,400}", path) or "/../" in path + "/" or path.endswith("/.."):
+        stop(name, "a path starts with / or ~ and is made of letters, digits and . _ / @ + - (no ..)")
+    return path
+
+
+def checked_root(name):
+    root = os.environ.get("DEBIAN_ROOT", "")
+    if root and not re.fullmatch(r"/[A-Za-z0-9._/@+-]{1,300}", root):
+        stop(name, "DEBIAN_ROOT must be an absolute path (the talixio-debian checkout on the admin machine)")
+    return root
+
+
 def _connection(name):
     key = os.environ.get("DEBIAN_SSH_KEY", "")
     where = os.environ.get("DEBIAN_SSH_HOST", "")
@@ -85,4 +98,49 @@ journal_dir="$HOME/.talixio-fleet"
 journal="$journal_dir/journal.tsv"
 ( umask 077; mkdir -p "$journal_dir" ) || { echo "cannot write the journal in $journal_dir"; exit 4; }
 note() { printf '%s\t%s\t%s\t%s\n' "$(date +%s)" "$1" "$2" "$3" >> "$journal"; }
+'''
+
+# Names never shown nor changed, and what hides a secret's value inside a file.
+SECRETS = r'''
+secret='(^|/)(\.env[^/]*|[^/]*\.(key|pem|p12|pfx|s3|kdbx|gpg)|id_[a-z0-9]+|[^/]*(secret|token|passw|credential)[^/]*|\.ssh|\.gnupg|shadow)(/|$)'
+# what a file shows never carries a secret's value: key = value lines named like a secret, private key blocks,
+# well-known token prefixes and passwords inside URLs are hidden (the file's shape stays readable)
+hide() {
+    sed -E -e '/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/,/-----END [A-Z0-9 ]*PRIVATE KEY-----/c\[a private key: hidden]' \
+        -e 's/^([[:space:]]*-?[[:space:]]*"?[A-Za-z0-9_.-]*(token|secret|passw|pwd|key|credential|auth|bearer|cookie|session)[A-Za-z0-9_.-]*"?[[:space:]]*[:=][[:space:]]*).+$/\1[hidden]/I' \
+        -e 's/(tbp_|ghp_|gho_|ghs_|github_pat_|glpat-|sk-|AKIA|xox[abprs]-)[A-Za-z0-9_-]{6,}/\1[hidden]/g' \
+        -e 's#(://[^/:@[:space:]]+:)[^@/[:space:]]+@#\1[hidden]@#g' \
+        -e 's/((Authorization|X-Api-Key|X-Auth-Token)[[:space:]]*:[[:space:]]*).+$/\1[hidden]/I'
+}
+'''
+
+# One configuration file to change ($root, $path), found where it may be, and what a proposal would change in it.
+CONFIGURATION = SECRETS + JOURNAL + r'''
+set -u
+refuse() { echo "Refused: $1"; exit 3; }
+proposals="$journal_dir/proposals"
+locate() {
+    case "$path" in "~"*) path="$HOME${path#\~}";; esac
+    local folder r rr inside=""
+    folder="$(realpath -e -- "$(dirname -- "$path")" 2>/dev/null)" || refuse "no such directory: $(dirname -- "$path")"
+    file="$folder/$(basename -- "$path")"
+    [ ! -L "$file" ] || refuse "a link: name the file it leads to"
+    for r in /etc/talixio /etc/talixio-cli "$HOME/.config/talixio-cli" ${root:+"$root"}; do
+        rr="$(realpath -e -- "$r" 2>/dev/null)" || continue
+        case "$file" in "$rr"/*) inside=1;; esac
+    done
+    [ -n "$inside" ] || refuse "outside the talixio-debian checkout and talixio's configuration"
+    case "$file/" in */.git/*) refuse "git's own files are not configuration";; esac
+    printf '%s' "$file" | grep -Eiq '\.(ya?ml|json|toml|ini|conf|md)$' || refuse "only a configuration or text file (yaml, json, toml, ini, conf, md)"
+    ! printf '%s' "$file" | grep -Eiq "$secret" || refuse "this looks like a key or a secret"
+    if [ -e "$file" ]; then
+        [ -f "$file" ] && [ -w "$file" ] || refuse "this account may not write $file (the operator's choice)"
+        [ "$(stat -c %s -- "$file")" -le 262144 ] || refuse "the file is too large"
+        before="$file"
+    else
+        [ -w "$folder" ] || refuse "this account may not create a file in $folder (the operator's choice)"
+        before=/dev/null
+    fi
+}
+changes() { diff -U1 -- "$before" "$1" | tail -n +3; }
 '''

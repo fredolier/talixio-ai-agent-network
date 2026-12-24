@@ -207,3 +207,135 @@ fn a_dry_run_is_taken_only_for_a_plain_command() {
         assert!(code != 0 && out.contains("run of three spaces") && !marker.exists(), "{program}: {out}");
     }
 }
+
+/// What debian-propose printed for debian-apply.
+fn arguments(out: &str) -> Vec<String> {
+    serde_json::from_str(out.lines().last().unwrap()).unwrap_or_else(|e| panic!("{e}: {out}"))
+}
+
+#[test]
+fn a_configuration_file_changes_only_by_the_lines_a_person_saw() {
+    if !ready() {
+        return;
+    }
+    let a = Admin::new("propose");
+    let web1 = a.dir.join("checkout/hosts/web1.yaml");
+    let path = web1.to_str().unwrap();
+    let draft = a.dir.join("draft");
+    let propose = |path: &str, text: &str| {
+        std::fs::write(&draft, text).unwrap();
+        a.run("debian-propose", &[path, draft.to_str().unwrap()])
+    };
+    let apply = |args: &[String]| a.run("debian-apply", &args.iter().map(String::as_str).collect::<Vec<_>>());
+
+    let (code, out) = propose(path, "group: web\nmodules: [monit, backup]\n");
+    assert!(code == 0 && out.contains("Nothing changed yet"), "{out}");
+    let args = arguments(&out);
+    assert_eq!(args[0], path);
+    assert_eq!(args[2..], ["|@@ -1,2 +1,2 @@", "| group: web", "|-modules: [monit]", "|+modules: [monit, backup]"]);
+    assert!(std::fs::read_to_string(&web1).unwrap().contains("[monit]"));
+
+    // other lines than the ones of the proposal: what the person would have approved is not what would be written
+    let mut other = args.clone();
+    other[5] = "|+modules: [monit]".into();
+    for wrong in [other, args[..5].to_vec(), vec![args[0].clone(), "0123456789ab".into(), args[2].clone()], vec![args[0].clone(), args[1].clone(), "-x".into()]] {
+        let (code, out) = apply(&wrong);
+        assert!(code != 0 && std::fs::read_to_string(&web1).unwrap().contains("[monit]"), "{wrong:?}: {out}");
+    }
+    // the file changed since: the difference the person saw is no longer the one that would be made
+    std::fs::write(&web1, "group: db\nmodules: [monit]\n").unwrap();
+    let (code, out) = apply(&args);
+    assert!(code != 0 && out.contains("changed since"), "{out}");
+    std::fs::write(&web1, "group: web\nmodules: [monit]\n").unwrap();
+    let (code, out) = apply(&args);
+    assert!(code == 0 && out.contains("Written"), "{out}");
+    assert_eq!(std::fs::read_to_string(&web1).unwrap(), "group: web\nmodules: [monit, backup]\n");
+    let kept = std::fs::read_dir(a.dir.join("tmp/.talixio-fleet/before")).unwrap().next().unwrap().unwrap().path();
+    assert_eq!(std::fs::read_to_string(kept).unwrap(), "group: web\nmodules: [monit]\n");
+    let kinds: Vec<String> = a.journal().lines().map(|l| l.split('\t').nth(1).unwrap_or("").to_string()).collect();
+    assert_eq!(kinds, ["propose", "apply"]);
+    // once only
+    std::fs::write(&web1, "group: web\nmodules: [monit]\n").unwrap();
+    assert_ne!(apply(&args).0, 0);
+
+    // a new file, where one may be
+    let web2 = a.dir.join("checkout/hosts/web2.yaml");
+    let (code, out) = propose(web2.to_str().unwrap(), "group: web\n");
+    assert!(code == 0 && !web2.exists(), "{out}");
+    let (code, out) = apply(&arguments(&out));
+    assert!(code == 0 && std::fs::read_to_string(&web2).unwrap() == "group: web\n", "{out}");
+}
+
+#[test]
+fn a_proposal_never_reaches_a_secret_nor_a_file_that_is_not_configuration() {
+    if !ready() {
+        return;
+    }
+    let a = Admin::new("refuse");
+    let at = |rel: &str| a.dir.join("checkout").join(rel).to_str().unwrap().to_string();
+    std::fs::create_dir_all(a.dir.join("checkout/.git")).unwrap();
+    std::fs::write(at("hosts/run.sh"), "id\n").unwrap();
+    std::fs::write(at("hosts/mail.yaml"), "host: mx\npassword: hunter2\nport: 25\nfrom: x\nname: y\n").unwrap();
+    std::fs::write(at("hosts/tabs.conf"), "a\tb\nc\n").unwrap();
+    std::os::unix::fs::symlink("/etc/passwd", at("hosts/link.yaml")).unwrap();
+    std::os::unix::fs::symlink("/etc", at("etc")).unwrap();
+    let draft = a.dir.join("draft");
+    let propose = |path: &str, text: &str| {
+        std::fs::write(&draft, text).unwrap();
+        a.run("debian-propose", &[path, draft.to_str().unwrap()])
+    };
+    for (path, why) in [
+        ("/etc/hosts.conf".to_string(), "outside"),
+        (at("etc/fleet.conf"), "outside"),
+        (at("hosts/link.yaml"), "a link"),
+        (at(".git/config.toml"), "git's own files"),
+        (at("hosts/run.sh"), "only a configuration"),
+        (at("hosts/secrets.yaml"), "looks like a key"),
+        (at("nowhere/x.yaml"), "no such directory"),
+        (at("../x.yaml"), "a path starts with"),
+    ] {
+        let (code, out) = propose(&path, "a: 1\n");
+        assert!(code != 0 && out.contains(why), "{path}: {out}");
+    }
+    // next to a secret, or on it: refused, and its value is not told
+    for text in ["host: mx2\npassword: hunter2\nport: 25\nfrom: x\nname: y\n", "host: mx\nport: 25\nfrom: x\nname: y\n"] {
+        let (code, out) = propose(&at("hosts/mail.yaml"), text);
+        assert!(code != 0 && out.contains("holds a secret") && !out.contains("hunter2"), "{out}");
+    }
+    let (code, out) = propose(&at("hosts/mail.yaml"), "host: mx\npassword: hunter2\nport: 25\nfrom: x\nname: z\n");
+    assert!(code == 0 && !out.contains("hunter2"), "{out}");
+    let (code, out) = propose(&at("hosts/tabs.conf"), "a b\nc\n");
+    assert!(code != 0 && out.contains("cannot be shown"), "{out}");
+    // content that cannot be shown, or that copies what debian-look hid
+    let long = "x: 1\n".repeat(80);
+    for (text, why) in [("password: [hidden]\n", "hidden value"), ("a: 1", "ends with a line break"), ("a:\t1\n", "cannot be shown"), ("a: \u{202e}1\n", "cannot be shown"), ("", "whole file"), (long.as_str(), "too large to be shown")] {
+        let (code, out) = propose(&at("hosts/web1.yaml"), text);
+        assert!(code != 0 && out.contains(why), "{text:?}: {out}");
+    }
+}
+
+#[test]
+fn talixio_cli_says_what_it_would_do_before_it_does_it() {
+    if !ready() {
+        return;
+    }
+    let a = Admin::new("cli");
+    let cli = a.dir.join("bin/talixio-cli");
+    std::fs::write(&cli, "#!/bin/sh\necho \"cli $*\"\n").unwrap();
+    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for (command, dry) in [
+        ("talixio-cli machine:apply web1 --one --yes", "cli machine:apply web1 --one --dry-run"),
+        ("talixio-cli client:apply acme", "cli client:apply acme --dry-run"),
+        ("talixio-cli apt:setup web1 --one", "cli apt:setup web1 --one --dry-run"),
+        ("talixio-cli apt:enable", "cli apt:enable --dry-run"),
+        ("talixio-cli mail:setup web1 --one", "cli mail:setup web1 --one --dry-run"),
+    ] {
+        let (code, out) = a.run("debian-simulate", &[command]);
+        assert!(code == 0 && out.lines().any(|l| l == dry), "{command}: {out}");
+    }
+    // a form that is not known has no dry run: it is never tried
+    for command in ["talixio-cli machine:apply web1 web2 --one", "talixio-cli client:apply acme --force", "talixio-cli mail:setup web1 --one --test", "talixio-cli exec id web1"] {
+        let (code, out) = a.run("debian-simulate", &[command]);
+        assert!(code == 0 && out.contains("No dry run is known") && !out.lines().any(|l| l.starts_with("cli ")), "{command}: {out}");
+    }
+}

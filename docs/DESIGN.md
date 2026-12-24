@@ -61,7 +61,18 @@ files, in the agent's own directories, that are missing or empty; this is said o
 (`[harness] off`) and writes what it did to the journal (kind `harness`). `bench/` measures what they bring, by task and by
 model, without a model as judge; it has not been run with a real model yet.
 
-An agent never reaches a sibling: to learn about another agent's work it asks its parent
+An agent reaches a sibling, or an agent of another branch, only through their parents and only
+where they opened it (Decision 83): `open_exchange` lets named children write to each other with
+`message_agent`, for a number of messages; an agent deeper in a branch also needs its own parent
+to open it to agents `outside`. A message climbs to the common parent, then goes down
+(`peer_message`, answered by `relayed`); each parent puts the authenticated name of the child it
+came from in front of the sender, writes the message in the journal, and refuses in the same
+words a closed exchange and an unknown agent. It arrives as material, framed as
+`source="agent"`. Openings live in the parent's memory: a restart closes them. A parent also
+writes to an agent further down by its path (`send_to_agent` with `lead/worker`): each parent
+passes it on, and the agent's own parent reads it and still receives the report.
+
+Otherwise, to learn about another agent's work it asks its parent
 (`ask_parent` with `about`), and the parent decides what to pass on; a `send_to_agent` that passes
 on another agent's information (`about`) is written to the journal. The master audits any agent of
 its tree with `audit_agent` (read only): the latest lines of that agent's journal, or of its whole
@@ -150,7 +161,9 @@ The `debian` pack gives an infrastructure agent general tools on a fleet's admin
 over one ssh key pinned to that machine's host key: `debian-look` reads its configuration and talixio-debian checkout
 (never a file that looks like a secret), `debian-discover` lists the machines it knows and reads one through it (known
 host keys only), `debian-simulate` checks a shell command and takes its dry run when one exists, and `debian-run`
-carries out the exact command simulated within the hour, after a person approved that run. Simulations and runs are
+carries out the exact command simulated within the hour, after a person approved that run. `debian-propose` shows what
+would change in one configuration file and `debian-apply` writes it once a person approved those lines, which are its
+arguments (a pack may end a command with a free sequence only when every run is approved). Simulations and runs are
 journaled on the admin machine. Role `debian/operator` is the template a team role starts from to keep the key.
 
 The `park` pack gives the team machines of its own: unprivileged containers with Docker that talixio-debian creates in one
@@ -191,6 +204,11 @@ listener, over TLS 1.3. Frames are JSON, `{ "seq": n?, "msg": { "type": … } }`
 - **Bounds.** Eight unauthenticated handshakes at a time; a request with an `Origin` header (a
   browser) is refused; frames are limited to 16 MiB for model and service calls, 1 MiB otherwise;
   reports are bounded in number and size. Nothing is journaled before authentication.
+- **Files for the person go up on their own** (Decision 84). `deliver_file` reads one file under the
+  agent's rights (8 MiB at most) and sends it up (`deliver`); each parent checks its name and size
+  and counts it against its branch's daily share. The master writes it under a name of its own,
+  tied to a mission, for 30 days and 500 MiB in all, and serves it as an opaque download
+  (`src/delivery.rs`).
 - **Files go up on request.** A parent takes a file or a directory from a direct child with the
   tool `fetch_from_agent` (`file_list`, then `file_read` piece by piece; Decision 50). The
   child's process answers, not its model, and only from what its agent may read: never its
@@ -827,7 +845,9 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | GET, POST | `/api/secrets` | Lists the secrets (never their values) and the commands that accept one; adds a secret. |
 | POST | `/api/secrets/{name}`, `/api/secrets/{name}/delete` | Changes a secret (value, roles, settings, enabled) or deletes it. |
 | GET, POST | `/api/missions` | Lists missions given through the API; gives one (`objective`, `criterion`; scope `message`). The master closes it with its `finish_api_mission` tool. |
-| GET | `/api/missions/{id}` | One mission: state (`running`, `achieved`, `impossible`, `stopped`), result, evidence, tokens spent by the whole tree while it ran (an upper bound when missions overlap), last lines of the master's thread. |
+| GET | `/api/missions/{id}` | One mission: state (`running`, `achieved`, `impossible`, `stopped`), result, evidence, tokens spent by the whole tree while it ran (an upper bound when missions overlap), last lines of the master's thread, files delivered (`files`). |
+| GET | `/api/files?mission=` | The files agents delivered, newest first: id, name, title, agent, mission, size, SHA-256. Scope `read`. |
+| GET | `/api/files/{id}` | The content of one, always as a download of plain bytes. Scope `read`. |
 | POST | `/api/missions/{id}/stop` | Stops a mission (scope `message`); the master is told. |
 | GET | `/api/missions/review` | The monthly review: up to `n` (default 5) missions closed in the last `days` (default 30), drawn at random, each with result, evidence and the master's thread. Scope `read`. |
 | GET | `/api/improvements` | The improvement notebook: the agents' proposals (target, proposal, evidence, state), newest first. Scope `read`. |
@@ -883,6 +903,9 @@ Scopes (section 3.7): every read route except `/api/secrets` needs `read`; `/api
 | 79 | The master is a Debian package whose upgrade is a transaction: copy, install, check, or everything back. | Updating took five steps by hand; one command must be as safe as a careful person. |
 | 80 | The team's machines are created by talixio-debian, in one park per token; the pack only asks. | An agent that needs a machine gets one without a person's yes, because what it may not exceed is enforced by a system it cannot change, and the person sees it all in one console. |
 | 82 | A code session asks its question on the assistant's board, not in the coding tool's own app. | The person answers every agent in one place, and another coding tool can take part the same way. |
+| 83 | Agents of different branches write to each other through their parents, where each parent opened it, for a number of messages. | Work done in parallel needs a word between workers; a direct channel would escape the journal, the stop and the parent's say. |
+| 84 | An agent delivers files, kept by the master with the mission. | The result of a mission is often a document, not a text; the person and the assistant must find it without a shell. |
+| 85 | A configuration file of talixio-debian is changed by a command whose arguments are the lines that change. | The approval then shows exactly what will be written, instead of a command to trust. |
 | 86 | One harness for every model and every trade, each part of it measurable; what a trade needs stays in its role and its pack. | Published comparisons find no harness ahead on every kind of work, and general ones doing office work as well as code; a part whose gain cannot be measured is only cost. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
@@ -926,8 +949,10 @@ reviewer's.
 | 30 | `debian` pack: `debian-look`, `debian-discover`, `debian-simulate`, `debian-run` (by the author) | 7: 3 high, 3 medium, 1 residual | 6 fixed, 1 noted (an approved command acts with the account's rights, journal included) |
 | 33 | Second look at passes 29 to 31 (team factory, `debian` pack, audit of the audit) | 4: 1 medium, 1 low, 1 info, 1 residual | 2 fixed (secret values hidden in what `debian-look` shows; no run of spaces and at most 500 characters in a `debian-run` command), 2 accepted or noted |
 | 39 | `park` pack and the doors it goes through (by the author, over real `sshd` and talixio-cli's real API; an independent pass is still due) | 7: 1 high, 3 medium, 2 low, 1 residual | 5 fixed (the jump key could also open a listening port with `ssh -R`), 2 noted (one key for a park's machines; a machine reaches the internet) |
-| 40 | live sessions of the `code` pack (by the author; an independent pass is still due) | 6: 3 high, 1 medium, 2 low | 4 fixed; 2 residual, stated in the pack's guide (the session holds the person's full Claude sign-in; Docker's account on the sessions machine can read it) |
-| 41 | questions and replies of code sessions through the agent board (by the author; an independent pass is still due) | 6: 1 high, 2 medium, 2 low, 1 residual | 5 fixed or bounded by design; 1 residual (whoever may answer on the board steers the session, within a session's rights) |
+| 40 | live sessions of the `code` pack (by the author; reviewed in pass 42) | 6: 3 high, 1 medium, 2 low | 4 fixed; 2 residual, stated in the pack's guide (the session holds the person's full Claude sign-in; Docker's account on the sessions machine can read it) |
+| 41 | questions and replies of code sessions through the agent board (by the author; reviewed in pass 42) | 6: 1 high, 2 medium, 2 low, 1 residual | 5 fixed or bounded by design; 1 residual (whoever may answer on the board steers the session, within a session's rights) |
+| 42 | Independent review of the code sessions, and what was left of passes 36 and 38 | 9: 4 medium, 3 low, 2 noted | 7 fixed (a gated command's secret needs the approval the master saw; a session cannot outlive its time limit nor push a changed CI file; no file of the service account read by root) |
+| 43 | Messages between agents, delivered files, `debian-propose` and `debian-apply` (by the author; an independent pass is still due) | 10: 3 high, 5 medium, 1 info, 1 residual | 8 fixed by design and tested; 2 noted |
 | 44 | The harness and the bench (by the author; an independent pass is still due) | 5: 1 high, 1 medium, 2 low, 1 residual | 4 fixed or bounded; 1 residual (the bench runs Python that models write: a disposable container is required) |
 
 Findings knowingly left open:

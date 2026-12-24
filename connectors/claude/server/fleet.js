@@ -197,6 +197,7 @@ function missionLine(m, long) {
     out.criterion = m.criterion;
     out.result = m.result && short(m.result, 20_000);
     out.evidence = m.evidence && short(m.evidence, 12_000);
+    out.files = (m.files || []).map((f) => ({ id: f.id, name: short(f.name, 120), title: short(f.title, 200), from: short(f.from, 300), bytes: f.size }));
     out.thread = (m.thread || []).map((e) => ({ at: when(e.ts_ms), kind: e.kind, text: e.text }));
   } else if (m.result) {
     out.result = short(m.result, 300);

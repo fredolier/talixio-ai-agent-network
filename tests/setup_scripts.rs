@@ -183,3 +183,56 @@ fn a_public_key_is_checked_whole_before_it_is_quoted_and_revoking_ends_every_con
         assert_eq!(out.success(), ok, "{line:?}");
     }
 }
+
+/// Runs a script of `scripts/setup` as root, on a master whose service account put a link to a file of root's in place
+/// of its own token; returns what the script printed and what the master's address received.
+fn with_a_linked_token(script: &str) -> Option<(String, String)> {
+    use std::os::unix::fs::PermissionsExt;
+    if unsafe { libc::geteuid() } != 0 || !Command::new("id").arg("nobody").output().is_ok_and(|o| o.status.success()) {
+        eprintln!("skipped: needs root and an account nobody");
+        return None;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let (setup, state) = (tmp.path().join("setup"), tmp.path().join("state"));
+    std::fs::set_permissions(tmp.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::create_dir(&setup).unwrap();
+    std::fs::create_dir(&state).unwrap();
+    for (name, text) in [("fleet.env", ""), ("fleet-code", "key"), ("root-only", "words-only-root-reads")] {
+        std::fs::write(setup.join(name), text).unwrap();
+        std::fs::set_permissions(setup.join(name), std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    std::os::unix::fs::symlink(setup.join("root-only"), state.join("api-token")).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let heard = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let kept = heard.clone();
+    std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        for mut stream in listener.incoming().flatten() {
+            let mut buffer = [0u8; 4096];
+            let n = stream.read(&mut buffer).unwrap_or(0);
+            kept.lock().unwrap().push_str(&String::from_utf8_lossy(&buffer[..n]));
+            let _ = stream.write_all(b"HTTP/1.1 401 X\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+        }
+    });
+    let out = Command::new("bash")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/setup").join(script))
+        .args(["--after-update", "/dev/null"].iter().filter(|_| script == "fleet-secrets.sh"))
+        .envs([("FLEET_SETUP", setup.to_str().unwrap()), ("FLEET_STATE", state.to_str().unwrap()), ("FLEET_URL", &url), ("FLEET_ACCOUNT", "nobody"), ("FLEET_EXE", "/bin/true")])
+        .env("no_proxy", "127.0.0.1")
+        .output()
+        .unwrap();
+    let heard = heard.lock().unwrap().clone();
+    Some((format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)), heard))
+}
+
+#[test]
+fn a_link_in_place_of_the_masters_token_does_not_have_root_read_its_own_files() {
+    // the attack (39th pass X2, closed by the 42nd): the service's account owns the folder that root's scripts read
+    if let Some((printed, heard)) = with_a_linked_token("fleet-secrets.sh") {
+        assert!(printed.contains("STOP: no ") && printed.contains("api-token") && heard.is_empty(), "{printed}\n{heard}");
+    }
+    if let Some((printed, heard)) = with_a_linked_token("fleet-check.sh") {
+        assert!(!heard.contains("words-only-root-reads") && !printed.contains("words-only-root-reads") && heard.contains("/api/health"), "{printed}\n{heard}");
+    }
+}

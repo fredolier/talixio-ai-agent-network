@@ -124,6 +124,15 @@ fn the_operators_rules_per_project_hold_before_any_container() {
         assert!(ok && env.contains(wanted), "{rule}: {out}\n{env}");
     }
 
+    // the files that drive the CI: closed to the sessions unless the operator says otherwise
+    for (rule, open) in [("", false), ("|ci", true)] {
+        let t = tempfile::tempdir().unwrap();
+        fake_docker(t.path(), 0);
+        let (ok, out) = start(t.path(), &format!("a=https://github.com/acme/a{rule}"), "a");
+        let env = std::fs::read_to_string(t.path().join("copied/session.env")).unwrap_or_default();
+        assert!(ok && env.contains("CODE_CI=1\n") == open, "{rule}: {out}\n{env}");
+    }
+
     // a rule the pack does not know: refused, for the operator
     let t = tempfile::tempdir().unwrap();
     fake_docker(t.path(), 0);

@@ -20,8 +20,12 @@ objective into sessions, follows them and reports the branches to review.
 - **Claude Code's token is in the container**: Claude Code needs it, so the model could read it.
   It is a token of your subscription, not of a project: use the Docker of a machine that holds
   nothing else (the i3, or a VM), never the master's own.
-- **The network is open** in a session (packages, tests, the forge, Anthropic). Limiting it to a
-  list is not done yet.
+- **The network is open** in a session (packages, tests, the forge, Anthropic), unless you give a list of
+  hosts: `CODE_EGRESS_HOSTS`, below.
+- **The CI files stay yours.** The forge runs them with the project's secrets as soon as a branch arrives. A session's
+  changes to them (`.github/workflows`, `.gitlab-ci.yml` and the like) are put back in a last commit before
+  the push; they stay readable in the commit below, and the result says so. The project rule `ci` lets them through. The scripts
+  that your CI already calls are not covered: see step 2.
 - Claude Code runs at a pinned version (the pack's Dockerfile), with managed settings it cannot
   change (no `git push`, no remote changes, no reading of the session's private files).
 
@@ -53,7 +57,7 @@ objective into sessions, follows them and reports the branches to review.
      projects' briefs), `ask=N` or `ask=off` (see "Answer a session" below), `europe` (the owner's rule that this code stays in Europe: `code-start`
      refuses it, since Claude Code runs at Anthropic, outside Europe), `live` or `live=N` (see "Talk to a session" below), `max=N` (sessions at once on
      this project), `pr=draft|ready|off` (overrides `CODE_OPEN_PR`), `gitlab` (a self-hosted
-     GitLab: merge requests instead of pull requests; `gitlab.com` is recognised alone), `email=you@example.com` (the address of the sessions' commits, so that the forge ties them to that account; the name stays Talixio Fleet, the default address fleet@talixio.invalid). Example:
+     GitLab: merge requests instead of pull requests; `gitlab.com` is recognised alone), `ci` (its sessions may change the files that drive the CI), `email=you@example.com` (the address of the sessions' commits, so that the forge ties them to that account; the name stays Talixio Fleet, the default address fleet@talixio.invalid). Example:
      `site=https://github.com/me/site;acme=https://gitlab.com/me/acme|client=claude|max=1|pr=draft`.
      `code-status` without an id lists the projects and their rules.
    - Optional: `CODE_BOARD_URL` (the assistant's https address) and `CODE_BOARD_TOKEN` (a token

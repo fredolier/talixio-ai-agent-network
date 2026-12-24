@@ -8,10 +8,11 @@ SETUP="${FLEET_SETUP:-/root/fleet-setup}"
 STATE="${FLEET_STATE:-/var/lib/talixio/.talixio}"
 URL="${FLEET_URL:-https://127.0.0.1:7700}"
 EXE="${FLEET_EXE:-/opt/talixio/talixio-agent}"
-exec python3 -I - "$SETUP" "$STATE" "$URL" "$EXE" <<'PY'
+ACCOUNT="${FLEET_ACCOUNT:-talixio-agent}"
+exec python3 -I - "$SETUP" "$STATE" "$URL" "$EXE" "$ACCOUNT" <<'PY'
 import base64, json, os, re, shutil, ssl, subprocess, sys, tempfile, urllib.error, urllib.request
 
-setup, state, url, exe = sys.argv[1:5]
+setup, state, url, exe, account = sys.argv[1:6]
 NEED = (0, 41, 0)
 bad = 0
 
@@ -60,13 +61,15 @@ if shutil.which("systemctl") and url.startswith("https://127.0.0.1"):
 code, out = run(exe, "--version")
 m = re.search(r"(\d+)\.(\d+)\.(\d+)", out)
 report(bool(m) and tuple(map(int, m.groups())) >= NEED, f"version {out}", "run fleet-master.sh again (it installs %d.%d.%d or newer)" % NEED)
-token = open(f"{state}/api-token").read().strip() if os.path.exists(f"{state}/api-token") else ""
+as_master = ["runuser", "-u", account, "--"] if os.geteuid() == 0 and run("id", account)[0] == 0 else []
+# read by the master's own account: a link in its folder would otherwise have root read any file for it
+code, token = run(*as_master, "cat", f"{state}/api-token")
+token = token if code == 0 else ""
 code, _ = call("/api/health", token)
 report(code == 200, f"answers on {url}", "the service is not listening: journalctl -u talixio-agent -n 50")
 code, out = run(exe, "pack", "verify")
 for p in ("code", "assistant", "watch", "oversight", "publish", "infra", "prospect", "staffing", "debian", "park"):
     report(code == 0 and re.search(rf"\b{p}\b", out) is not None, f"pack {p} installed and intact", f"sudo {exe} pack install {p} --replace && sudo systemctl restart talixio-agent")
-as_master = ["runuser", "-u", "talixio-agent", "--"] if os.geteuid() == 0 and run("id", "talixio-agent")[0] == 0 else []
 code, out = run(*as_master, exe, "token", "list", "--state-dir", state)
 report(code == 0 and re.search(r"^assistant\tapprove", out, re.M) is not None, "token « assistant » (scope approve) for the assistant", "fleet-master.sh makes it")
 code, models = call("/api/models", token)

@@ -44,14 +44,16 @@ $(cat "$S/brief.md")" \
     pid=$!
     while kill -0 "$pid" 2>/dev/null; do
         sleep "$LIVE_STEP"
-        if live_idle "$idle"; then live_ended="ended after $idle minutes without a message"; kill -TERM "$pid" 2>/dev/null; break; fi
+        if [ "$SECONDS" -ge "$deadline" ]; then end_turn "$pid"; break; fi
+        if live_idle "$idle"; then live_ended="ended after $idle minutes without a message"; end_turn "$pid"; break; fi
         [ -n "$started" ] || ! live_started || started=1
         if [ -z "$started" ] && [ $((SECONDS - since)) -ge "$LIVE_START" ]; then
             say "Claude Code did not take up the task: a question may hold its screen (below); fleet-live-login.sh $project answers it once"
-            kill -TERM "$pid" 2>/dev/null; break
+            end_turn "$pid"; break
         fi
     done
     wait "$pid"; status=$?
+    [ "$status" -eq 0 ] || [ "$SECONDS" -lt "$deadline" ] || status=124
     [ -z "$live_ended" ] || status=0
     exec 8>&-; rm -f "$S/keys"
 }
