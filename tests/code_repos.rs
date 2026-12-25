@@ -370,6 +370,14 @@ fn the_tokens_are_told_without_being_shown() {
     let (ok, out) = repos("a=https://github.com/acme/a;b=https://git.example.org/acme/b;c=https://picked.example/x/c|companion|chosen|id=1", &api, &["--tokens"]);
     assert!(ok && !out.contains("tok-"), "{out}");
     assert_eq!(out, "github.com\t\tacme-hub31m\t\t\t\ngitlab.com\t\tacme-lab\t2027-03-01\tapi, write_repository\t\ngit.example.org\t\t\t\t\tno token\n");
+    // a forge that only a project has a token for has none of its own
+    let out = Command::new(concat!(env!("CARGO_MANIFEST_DIR"), "/packs/code/code-repos"))
+        .arg("--tokens")
+        .env_clear()
+        .envs([("PATH", "/usr/bin:/bin"), ("TALIXIO_AGENT", "/opt/talixio-agent"), ("TALIXIO_CODE_FORGE_API", api.as_str()), ("CODE_GIT_TOKEN", "app=tok-app"), ("CODE_PROJECTS", "app=https://gitlab.com/acme/app")])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "gitlab.com\tapp\tacme-lab\t2027-03-01\tapi, write_repository\t\ngithub.com\t\t\t\t\tno token\ngitlab.com\t\t\t\t\tno token\n");
     let (refusing, _) = forge("{}", "401 Unauthorized");
     let (ok, out) = repos("a=https://github.com/acme/a", &refusing, &["--tokens"]);
     assert!(ok && out.matches("answered 401: this token is refused there, or has ended").count() == 2, "{out}");

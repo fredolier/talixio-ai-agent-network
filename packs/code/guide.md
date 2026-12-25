@@ -171,7 +171,13 @@ refused on a whole account. A GitLab group or account is opened the same way (`h
 GitHub and GitLab, and opens, closes or marks as a client's the one you choose. Nothing to write here: the master keeps those choices apart, and
 running `fleet-secrets.sh` again does not lose them. A line above marked `client` or `europe` is only changed here. A personal GitLab token given for one project
 shows every repository of that account; opening one uses that token for it too. A repository that is missing from the list is one no
-token reaches: add its forge to `CODE_GIT_TOKEN` (`gitlab.example.org=<token>`), here, never in a conversation.
+token reaches.
+
+**The git tokens, from the assistant**: the same page, "Git access". A token is typed in a masked field, with your password; the master tries
+it at its forge, keeps it in its state directory (`code-tokens.json`, readable by its account alone, as the other secrets), and only
+says whose it is and until when. It takes the place of the one written here for that forge; removed there, this one serves again. A
+project's own token stays that project's. Only GitHub, GitLab and the forges your `CODE_PROJECTS` names take one: for a new one, write one of
+its repositories here first. Never write a token in a conversation.
 
 **Then, by asking**: "open a session on cards", "another one on cards, for the export, from the branch develop", "which
 sessions are open?", "stop the export one". The assistant asks the master directly, without a model in between

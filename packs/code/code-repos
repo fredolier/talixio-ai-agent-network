@@ -245,7 +245,8 @@ def bearers():
     """One line per token, and per forge that has none: whose it is, and until when, as its forge says."""
     rows, had = [], set()
     for host, token, project in tokens():
-        had.add(host)
+        if not project:   # a project's own token is no other's
+            had.add(host)
         try:
             who, until, scopes = bearer(host, token)
             rows.append((host, project, who, until, scopes, ""))

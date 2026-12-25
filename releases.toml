@@ -7,6 +7,24 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.77.0"
+date = "2026-12-25"
+title = "Les jetons git se donnent depuis l'assistant"
+summary = "Donner, remplacer ou retirer le jeton d'une forge (GitHub, GitLab) se fait dans un champ masqué de l'assistant, sans terminal."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Le maître essaie le jeton chez sa forge avant de le garder, dit à quel compte il appartient et jusqu'à quand, et ne le rend jamais. L'assistant 1.277.0 en fait un écran."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Un jeton ne va qu'à la forge pour laquelle il est donné, et seulement GitHub, GitLab ou une forge que nomment les réglages du maître. Dans une liste de jetons, chacun est maintenant effacé de ce qu'écrit une commande, et plus seulement la liste entière."
+
+[[release.changes]]
+kind = "attention"
+text = "Un jeton donné ainsi est gardé en clair dans le dossier du maître, lisible par son seul compte, comme les autres secrets : une copie du disque le contient. L'image des sessions est reconstruite à la mise à jour."
+
+[[release]]
 version = "0.75.0"
 date = "2026-12-25"
 title = "Les dépôts des sessions se choisissent depuis l'assistant"

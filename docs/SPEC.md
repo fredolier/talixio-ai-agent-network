@@ -1893,6 +1893,16 @@ Demandé le 2026-11-20. Rien n'est codé.
       saisir le jeton d'une nouvelle forge dans l'assistant (il passerait par lui : à faire sur la page du maître, plus tard).
     - Limites : une session déjà ouverte continue quand on ferme son dépôt ; 64 Kio de liste, soit environ 500 dépôts.
     - Revue de sécurité : cinquante-septième passe, section 7.
+99. **Les jetons git se donnent depuis l'assistant** (2026-12-25, v0.77.0, paquet `code` v25). Demandé par Fred : « comment passer de
+    manière sécurisée les jetons ? » Première de deux étapes ; la seconde, se connecter à GitHub et GitLab, est à l'étude.
+    - Un champ masqué de l'assistant, avec le mot de passe redemandé. Le jeton traverse l'assistant sans y être écrit et va au maître,
+      qui le garde (`src/tokens.rs`, `code-tokens.json`) à part de `CODE_GIT_TOKEN` et le pose par-dessus à chaque remise.
+    - Essayé chez sa forge avant d'être gardé (`code-repos --tokens`) : refusé, l'ancien reste. Aucune route ne le rend.
+    - Une forge et une seule : GitHub, GitLab, ou celles que nomme `CODE_PROJECTS`. Le jeton d'un projet reste à ce projet.
+    - Écartés : le donner dans une conversation ou à la voix ; un chiffrement du navigateur jusqu'au maître (la page vient de l'assistant :
+      s'il est pris, il lirait le champ) ; accepter une forge inconnue (le maître interrogerait une adresse au choix de la demande).
+    - Limite : gardé en clair pour le seul compte du maître, comme les autres secrets du coffre.
+    - Revue de sécurité : cinquante-neuvième passe, section 7.
 
 ## 5. Architecture
 
@@ -2167,6 +2177,20 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 | AH13 | Basse | Un maître qui se tait après le premier contrôle était mis à jour à l'aveugle. | ✅ Refusé quand personne ne regarde. Test. |
 | AH14 | Basse | Une version publiée entre les deux lectures faisait passer une réussite pour un échec. | ✅ La version choisie est celle qui est installée (`--only`). |
 | AH15 | Basse | Un texte du maître dans le journal faisait passer un échec pour « occupé », donc retenté chaque heure. | ✅ Dit par un fichier de root, plus par le journal. Test. |
+
+### Cinquante-neuvième passe (2026-12-25) : les jetons git donnés depuis l'assistant (décision 99)
+
+Passe de l'auteur. Hypothèses : le jeton « approve » de l'assistant a fui ; la session de la personne est volée ; une forge est hostile.
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| AR1 | Haute | Le jeton ressortirait par une route, le journal, une erreur ou le modèle. | ✅ Aucune route ne le rend, le journal dit la forge et le compte, une forge qui le répète est caviardée (chaque jeton de la liste, plus seulement la liste entière). Tests. |
+| AR2 | Haute | Une demande enverrait un jeton, ou une question du maître, à une adresse de son choix. | ✅ Forges connues du maître seulement, vérifiées avant tout envoi ; aucune redirection suivie. Test. |
+| AR3 | Moyenne | Un jeton « approve » volé remplace le jeton d'une forge par le sien et fait paraître ses dépôts. | 📌 Il pouvait déjà lancer une session et lui parler. Les dépôts déjà ouverts gardent leur numéro (AP15), la ligne est au journal, et l'assistant prévient quand le changement passe par lui. |
+| AR4 | Moyenne | Une session volée de l'assistant changerait un jeton. | ✅ Le mot de passe est redemandé, ses échecs comptent comme ceux de la connexion. Test dans l'assistant. |
+| AR5 | Basse | Un jeton contenant « ; » ou « = » ajouterait une ligne à la liste. | ✅ Lettres, chiffres, « _ », « - », « . », de 20 à 255 caractères. Test. |
+| AR6 | Basse | Le fichier illisible laisserait le maître sans jeton, ou une erreur en citerait un morceau. | ✅ Les jetons de l'opérateur servent, l'erreur ne dit que la ligne. Test. |
+| AR7 | Info | Gardé en clair dans le dossier d'état. | 📌 Lisible par le seul compte du maître, comme le coffre. Une copie du disque le contient : donner une date de fin aux jetons. |
 
 ### Cinquante-septième passe (2026-12-25) : les dépôts choisis depuis l'assistant (décision 97)
 
