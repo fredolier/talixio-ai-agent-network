@@ -189,10 +189,13 @@ pub fn synthesis(rows: &[Indicators]) -> String {
 /// Hours an agent with no child may stay idle before it is named as one that could be stopped.
 pub const IDLE_PRUNE_S: u64 = 6 * 3600;
 
+/// Seconds without a word after which a disconnected agent is taken as gone; before, it may come back to its work.
+pub const GONE_S: u64 = 3600;
+
 fn prune_reason(r: &Indicators) -> Option<String> {
     let hours = r.silent_s / 3600;
     match r.status.as_str() {
-        "disconnected" if r.silent_s >= 3600 => return Some(format!("disconnected for {hours} h")),
+        "disconnected" if r.silent_s >= GONE_S => return Some(format!("disconnected for {hours} h")),
         "idle" if r.children == 0 && r.silent_s >= IDLE_PRUNE_S => return Some(format!("idle for {hours} h, no agent below it")),
         _ => {}
     }

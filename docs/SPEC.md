@@ -1769,7 +1769,8 @@ Demandé le 2026-11-20. Rien n'est codé.
       dernière version publiée, empreinte vérifiée, avec la même copie, les mêmes contrôles et le même retour qu'à la main.
     - Toute seule : seulement si aucune mission ne tourne et si aucun agent ne serait coupé (une conversation, une tâche
       planifiée, un enfant qui attend une réponse). D'un bouton : si aucune mission ne tourne. Redemandé juste avant l'arrêt du maître.
-    - Une version qui a échoué, ou dont la personne est revenue, attend une demande. Un maître qui ne répond pas n'est pas mis
+    - Une version qui a échoué une fois le maître arrêté, ou dont la personne est revenue, attend une demande ; un échec d'avant
+      (réseau, apt) est retenté l'heure suivante. Un maître qui ne répond pas n'est pas mis
       à jour à l'aveugle. Une mise à jour coupée par un redémarrage est dite, et laissée à la personne.
     - Le résultat est écrit par root dans `/var/lib/talixio-fleet/update.json`, hors du dossier d'état (que le retour en arrière
       remet comme avant), et servi par `GET /api/update` : c'est ce que montre l'assistant.
@@ -2046,9 +2047,9 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 | AH7 | Basse | Le résultat affiché, écrit ou allongé par un agent. | ✅ Dans un dossier de root, borné et nettoyé à l'écriture et à la lecture ; l'assistant le reçoit comme du texte. Test. |
 | AH8 | Info | Un agent qui a la commande d'un shell sous le compte du maître peut déposer la demande. | Il n'obtient que la dernière version officielle, et seulement si la personne a allumé la fonction. |
 | AH9 | Moyenne | Un lien illisible, ou un dossier sans droits, à la place de la demande : jamais effacé, systemd relançait sans fin et GitHub finissait par refuser. | ✅ Effacé avant tout, quoi que ce soit ; sinon la surveillance s'arrête, le statut le dit, et la recherche de chaque heure continue. Quinze lancements par heure au plus. Tests. |
-| AH10 | Moyenne | Un tube à la place d'`api-token` bloquait la mise à jour, au pire maître arrêté. | ✅ Dix secondes au plus pour le lire, dans les trois scripts (`fleet-check.sh` avait déjà un délai). Test. |
+| AH10 | Moyenne | Un tube à la place d'`api-token` bloquait la mise à jour, au pire maître arrêté. | ✅ Quinze secondes au plus pour le lire, dans les trois scripts (`fleet-check.sh` avait déjà un délai) ; l'horloge est celle de root, que ce compte ne peut pas figer. Test. |
 | AH11 | Moyenne | En mode `auto`, une conversation commencée pendant le téléchargement était coupée : seules les missions étaient revérifiées. | ✅ Les agents le sont aussi, juste avant l'arrêt. Test. |
-| AH12 | Moyenne | Un enfant qui attend une réponse est au repos : il aurait été supprimé. | ✅ Le maître dit lui-même qui serait coupé (`at_work`) : tout enfant vivant qui n'est pas permanent. Test. |
+| AH12 | Moyenne | Un enfant qui attend une réponse est au repos : il aurait été supprimé. | ✅ Le maître dit lui-même qui serait coupé (`at_work`) : tout enfant vivant qui n'est pas permanent, et celui qui a perdu la connexion depuis moins d'une heure. Test. |
 | AH13 | Basse | Un maître qui se tait après le premier contrôle était mis à jour à l'aveugle. | ✅ Refusé quand personne ne regarde. Test. |
 | AH14 | Basse | Une version publiée entre les deux lectures faisait passer une réussite pour un échec. | ✅ La version choisie est celle qui est installée (`--only`). |
 | AH15 | Basse | Un texte du maître dans le journal faisait passer un échec pour « occupé », donc retenté chaque heure. | ✅ Dit par un fichier de root, plus par le journal. Test. |

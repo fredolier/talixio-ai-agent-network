@@ -15,8 +15,9 @@ case "${1:-}" in "") ;; --after-update) after="${2:?a file of names}" ;; *) echo
 [ -r "$SETUP/fleet.env" ] || { echo "STOP: fill $SETUP/fleet.env first (model: fleet.env.example)" >&2; exit 1; }
 [ -r "$SETUP/fleet-code" ] || { echo "STOP: no ssh key $SETUP/fleet-code (run fleet-master.sh)" >&2; exit 1; }
 # read by the master's own account: a link in its folder would otherwise have root read any file for it
-as_account() { if id "$ACCOUNT" >/dev/null 2>&1; then runuser -u "$ACCOUNT" -- "$@"; else "$@"; fi; }
-FLEET_TOKEN="$(as_account timeout 10 cat "$STATE/api-token" 2>/dev/null)" || { echo "STOP: no $STATE/api-token: is the master installed and started?" >&2; exit 1; }
+# and never for long: the clock is root's, since that account can freeze its own programs
+briefly() { if id "$ACCOUNT" >/dev/null 2>&1; then timeout -k 5 10 runuser -u "$ACCOUNT" -- "$@"; else timeout -k 5 10 "$@"; fi; }
+FLEET_TOKEN="$(briefly cat "$STATE/api-token" 2>/dev/null)" || { echo "STOP: no $STATE/api-token: is the master installed and started?" >&2; exit 1; }
 export FLEET_TOKEN
 chmod 600 "$SETUP/fleet.env"
 exec python3 -I - "$SETUP" "$URL" "$after" <<'PY'

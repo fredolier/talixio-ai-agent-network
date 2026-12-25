@@ -46,6 +46,8 @@ die() { printf 'STOP: %s\n' "$*" >&2; exit 1; }
 newer_or_same() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | sed -n 1p)" = "$2" ]; }   # $1 >= $2
 version_of() { "$1" --version 2>/dev/null | awk '{ print $2 }' || true; }
 as_account() { if id "$ACCOUNT" >/dev/null 2>&1; then runuser -u "$ACCOUNT" -- "$@"; else "$@"; fi; }
+# for a read: the clock is root's, since that account can freeze its own programs
+briefly() { if id "$ACCOUNT" >/dev/null 2>&1; then timeout -k 5 10 runuser -u "$ACCOUNT" -- "$@"; else timeout -k 5 10 "$@"; fi; }
 healthy() {
     local _
     for _ in $(seq "${FLEET_WAIT:-30}"); do
@@ -60,7 +62,7 @@ problems() { sed -n 's/^FAIL //p' "$1" | sed 's/[0-9][0-9.]*/N/g' | sort -u; }  
 # The token is read by the master's account: a link in its folder would otherwise have root read any file for it.
 api() {
     local token
-    token="$(as_account timeout 10 cat "$STATE/api-token")" || return 1   # a pipe left in its place would be read for ever
+    token="$(briefly cat "$STATE/api-token")" || return 1   # a pipe left in its place would be read for ever
     FLEET_TOKEN="$token" python3 -I - "$URL" "$1" <<'PY'
 import json, os, ssl, sys, urllib.request
 url, what = sys.argv[1:3]
@@ -250,6 +252,7 @@ apply() {
         echo "the master does not answer now: installed all the same, without comparing"
     fi
 
+    touch "$SETUP/update-begun"   # for fleet-auto.sh: from here a failure is the version's
     systemctl stop "$SERVICE"
     # from here the service is stopped: whatever happens, it starts again
     set +e

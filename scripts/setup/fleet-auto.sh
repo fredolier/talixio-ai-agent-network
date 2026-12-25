@@ -24,19 +24,23 @@ MODE="$SETUP/auto-mode"
 REFUSED="$SETUP/update-refused"
 RUNNING="$SETUP/update-running"
 BUSY="$SETUP/update-busy"   # written by fleet-update.sh when something at work is what stopped it
+BEGUN="$SETUP/update-begun" # and when the master was stopped for the update
 LOG="$SETUP/auto.log"
 UNITS="talixio-fleet-update.path talixio-fleet-update.timer"
 
 die() { printf 'STOP: %s\n' "$*" >&2; exit 1; }
 fleet_update() { bash "$HERE/fleet-update.sh" "$@"; }
 # in the master's folder, always under its account: root would follow a link left there
-as_account() { if id "$ACCOUNT" >/dev/null 2>&1; then runuser -u "$ACCOUNT" -- "$@"; else "$@"; fi; }
+# and never for long: the clock is root's, since that account can freeze its own programs
+as_account() {
+    if id "$ACCOUNT" >/dev/null 2>&1; then timeout -k 5 20 runuser -u "$ACCOUNT" -- "$@"; else timeout -k 5 20 "$@"; fi
+}
 # take_request: true when there was one, now erased. An account turned against its machine may leave there something else than a
 # file (a link it cannot read, a folder without rights): it is erased too, and if it cannot be, nobody watches that place until it is.
 take_request() {
     as_account test -e "$WANTED" || as_account test -L "$WANTED" || return 1
-    as_account timeout 20 chmod -R u+rwX "$WANTED" 2>/dev/null || true
-    as_account timeout 20 rm -rf "$WANTED" 2>/dev/null || true
+    as_account test -L "$WANTED" || as_account chmod -R u+rwX "$WANTED" 2>/dev/null || true   # through a link: the whole disk
+    as_account rm -rf "$WANTED" 2>/dev/null || true
     if as_account test -e "$WANTED" || as_account test -L "$WANTED"; then
         systemctl stop --no-block talixio-fleet-update.path || true
         BLOCKED="the button is blocked: $WANTED cannot be erased on the master"
@@ -135,7 +139,7 @@ run() {   # by systemd: something was asked, or it is time to look
     fi
     export FLEET_UNATTENDED="${asked:+button}"
     FLEET_UNATTENDED="${FLEET_UNATTENDED:-auto}"
-    rm -f "$BUSY"
+    rm -f "$BUSY" "$BEGUN"
     if ! fleet_update --ready > "$LOG" 2>&1; then
         status state="$(outcome)" from="$have" to="$want" at=@now detail="$(why)"
         exit 0
@@ -146,7 +150,8 @@ run() {   # by systemd: something was asked, or it is time to look
         status state=updated at=@now detail=
         exit 0
     fi
-    [ "$(outcome)" = busy ] || echo "$want" > "$REFUSED"
+    # what stopped before the master did (network, apt, a master that says nothing) may pass: looked at again in an hour
+    [ ! -e "$BEGUN" ] || echo "$want" > "$REFUSED"
     status state="$(outcome)" at=@now detail="$(why)"
     exit 1   # seen in systemctl status
 }

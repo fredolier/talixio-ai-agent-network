@@ -8,6 +8,7 @@ use std::io::Read;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::audit::GONE_S;
 use crate::node::Node;
 use crate::protocol::{NodeInfo, Status};
 use crate::releases::VERSION;
@@ -57,20 +58,21 @@ fn asked(node: &Node) -> bool {
 
 /// The agents a restart would cut, by name. A child that is not permanent does not come back: alive, it counts even when
 /// it only waits (for its parent's or the person's answer). Permanent ones do come back: they count while they work.
-fn at_work(tree: &NodeInfo, permanent: &BTreeSet<String>) -> Vec<String> {
+fn at_work(tree: &NodeInfo, permanent: &BTreeSet<String>, now_ms: u64) -> Vec<String> {
     let busy = match tree.status {
-        Status::Stopped | Status::Disconnected => false,
+        Status::Stopped => false,
+        Status::Disconnected => now_ms.saturating_sub(tree.last_seen_ms) < GONE_S * 1000,
         Status::Idle => tree.parent_id.is_some() && !permanent.contains(&tree.id),
         Status::Starting | Status::Working | Status::Suspended => true,
     };
     let mut names: Vec<String> = busy.then(|| crate::clean(&tree.name, 80, false)).into_iter().collect();
-    names.extend(tree.children.iter().flat_map(|child| at_work(child, permanent)));
+    names.extend(tree.children.iter().flat_map(|child| at_work(child, permanent, now_ms)));
     names
 }
 
 pub fn view(node: &Node) -> Value {
     let permanent = node.store.permanent_list().into_iter().map(|(id, ..)| id).collect();
-    let at_work = at_work(&node.snapshot(), &permanent);
+    let at_work = at_work(&node.snapshot(), &permanent, crate::now_ms());
     let Some(s) = Outcome::read(node) else {
         return json!({ "version": VERSION, "mode": "off", "at_work": at_work });
     };
@@ -125,12 +127,16 @@ mod tests {
     #[test]
     fn a_child_that_only_waits_would_be_cut_too() {
         let permanent = BTreeSet::from(["watcher".to_string()]);
-        let work = |status: &str, children| at_work(&agent("master", status, children), &permanent);
+        let work = |status: &str, children| at_work(&agent("master", status, children), &permanent, GONE_S * 1000);
         assert!(work("idle", vec![agent("done", "stopped", vec![]), agent("watcher", "idle", vec![]), agent("lost", "disconnected", vec![])]).is_empty());
         assert_eq!(work("working", vec![]), ["master"]);
         // it asked its parent something and waits: idle, and gone after a restart
         assert_eq!(work("idle", vec![agent("asks", "idle", vec![])]), ["asks"]);
         assert_eq!(work("idle", vec![agent("watcher", "idle", vec![agent("helper", "suspended", vec![])])]), ["helper"]);
+        // cut off a moment ago: it may be at work on another machine
+        let mut away = agent("away", "disconnected", vec![]);
+        away.last_seen_ms = 60_000;
+        assert_eq!(work("idle", vec![away]), ["away"]);
         assert_eq!(work("idle", vec![agent("watcher", "working", vec![])]), ["watcher"]);
     }
 

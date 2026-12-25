@@ -397,6 +397,9 @@ fn a_package_that_is_not_the_published_one_is_never_installed() {
     assert!(s["state"] == "failed" && s["detail"].as_str().unwrap().contains("unexpected checksum"), "{s}");
     assert!(w.snapshot() == before && !w.read("apt.log").contains("install"));
     assert_eq!(w.read("systemctl.log").lines().filter(|l| l.starts_with("stop")).count(), 0);
+    // nothing had begun: what may have been a bad download is looked at again an hour later
+    write(&w.path("assets/talixio-fleet_2.0.0_amd64.deb"), "the package", 0o644);
+    assert_eq!(w.turn()["state"], "updated");
 }
 
 #[test]
