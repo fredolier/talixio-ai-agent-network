@@ -1,28 +1,67 @@
 # A live session: Claude Code opened with Remote Control, so that the person follows it and talks to it from the
 # Claude app. Sourced by session.sh, which prepares the project before and pushes the branch after, as for any session.
 # Claude Code is signed in to the person's own plan: they did it once, by hand, on this machine
-# (scripts/setup/fleet-live-login.sh), in a volume mounted at $LIVE_CONFIG. No token of the master is used.
+# (scripts/setup/fleet-live-login.sh), in a volume every live session shares, mounted at the parent of $SIGN_IN: Claude Code
+# puts the lock under which it renews the sign-in beside that folder, where the other sessions see it. What this session
+# remembers is in $LIVE_CONFIG, its own. No token of the master is used.
 LIVE_CONFIG="$AGENT_HOME/.claude"
+SIGN_IN="$AGENT_HOME/.signin/claude"
+signed=(CLAUDE_CONFIG_DIR="$LIVE_CONFIG" CLAUDE_SECURESTORAGE_CONFIG_DIR="$SIGN_IN")
 LIVE_STEP="${TALIXIO_CODE_LIVE_STEP:-5}"   # seconds between two looks at whether the session is idle
 LIVE_START="${TALIXIO_CODE_LIVE_START:-300}"   # seconds Claude Code has to take up the task: past them, a question holds its screen
 LIVE_BEAT="${TALIXIO_CODE_LIVE_BEAT:-15}"   # seconds between two « at work » on the board, which also bring a stop asked there
 PASTE="${TALIXIO_CODE_LIVE_PASTE:-1}"      # seconds Claude Code has to take in a pasted text before Enter
+LIVE_SILENCE="${TALIXIO_CODE_LIVE_SILENCE:-300}"   # seconds a changed sign-in is waited for when Claude's server does not say whose it is
 TALKS_DAYS=365   # how long a companion's conversations are kept
 MANAGED="${TALIXIO_CODE_MANAGED:-/etc/claude-code/managed-settings.json}"
 live_ended=""
+sign_in_seen=""; doubt=""; silent=""; ask_again=0   # see live_owned
+OTHER_ACCOUNT="the Claude sign-in on the sessions machine is not the owner's any more, or cannot be read: a session may have replaced it. Run fleet-live-login.sh there, with --forget first"
 asked_at=""; stopped_at=""; waiter=""; typed=""; busy=1; beat=0; live_stop=""
 UUID='^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
 
 # keep_talks: the image has Claude Code drop conversations after a day; a companion's are its memory
 keep_talks() { sed -i "s/\"cleanupPeriodDays\": *[0-9]*/\"cleanupPeriodDays\": $TALKS_DAYS/" "$MANAGED"; }
 
-# Says why the session cannot start, or nothing.
+# live_ready: sets $why when the session cannot start, and $sign_in_seen: the sign-in found to be the person's.
 live_ready() {
-    [ -d "$LIVE_CONFIG" ] || { echo "no sign-in volume is mounted"; return; }
-    as_agent CLAUDE_CONFIG_DIR="$LIVE_CONFIG" node "$LIB/live-login.js" "$LIVE_CONFIG" "$W" ${companion:+keep} 2>/dev/null \
-        || { echo "the sign-in volume could not be prepared"; return; }
-    as_agent CLAUDE_CONFIG_DIR="$LIVE_CONFIG" timeout 30 claude auth status 2>/dev/null | grep -q '"authMethod": *"claude.ai"' \
-        || echo "Claude Code is not signed in for this project, or its sign-in has ended: on the sessions machine, run fleet-live-login.sh $project"
+    why=""
+    [ -d "$SIGN_IN" ] || { why="no sign-in is mounted"; return; }
+    # what any session may have left there is read within a time: a pipe instead of a file would never end
+    as_agent timeout --kill-after=1 20 node "$LIB/live-login.js" "$LIVE_CONFIG" "$W" "$SIGN_IN" ${companion:+keep} 2>/dev/null \
+        || { why="the session's settings could not be prepared"; return; }
+    as_agent "${signed[@]}" timeout --kill-after=1 30 claude auth status 2>/dev/null | grep -q '"authMethod": *"claude.ai"' \
+        || { why="Claude Code is not signed in, or its sign-in has ended: on the sessions machine, run fleet-live-login.sh"; return; }
+    as_agent TALIXIO_CODE_LIB="$LIB" TALIXIO_CODE_CLAUDE_API="${TALIXIO_CODE_CLAUDE_API:-}" sh "$LIB/account.sh" "$SIGN_IN" >/dev/null 2>&1 \
+        || { why="Claude's server did not say whose the sign-in is: try again, and if it lasts, run fleet-live-login.sh on the sessions machine"; return; }
+    local now
+    now="$(sign_in_now)"
+    [ "$(whose "$now")" = "$account" ] && [ -n "$account" ] && sign_in_seen="$now" || why="$OTHER_ACCOUNT"
+}
+
+# sign_in_now: the shared sign-in as it stands, on one line; nothing when it is not one that can be read
+sign_in_now() { as_agent sh "$LIB/account.sh" "$SIGN_IN" read 2>/dev/null | base64 -w 0; }
+# whose <sign-in>: the account Claude's server gives it (account.js, and its exit codes)
+whose() { base64 -d <<< "$1" | node "$LIB/account.js" 2>/dev/null; }
+
+# live_owned: false once the shared sign-in is not known to be the person's: another session may have changed it while this
+# one runs, and Claude Code would take it up. Asked again each time it changes, which its renewals do, and only then: the
+# one already found good stays so when its access ends. What cannot be read, or is refused, gets a second look, as
+# a renewal may be under way; a server that does not answer gets a few minutes.
+live_owned() {
+    local now owner code
+    now="$(sign_in_now)"
+    if [ "$now" = "$sign_in_seen" ]; then doubt=""; silent=""; return 0; fi
+    [ "$SECONDS" -ge "$ask_again" ] || return 0
+    owner="$(whose "$now")"; code=$?
+    case "$code" in
+        0) [ "$owner" = "$account" ] || return 1
+           sign_in_seen="$now"; doubt=""; silent="" ;;
+        2) [ -z "$doubt" ] || return 1
+           doubt=1 ;;
+        *) silent="${silent:-$SECONDS}"; ask_again=$((SECONDS + LIVE_BEAT))
+           [ $((SECONDS - silent)) -lt "$LIVE_SILENCE" ] || return 1 ;;
+    esac
 }
 
 # True once Claude has answered and nobody has written to it for $1 minutes (0: never). The notes are the agent's: read as it.
@@ -83,16 +122,14 @@ live_answered() {
     live_told=1
 }
 
-# live_asked: a message was given to Claude Code: the board shows it, unless it came from there or is the brief
+# live_asked: a message was given to Claude Code: the board shows it, unless it came from there (it already has it) or is the brief
 live_asked() {
-    local first="$1"
-    busy=1; beat=$SECONDS; live_told=""
+    local first="$1" from_there="$typed"
+    busy=1; beat=$SECONDS; live_told=""; typed=""
     stop_waiting
-    [ -n "$boardurl" ] && [ -z "$first" ] || { typed=""; return 0; }
-    : > "$S/live-prompt"
-    [ -n "$typed" ] || as_agent sh -c 'head -c 200000 "$HOME/live/asked"' 2>/dev/null \
+    [ -n "$boardurl" ] && [ -z "$first" ] && [ -z "$from_there" ] || return 0
+    as_agent sh -c 'head -c 200000 "$HOME/live/asked"' 2>/dev/null \
         | node -e 'let s = ""; process.stdin.on("data", (d) => { s += d; }).on("end", () => { try { process.stdout.write(String(JSON.parse(s).prompt || "")); } catch { /* shown without its text */ } })' > "$S/live-prompt"
-    typed=""
     board event UserPromptSubmit "$S/live-prompt" >/dev/null
 }
 
@@ -144,7 +181,7 @@ live_run() {
     mkfifo -m 600 "$S/keys"; exec 8<>"$S/keys"
     # what Claude Code is told goes through variables the shell drops before it starts: nothing to quote
     timeout --kill-after=30 "${minutes}m" setpriv --reuid="$AGENT_UID" --regid="$AGENT_UID" --clear-groups --inh-caps=-all --bounding-set=-all \
-        env -i HOME="$AGENT_HOME" CLAUDE_CONFIG_DIR="$LIVE_CONFIG" PATH="$PATH" LANG=C.UTF-8 TERM=xterm-256color SHELL=/bin/sh DISABLE_AUTOUPDATER=1 "${tools[@]}" "${proxy[@]}" \
+        env -i HOME="$AGENT_HOME" "${signed[@]}" PATH="$PATH" LANG=C.UTF-8 TERM=xterm-256color SHELL=/bin/sh DISABLE_AUTOUPDATER=1 "${tools[@]}" "${proxy[@]}" \
         L_DIR="$W" L_NAME="$name" L_RULES="$rules" L_SETTINGS="$LIB/live-settings.json" L_GO_ON="$go_on" L_TASK="Your task:
 
 $(cat "$S/brief.md")" \
@@ -158,11 +195,13 @@ $(cat "$S/brief.md")" \
     while kill -0 "$pid" 2>/dev/null; do
         sleep "$LIVE_STEP"
         if [ "$SECONDS" -ge "$deadline" ]; then end_turn "$pid"; break; fi
-        if ! live_look; then stopped=1; live_ended="stopped from the agent board"; end_turn "$pid"; break; fi
+        if ! live_owned; then live_ended="$OTHER_ACCOUNT"; say "$OTHER_ACCOUNT"; end_turn "$pid"; break; fi
+        if ! live_look; then stopped=1; live_ended="$ASKED"; end_turn "$pid"; break; fi
+        if asked_to_end; then live_ended="$ASKED"; end_turn "$pid"; break; fi
         if live_idle "$idle"; then live_ended="ended after $idle minutes without a message"; end_turn "$pid"; break; fi
         [ -n "$started" ] || ! live_started || started=1
         if [ -z "$started" ] && [ $((SECONDS - since)) -ge "$LIVE_START" ]; then
-            say "Claude Code did not take up the task: a question may hold its screen (below); fleet-live-login.sh $project answers it once"
+            say "Claude Code did not take up the task: a question may hold its screen (below); fleet-live-login.sh answers it once"
             end_turn "$pid"; break
         fi
     done

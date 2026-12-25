@@ -27,6 +27,7 @@ pub mod protocol;
 pub mod releases;
 pub mod schedule;
 pub mod secrets;
+pub mod sessions;
 pub mod shelf;
 pub mod staffing;
 pub mod succession;

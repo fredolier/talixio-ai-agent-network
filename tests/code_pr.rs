@@ -81,7 +81,7 @@ fn a_session_opens_its_pull_request_on_the_default_branch_with_roots_token() {
     if !node() { return; }
     let (port, seen) = fake_github(|request| match request {
         r if r.starts_with("GET /repos/acme/app/pulls?") => (200, "[]".into()),
-        r if r.starts_with("GET /repos/acme/app ") => (200, r#"{"default_branch":"main"}"#.into()),
+        r if r.starts_with("GET /repos/acme/app ") => (200, r#"{"default_branch":"main","private":true}"#.into()),
         r if r.starts_with("POST /repos/acme/app/pulls ") => (201, r#"{"html_url":"https://github.com/acme/app/pull/7"}"#.into()),
         _ => (404, "{}".into()),
     });
@@ -95,6 +95,26 @@ fn a_session_opens_its_pull_request_on_the_default_branch_with_roots_token() {
     assert!(post.contains("\"draft\":true") && post.contains("Added the button and its test.") && post.contains("Review and merge stay a person"), "{post}");
     // nothing that merges, closes or changes a pull request
     assert!(!seen.iter().any(|h| h.starts_with("PUT") || h.starts_with("PATCH") || h.starts_with("DELETE") || h.contains("/merge")), "{seen:#?}");
+}
+
+/// What a person asked, and what was answered, is not for everybody who can read a public repository.
+#[test]
+fn a_repository_that_is_not_private_never_shows_what_was_asked() {
+    if !node() { return; }
+    let (port, seen) = fake_github(|request| match request {
+        r if r.starts_with("POST ") => (201, r#"{"html_url":"https://github.com/acme/app/pull/7","web_url":"https://gitlab.com/x"}"#.into()),
+        r if r.contains("state=open") => (200, "[]".into()),
+        r if r.starts_with("GET /api/v4/") => (200, r#"{"default_branch":"main","visibility":"internal"}"#.into()),
+        r if r.starts_with("GET /repos/acme/app ") => (200, r#"{"default_branch":"main","private":false}"#.into()),
+        _ => (404, "{}".into()),
+    });
+    assert!(run(port, "fleet/export", "draft").contains("/pull/7"));
+    assert!(run_gitlab(port, "fleet/export", "# Add the export\n").contains("gitlab.com/x"));
+    let posts: Vec<String> = seen.lock().unwrap().iter().filter(|h| h.starts_with("POST ")).cloned().collect();
+    assert_eq!(posts.len(), 2);
+    for post in &posts {
+        assert!(post.contains("fleet/export\"") && !post.contains("Add the") && !post.contains("Added the button") && !post.contains("Done."), "{post}");
+    }
 }
 
 #[test]
@@ -144,7 +164,7 @@ fn a_client_session_on_gitlab_opens_a_draft_merge_request_titled_from_the_brief(
     if !node() { return; }
     let (port, seen) = fake_github(|request| match request {
         r if r.starts_with("GET /api/v4/projects/talixio%2Fclients%2Fa/merge_requests?state=opened&source_branch=fleet%2Fexport-2026-12-18 ") => (200, "[]".into()),
-        r if r.starts_with("GET /api/v4/projects/talixio%2Fclients%2Fa ") => (200, r#"{"default_branch":"develop"}"#.into()),
+        r if r.starts_with("GET /api/v4/projects/talixio%2Fclients%2Fa ") => (200, r#"{"default_branch":"develop","visibility":"private"}"#.into()),
         r if r.starts_with("POST /api/v4/projects/talixio%2Fclients%2Fa/merge_requests ") => (201, r#"{"web_url":"https://gitlab.com/talixio/clients/a/-/merge_requests/3"}"#.into()),
         _ => (404, "{}".into()),
     });

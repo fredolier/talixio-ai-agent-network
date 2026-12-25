@@ -1818,11 +1818,32 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Écartés : le mode serveur de Remote Control (d'autres sessions s'y ouvriraient sans passer par la flotte, et une session arrêtée ne s'y
       reprend que quatre heures) ; garder tout le dossier de Claude Code (un crochet ou un serveur MCP planté y survivrait) ;
       relancer tout seul après un redémarrage de la machine (à faire plus tard).
-    - Limites : jamais essayé avec une vraie connexion ni la vraie appli ; les autres branches ne se rafraîchissent qu'au démarrage ;
+    - Essayé le 2026-12-25 par Fred sur un projet sans enjeu : vraie connexion, vraie appli, vrai Docker, réponse depuis l'assistant,
+      arrêt depuis l'assistant, conversation reprise à la même adresse. Deux défauts corrigés en v0.69.1 (paquet `code` v20) : un
+      crochet en échec faisait jeter le message de la personne pendant la connexion ; une réponse du tableau lui était annoncée
+      une seconde fois, vide.
+    - Limites : pas d'arrêt possible par la flotte elle-même ; les autres branches ne se rafraîchissent qu'au démarrage ;
       un compagnon par projet ; aucun autre service que PostgreSQL à côté de la session.
     - PostgreSQL dans l'image (paquet Debian) : le premier projet ne pouvait pas passer ses tests sans base. `postgres-start` la
       lance sans droits, sans mot de passe, sur la boucle locale du conteneur ; elle part avec lui.
     - Revue de sécurité : cinquante-deuxième passe, section 7.
+93. **Une session à la demande, sans aucun geste par projet** (2026-12-25, v0.71.0, paquet `code` v21). Demandé par Fred après le
+    premier essai du compagnon, réussi mais trop manuel : dire « lance-moi une session pour tel projet », en remote, autant qu'il
+    en veut, plusieurs par projet, sans clavier ni connexion.
+    - Une seule connexion Claude pour toutes les sessions `live` (volume `talixio-code-login`), au lieu d'une par projet. Celle
+      déjà faite pour un projet y est déplacée toute seule.
+    - Une ligne `nom=https://<forge>/<compte>/*|companion|pr=draft` ouvre tous les dépôts où le jeton peut écrire. Un dépôt qui a sa
+      propre ligne en garde les règles. `worker` est refusé sur un compte entier.
+    - Règle `companion` : autant de sessions ouvertes que voulu, chacune avec son nom, sa branche `fleet/<nom>`, sa conversation, et
+      une branche de départ au choix. Plafond : la mémoire de la machine, moins un gigaoctet.
+    - `code-stop` arrête une session depuis la flotte (manque dit en décision 92) ; `code-repos` liste les projets.
+    - `/api/sessions` : lister, lancer et arrêter sans modèle, donc tout de suite et sans jetons, avec les secrets du rôle `code/lead`.
+    - Registres de paquets habituels ajoutés d'office aux sessions `live` ; la forge jamais.
+    - Écartés : copier la connexion dans chaque session (la première qui la renouvelle rend les copies fausses) ; passer par le
+      modèle du maître (dix à trente secondes et une erreur possible pour un ordre simple) ; ouvrir GitHub aux sessions.
+    - Limites : pas essayé avec un vrai compte à plusieurs sessions ; pas de relance seule après un redémarrage ; la connexion se
+      refait dans un terminal quand elle expire ; une seule machine de sessions (répartition : après, dit par Fred).
+    - Revue de sécurité : cinquante-troisième passe, section 7.
 
 ## 5. Architecture
 
@@ -2097,6 +2118,29 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 | AH13 | Basse | Un maître qui se tait après le premier contrôle était mis à jour à l'aveugle. | ✅ Refusé quand personne ne regarde. Test. |
 | AH14 | Basse | Une version publiée entre les deux lectures faisait passer une réussite pour un échec. | ✅ La version choisie est celle qui est installée (`--only`). |
 | AH15 | Basse | Un texte du maître dans le journal faisait passer un échec pour « occupé », donc retenté chaque heure. | ✅ Dit par un fichier de root, plus par le journal. Test. |
+
+### Cinquante-troisième passe (2026-12-25) : une connexion pour tous, un compte entier, les sessions par l'API (décision 93)
+
+Passe de l'auteur (AL1 à AL10), puis relecture par une autre session, qui a rejoué les attaques (AL11 à AL16). Hypothèses : une session est retournée par ce qu'elle lit ; un jeton de l'API a fui.
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| AL1 | Haute | Une session retournée tient la connexion Claude commune : elle peut dépenser le forfait, lire les autres conversations du compte, l'abîmer pour toutes. | 📌 Prix du choix de Fred (zéro geste par projet), dit dans le guide. Bornée : liste d'hôtes toujours posée, connecteurs et messages entre sessions coupés, jamais pour un projet `client`. `--forget` puis déconnexion du compte y met fin. Le remplacement de la connexion : AL11. |
+| AL2 | Haute | Le volume commun servirait à passer un crochet, un réglage ou des notes d'un projet à l'autre. | ✅ Une session n'en prend que la connexion et les réponses simples de la personne (`live-login.js`, liste fermée) ; un autre fichier posé là y reste, mais n'est jamais lu. Conversation et notes restent dans le volume de la session. Test. |
+| AL3 | Haute | Un compte entier ouvre aussi les dépôts de clients. | ✅ La ligne d'un dépôt passe avant celle du compte, par son adresse, quel que soit le nom demandé. Test. 📌 Un dépôt de client sans ligne serait ouvert : dit dans le guide et dans `fleet.env.example`. |
+| AL4 | Moyenne | `worker` sur un compte entier laisserait un agent porter le code d'un projet dans un autre. | ✅ Refusé. Test. |
+| AL5 | Moyenne | Un seul jeton git pour tout : pris sur la machine, il écrit partout. | ✅ Il n'est jamais à portée de Claude Code (root seul) et ne pousse que `fleet/*`. 📌 Jeton limité et branches principales protégées : conseillés dans le guide. |
+| AL6 | Moyenne | `POST /api/sessions` lancerait autre chose, ou glisserait une option. | ✅ Quatre commandes fixes, noms et branches contrôlés, mission en fichier privé effacé après, longueur bornée. Tests. |
+| AL7 | Moyenne | Un jeton de lecture ouvrirait des sessions. | ✅ Portée `message` exigée pour lancer et arrêter. Test avec un vrai maître. |
+| AL8 | Moyenne | Un message d'erreur de la commande rendrait un secret. | ✅ Même masquage que l'outil des agents ; seule la dernière ligne sort. Test. |
+| AL9 | Basse | Trop de sessions ouvertes rempliraient la machine. | ✅ Plafond selon sa mémoire. Test. |
+| AL10 | Basse | Le nom d'un dépôt ou d'une branche rendu par la forge serait lu comme une option ou une ligne de plus. | ✅ Formes strictes, le reste est écarté. Test. |
+| AL11 | Haute | Une session retournée remplace la connexion commune par celle d'un autre compte : les suivantes s'ouvraient dans l'appli de l'attaquant, qui les pilotait. | ✅ Le compte est demandé au serveur de Claude (`account.js`), pas au dossier. La personne le confirme dans `fleet-live-login.sh` ; il est noté dans un volume qu'aucune session ne monte. Vérifié avant de cloner, puis à chaque changement de la connexion ; un autre compte arrête la session, un compte inconnu n'en ouvre aucune. Ce qui ne se lit pas (trop long, tuyau, refusé, sans réponse cinq minutes) l'arrête aussi : relevé à la seconde relecture. Tests, répétition CI. 📌 Quelques secondes entre le remplacement et l'arrêt ; une connexion d'avant la 0.71.0 est crue une fois, au déplacement. L'adresse `/api/oauth/profile` est celle de Claude Code, pas une API documentée : si elle change, plus rien ne s'ouvre. |
+| AL12 | Moyenne | La règle `client` se perdait quand l'adresse différait (dépôt renommé, `:443`, `www.`, `//`). | ✅ Une seule forme d'adresse, puis le numéro du dépôt chez la forge ; une ligne `client` ou `europe` introuvable ferme tout. Tests. 📌 Un nouveau dépôt créé sous l'ancien nom prend la ligne : la corriger après un renommage. |
+| AL13 | Moyenne | Les hôtes ouverts d'office permettent d'écrire dehors (publication d'un paquet, adresse demandée au relais de Go). | ✅ `crates.io` et Go retirés. 📌 npm et PyPI restent, avec un jeton planté : dit dans le guide. |
+| AL14 | Moyenne | La demande de fusion montrait la mission et la réponse, dans un dépôt public aussi. | ✅ Seulement si la forge dit le dépôt privé ; sinon le nom de la branche. Test. |
+| AL15 | Info | La CI de chaque dépôt ouvert tourne sur `fleet/*` avec ses secrets. | 📌 Rappelé dans le guide, au point du compte entier. |
+| AL16 | Basse | AL2 disait que le volume commun était nettoyé. | ✅ Texte corrigé. |
 
 ### Cinquante-deuxième passe (2026-12-25) : le compagnon d'un projet et les jetons par forge (décision 92)
 

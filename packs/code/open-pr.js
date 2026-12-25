@@ -1,7 +1,7 @@
 // Opens (or finds) the pull request of a code session's branch: on GitHub, or a merge request on GitLab (FORGE=gitlab).
 // Run by session.sh as root after the push, with root's token: Claude Code never runs this nor sees the token.
 // It never merges, never closes, never pushes: one GET for an open pull request of the branch, one GET for the
-// default branch, one POST to open it. Prints one line: "pull request: <url>" or "pull request: not opened (...)".
+// default branch and whether it is private, one POST to open it. Prints one line: "pull request: <url>" or "pull request: not opened (...)".
 // Environment: FORGE (github|gitlab), OWNER and REPO (GitHub) or PROJECT (GitLab, group/…/name), BRANCH,
 // DRAFT (draft|ready), TOKEN_FILE, BRIEF, ANSWER, API.
 // BASE: the branch it asks to be merged into, empty: the default branch.
@@ -36,10 +36,12 @@ const CLIENT_RULE = "This repository belongs to a client of the operator.";
   if (info.default_branch === e.BRANCH) return console.log("pull request: not opened (the branch is the default branch)");
   const base = e.BASE || info.default_branch;
   if (base === e.BRANCH) return console.log("pull request: not opened (the branch is the one to merge into)");
+  // what was asked and answered is only for those who can already read the repository
+  const closed = gitlab ? info.visibility === "private" : info.private === true;
   let brief = "";
-  try { brief = fs.readFileSync(e.BRIEF, "utf8").split("\n").map(l => l.trim()).find(l => l && !l.startsWith(CLIENT_RULE)) || ""; } catch {}
+  if (closed) try { brief = fs.readFileSync(e.BRIEF, "utf8").split("\n").map(l => l.trim()).find(l => l && !l.startsWith(CLIENT_RULE)) || ""; } catch {}
   let answer = "";
-  try { answer = String(JSON.parse(fs.readFileSync(e.ANSWER, "utf8")).result || ""); } catch {}
+  if (closed) try { answer = String(JSON.parse(fs.readFileSync(e.ANSWER, "utf8")).result || ""); } catch {}
   const body = (answer ? answer.slice(0, 6000) + "\n\n" : "") +
     "---\nOpened by a Talixio Agent Network code session (branch `" + e.BRANCH + "`). Review and merge stay a person\u2019s.";
   const title = (brief.replace(/^#+\s*/, "") || e.BRANCH).slice(0, 120);

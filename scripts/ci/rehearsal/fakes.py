@@ -217,6 +217,8 @@ class Forge(BaseHTTPRequestHandler):
             event("forge.api_unauthenticated", path=path)
             return self.reply(401, {"message": "401 Unauthorized"})
         repo = "/api/v4/projects/" + urllib.parse.quote(PROJECT, safe="")
+        if path == "/api/v4/projects" and self.command == "GET":
+            return self.reply(200, [{"id": 7, "path_with_namespace": PROJECT, "last_activity_at": "2026-12-25T10:00:00Z"}])
         if path == repo and self.command == "GET":
             return self.reply(200, {"id": 7, "path_with_namespace": PROJECT, "default_branch": "main"})
         if path == repo + "/repository/branches/main" and self.command == "GET":

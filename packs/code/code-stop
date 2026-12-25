@@ -1,0 +1,23 @@
+#!/bin/bash
+# Ends a code session as its « Stop » on the assistant's board would: Claude Code stops, what it committed or left is
+# pushed to its branch. A session that stays open keeps its conversation and its notes for the next time.
+# Usage: code-stop <session id>
+ME=code-stop
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+[ $# -eq 1 ] || die "usage: code-stop <session id>"
+session_id "$1"
+name="talixio-code-$1"
+STOP_SECONDS=100   # to stop Claude Code and push: past them the container is stopped as it is
+state() { docker inspect --format '{{.State.Status}}' "$name" 2>/dev/null; }
+now="$(state)" || die "no session $1 on $where"
+case "$now" in running) ;; created | restarting | paused) die "session $1 is $now: try again in a moment" ;; *) echo "session $1 had already ended: read it with code-result $1"; exit 0 ;; esac
+docker exec "$name" touch /run/talixio/end 2>"$work/err" || die "the session could not be told to end: $(tail -n 1 "$work/err" | cut -c1-200 | plain)"
+end=$((SECONDS + ${TALIXIO_CODE_STOP:-$STOP_SECONDS}))
+while now="$(state)" && [ "$now" = running ]; do
+    if [ "$SECONDS" -ge "$end" ]; then
+        docker stop --time 10 "$name" >/dev/null 2>&1 || die "session $1 does not stop: this is for the operator"
+        echo "session $1 did not end by itself and was cut: what it had not pushed is lost"; exit 0
+    fi
+    sleep 1
+done
+echo "session $1 stopped. $(docker logs "$name" 2>&1 | grep '^outcome: ' | tail -n 1 | cut -c1-300 | plain)"

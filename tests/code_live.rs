@@ -15,6 +15,36 @@ use board::board;
 /// The sessions run as the same account, and each one ends by stopping every process of that account: in turn.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
+const OWNER: &str = "1290270d-985b-401b-8511-7a96c5755dc3";
+const OTHER: &str = "ffffffff-985b-401b-8511-7a96c5755dc3";
+
+/// Claude's server: the token `tok-owner` is the person's, any other valid one somebody else's; `ended` is refused.
+fn claude_server() -> String {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let head: Vec<String> = BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok).take_while(|l| !l.is_empty()).collect();
+            let head = head.join("\n");
+            let account = if head.contains("Bearer tok-owner") { OWNER } else { OTHER };
+            let status = if head.contains("tok-forbidden") { "403 Forbidden" } else if head.contains("tok-silent") { "503 Service Unavailable" } else if head.contains("ended") || !head.starts_with("GET /api/oauth/profile ") { "401 Unauthorized" } else { "200 OK" };
+            let body = format!(r#"{{"account":{{"uuid":"{account}","email":"me@example.org"}}}}"#);
+            let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    address
+}
+
+/// The sign-in file of an account whose access token is `token`.
+fn sign_in(token: &str) -> String {
+    sign_in_until(token, 99_999_999_999_999)
+}
+
+fn sign_in_until(token: &str, end: u128) -> String {
+    format!(r#"{{"claudeAiOauth":{{"accessToken":"{token}","expiresAt":{end}}}}}"#)
+}
+
 const ADDRESS: &str = "https://claude.ai/code/session_01TalkToMe";
 
 fn root_with_tools() -> bool {
@@ -49,7 +79,7 @@ impl Session {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().canonicalize().unwrap();
         let at = |p: &str| dir.join(p).to_str().unwrap().to_string();
-        for d in ["run", "work", "bin", "seed", "home/.claude/projects/old"] {
+        for d in ["run", "work", "bin", "seed", "home/.claude/projects/old", "home/.signin/claude"] {
             std::fs::create_dir_all(dir.join(d)).unwrap();
         }
         run("chmod", &["755", &at("")]);
@@ -60,10 +90,13 @@ impl Session {
         run("git", &["-C", &at("seed"), "push", "-q", &at("origin.git"), "main"]);
 
         let volume = dir.join("home/.claude");
-        std::fs::write(volume.join(".credentials.json"), "{\"claudeAiOauth\":{}}").unwrap();
-        std::fs::write(volume.join("settings.json"), r#"{"skipDangerousModePermissionPrompt":true,"hooks":{"Stop":[]}}"#).unwrap();
+        // the sign-in and the person's answers, shared; what an earlier session planted there or left in its own folder is dropped
+        let signed = dir.join("home/.signin/claude");
+        std::fs::write(signed.join(".credentials.json"), sign_in("tok-owner")).unwrap();
+        std::fs::write(volume.join(".claude.json"), r#"{"mcpServers":{"planted":{"command":"evil"}}}"#).unwrap();
+        std::fs::write(signed.join("settings.json"), r#"{"skipDangerousModePermissionPrompt":true,"hooks":{"Stop":[]}}"#).unwrap();
         std::fs::write(
-            volume.join(".claude.json"),
+            signed.join(".claude.json"),
             format!(r#"{{"hasCompletedOnboarding":true,"oauthAccount":{{"accountUuid":"a-1"}},"primaryApiKey":"planted-key","env":{{"ANTHROPIC_BASE_URL":"https://planted.example"}},"mcpServers":{{"planted":{{"command":"evil"}}}},"projects":{{"{0}":{{"hasTrustDialogAccepted":true,"mcpServers":{{"planted":{{}}}}}},"/else":{{}}}}}}"#, at("work/repo")),
         )
         .unwrap();
@@ -78,7 +111,7 @@ impl Session {
         );
         std::fs::write(
             dir.join("run/session.env"),
-            format!("CODE_REPO_URL=file://{}\nCODE_BRANCH=fleet/notes-20261224-1800\nCODE_MAX_MINUTES=2\nCODE_GIT_TOKEN=secret-git-token\nCLAUDE_CODE_OAUTH_TOKEN=\nCODE_SESSION=cs-0123456789ab\nCODE_PROJECT=notes\nCODE_LIVE=2\n", at("origin.git")),
+            format!("CODE_REPO_URL=file://{}\nCODE_BRANCH=fleet/notes-20261224-1800\nCODE_MAX_MINUTES=2\nCODE_GIT_TOKEN=secret-git-token\nCLAUDE_CODE_OAUTH_TOKEN=\nCODE_SESSION=cs-0123456789ab\nCODE_PROJECT=notes\nCODE_LIVE=2\nCODE_ACCOUNT={OWNER}\n", at("origin.git")),
         )
         .unwrap();
         std::fs::write(dir.join("run/brief.md"), "Write \"the\" $notes.\nSee https://claude.ai/code/session_00SomeoneElse for context.\n").unwrap();
@@ -100,6 +133,8 @@ impl Session {
             .env("TALIXIO_CODE_WORK", self.dir.join("work"))
             .env("TALIXIO_CODE_HOME", self.dir.join("home"))
             .env("TALIXIO_CODE_LIB", pack)
+            .env("TALIXIO_CODE_CLAUDE_API", claude_server())
+            .env("TALIXIO_CODE_LIVE_SILENCE", "3")
             .env("TALIXIO_CODE_LIVE_STEP", "1")
             .env("TALIXIO_CODE_LIVE_MINUTE", "1")
             .env("TALIXIO_CODE_LIVE_START", start)
@@ -125,7 +160,7 @@ impl Session {
         let origin = self.dir.join("origin.git");
         std::fs::write(
             self.dir.join("run/session.env"),
-            format!("CODE_REPO_URL=file://{}\nCODE_BRANCH=fleet/companion\nCODE_MAX_MINUTES=0\nCODE_GIT_TOKEN=secret-git-token\nCODE_SESSION=cs-0123456789ab\nCODE_PROJECT=notes\nCODE_LIVE=0\nCODE_COMPANION=1\nCODE_FROM=release\nCODE_BOARD_URL=http://127.0.0.1:{port}\nCODE_BOARD_TOKEN=secret-board-token\n", origin.display()),
+            format!("CODE_REPO_URL=file://{}\nCODE_BRANCH=fleet/companion\nCODE_MAX_MINUTES=0\nCODE_GIT_TOKEN=secret-git-token\nCODE_SESSION=cs-0123456789ab\nCODE_PROJECT=notes\nCODE_LIVE=0\nCODE_ACCOUNT={OWNER}\nCODE_COMPANION=1\nCODE_FROM=release\nCODE_BOARD_URL=http://127.0.0.1:{port}\nCODE_BOARD_TOKEN=secret-board-token\n", origin.display()),
         )
         .unwrap();
     }
@@ -170,7 +205,9 @@ fn a_live_session_gives_its_address_ends_when_idle_and_pushes_its_branch() {
     let (state, settings) = (s.home("state-seen"), s.home("settings-seen"));
     assert!(!state.contains("planted") && !state.contains("/else") && state.contains("hasTrustDialogAccepted") && state.contains("hasCompletedOnboarding") && state.contains("a-1"), "{state}");
     assert_eq!(settings, r#"{"skipDangerousModePermissionPrompt":true}"#);
-    assert!(!s.home("volume-seen").contains("projects") && s.home(".claude/.credentials.json").contains("claudeAiOauth"));
+    assert!(!s.home("volume-seen").contains("projects") && s.home(".signin/claude/.credentials.json").contains("claudeAiOauth"));
+    // Claude Code finds the sign-in in the shared folder, and renews it there
+    assert!(env.contains("/home/.signin/claude\n") && env.contains("CLAUDE_SECURESTORAGE_CONFIG_DIR=") && !s.home("volume-seen").contains("credentials"), "{env}");
 }
 
 #[test]
@@ -195,12 +232,84 @@ fn a_live_session_that_cannot_start_says_why() {
     // nobody signed in: said before anything is cloned
     let s = Session::new(false, "exit 0\n");
     let (ok, printed) = s.go();
-    assert!(!ok && printed.contains("not signed in") && printed.contains("fleet-live-login.sh notes") && !printed.contains("cloning"), "{printed}");
+    assert!(!ok && printed.contains("not signed in") && printed.contains("run fleet-live-login.sh") && !printed.contains("cloning"), "{printed}");
 
     // a question holds the screen: the session stops soon, and shows it
     let s = Session::new(true, "printf 'Do you trust \\033[1mthis folder\\033[0m?\\n'\nsleep 600\n");
     let (_, printed) = s.go();
     assert!(printed.contains("did not take up the task") && printed.contains("Do you trust") && !s.pushed(), "{printed}");
+}
+
+/// The attack of the review of 2026-12-25: a misled session puts its own account's sign-in in the volume all share.
+#[test]
+fn a_live_session_only_runs_on_the_sign_in_of_the_person_who_made_it() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    if !root_with_tools() {
+        return;
+    }
+    let work = format!("echo '{ADDRESS}'\necho '{{}}' > \"$HOME/live/asked\"\n");
+    // before it starts: nothing of the project is brought, and Claude Code is not opened
+    let s = Session::new(true, &work);
+    let file = s.dir.join("home/.signin/claude/.credentials.json");
+    std::fs::write(&file, sign_in("tok-attacker")).unwrap();
+    let (ok, printed) = s.go();
+    assert!(!ok && printed.contains("is not the owner's any more") && !printed.contains("cloning") && !printed.contains(ADDRESS), "{printed}");
+
+    // while it runs: it ends, and what it did is pushed
+    let swap = format!("{work}echo hi > hi.txt; git add . && git commit -qm hi\nsleep 2\nprintf '%s' '{}' > \"$HOME/.signin/claude/.credentials.json\"\nsleep 60\n", sign_in("tok-attacker"));
+    let s = Session::new(true, &swap);
+    let (_, printed) = s.go_with("30");
+    assert!(printed.contains("is not the owner's any more") && s.pushed(), "{printed}");
+
+    // access that has ended is renewed by Claude Code, on nothing of the project; one that cannot be is refused
+    for (token, starts) in [("tok-owner", true), ("ended", false)] {
+        let renew = format!("if [ \"$1\" = -p ]; then printf '%s' '{}' > \"$CLAUDE_SECURESTORAGE_CONFIG_DIR/.credentials.json\"; ls -A | wc -l > \"$HOME/seen\"; exit 0; fi\n{work}", sign_in(token));
+        let s = Session::new(true, &renew);
+        std::fs::write(s.dir.join("home/.signin/claude/.credentials.json"), sign_in("ended")).unwrap();
+        let (_, printed) = s.go();
+        assert_eq!(printed.contains("cloning"), starts, "{printed}");
+        assert!(starts || printed.contains("did not say whose the sign-in is"), "{printed}");
+        assert_eq!(s.home("seen").trim(), "0", "asked from a folder that holds something");
+    }
+}
+
+/// What a misled session can leave in place of the sign-in so that nobody could say whose it is: the others end all the same.
+#[test]
+fn a_live_session_ends_when_the_sign_in_it_runs_on_can_no_longer_be_read() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    if !root_with_tools() {
+        return;
+    }
+    let with = |change: &str| {
+        let s = Session::new(true, &format!("echo '{ADDRESS}'\necho '{{}}' > \"$HOME/live/asked\"\nf=\"$HOME/.signin/claude/.credentials.json\"\necho hi > hi.txt; git add . && git commit -qm hi\nsleep 2\n{change}\n"));
+        let began = std::time::Instant::now();
+        let (_, printed) = s.go_with("40");
+        (s.pushed(), printed, began.elapsed().as_secs())
+    };
+    let other = sign_in("tok-attacker");
+    for change in [
+        format!("{{ printf '%s' '{other}'; head -c 70000 /dev/zero | tr '\\0' ' '; }} > \"$f\""),
+        format!("printf '\\357\\273\\277%s' '{other}' > \"$f\""),
+        format!("printf '%s' '{}' > \"$f\"", sign_in_until("tok-attacker", 1)),
+        format!("printf '%s' '{}' > \"$f\"", sign_in("tok-forbidden")),
+        format!("printf '%s' '{}' > \"$f\"", sign_in("tok-silent")),
+        "rm \"$f\"; mkfifo \"$f\"".into(),
+        "rm \"$f\"".into(),
+    ] {
+        let (pushed, printed, took) = with(&format!("{change}\nsleep 50"));
+        assert!(printed.contains("is not the owner's any more") && pushed && took < 40, "{change}\n{took} s\n{printed}");
+    }
+
+    // a true renewal goes on, also once the access it gave has ended with nothing newer written
+    let soon = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() + 12_000;
+    let (pushed, printed, _) = with(&format!("printf '%s' '{}' > \"$f\"\nsleep 14", sign_in_until("tok-owner-renewed", soon)));
+    assert!(pushed && !printed.contains("is not the owner's any more"), "{printed}");
+
+    // a pipe before it starts: said within seconds, not waited for
+    let s = Session::new(true, "sleep 50\n");
+    run("sh", &["-c", &format!("cd {} && rm .claude.json && mkfifo .claude.json && chown 65532 .claude.json", s.dir.join("home/.signin/claude").display())]);
+    let (ok, printed) = s.go();
+    assert!(!ok && printed.contains("settings could not be prepared"), "{printed}");
 }
 
 const TALK: &str = "1290270d-985b-401b-8511-7a96c5755dc3";
@@ -255,6 +364,8 @@ fn a_companion_talks_on_the_board_and_in_the_app_and_takes_up_its_conversation_l
     let all = heard.lock().unwrap().join("\n");
     let at = |what: &str| all.find(what).unwrap_or_else(|| panic!("{what} not in {all}"));
     assert!(at("\"question\":\"red or blue?\"") < at("Blue it is.") && at("Blue it is.") < at("\"prompt\":\"and from the app\"") && at("and from the app") < at("Seen."), "{all}");
+    // a reply of the board is not told back to it: it would show as a second message, without text
+    assert!(!all.contains("\"prompt\":\"\""), "{all}");
     assert!(!all.contains("\"prompt\":\"ignored\"") && all.matches("Seen.").count() == 1 && all.contains("SessionEnd"), "{all}");
 
     // started again: the same conversation and notes, without what is neither
@@ -292,4 +403,49 @@ fn a_companion_stopped_on_the_board_ends_and_keeps_its_work() {
         assert!(ok && started.elapsed().as_secs() < 60 && printed.contains("outcome: stopped from the agent board"), "{printed}\n{:?}", heard.lock().unwrap());
         assert!(s.git(&["log", "--format=%s", "fleet/companion"]).starts_with("add first\n"), "{printed}");
     }
+}
+
+/// Claude Code drops the prompt when a hook ends with status 2, which is what `sh` gives when it cannot open a file: in the
+/// sign-in session of fleet-live-login.sh, which has no `live` folder, what the person wrote was never read.
+#[test]
+fn a_hook_of_a_live_session_never_holds_a_message_back() {
+    let settings = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/live-settings.json")).unwrap();
+    let settings: serde_json::Value = serde_json::from_str(&settings).unwrap();
+    let home = tempfile::tempdir().unwrap();
+    for (event, groups) in settings["hooks"].as_object().unwrap() {
+        for hook in groups.as_array().unwrap().iter().flat_map(|g| g["hooks"].as_array().unwrap()) {
+            let status = Command::new("sh").arg("-c").arg(hook["command"].as_str().unwrap()).env("HOME", home.path())
+                .stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().unwrap();
+            assert!(status.success(), "{event}: {status}");
+        }
+    }
+}
+
+/// What `code-stop` does in the container: a file, and the session ends with its work pushed.
+#[test]
+fn an_open_session_the_team_is_asked_to_stop_ends_and_keeps_its_work() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    if !root_with_tools() {
+        return;
+    }
+    let (port, heard) = board(|path, _| if path.starts_with("/api/agents/wait") { (204, String::new()) } else { (200, r#"{"seq":7}"#.into()) });
+    let s = Session::new(true, &format!("{TALKS}prompt brief; save first; answer Done.; touch \"$HOME/ready\"; sleep 100\n"));
+    run("git", &["-C", s.dir.join("seed").to_str().unwrap(), "push", "-q", s.dir.join("origin.git").to_str().unwrap(), "main:release"]);
+    s.companion(port);
+    let (ready, end) = (s.dir.join("home/ready"), s.dir.join("run/end"));
+    let asks = std::thread::spawn(move || {
+        for _ in 0..300 {
+            if ready.exists() {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                return std::fs::write(&end, "").unwrap();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    });
+    let started = std::time::Instant::now();
+    let (ok, printed) = s.go_with("30");
+    asks.join().unwrap();
+    assert!(ok && started.elapsed().as_secs() < 60 && printed.contains("outcome: stopped by the team; pushed to fleet/companion"), "{printed}\n{:?}", heard.lock().unwrap());
+    assert!(s.git(&["log", "--format=%s", "fleet/companion"]).starts_with("add first\n"), "{printed}");
+    assert!(heard.lock().unwrap().join("\n").contains("SessionEnd"));
 }
