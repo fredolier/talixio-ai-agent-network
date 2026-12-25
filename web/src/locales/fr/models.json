@@ -131,5 +131,21 @@
   "the address given by your account": "l'adresse donnée par votre compte",
   "/path/to/key-{id}": "/chemin/vers/cle-{id}",
   "Then add the alias to `models` in `[capabilities]`, and restart the master. An agent can use this model only if its parent grants it.": "Ajoutez ensuite l'alias à `models` dans `[capabilities]`, puis redémarrez le maître. Un agent ne peut utiliser ce modèle que si son parent le lui accorde.",
-  "A service model is counted in calls: without {setting} under `[capabilities.max_calls]`, no call is allowed.": "Un modèle de service se compte en appels : sans {setting} sous `[capabilities.max_calls]`, aucun appel n'est permis."
+  "A service model is counted in calls: without {setting} under `[capabilities.max_calls]`, no call is allowed.": "Un modèle de service se compte en appels : sans {setting} sous `[capabilities.max_calls]`, aucun appel n'est permis.",
+  "stops on {date}": "s'arrête le {date}",
+  "Models that stop": "Modèles qui s'arrêtent",
+  "It stops on {date}.": "Il s'arrête le {date}.",
+  "It is being retired.": "Son fournisseur le retire.",
+  "Replaced by {to}, equivalent.": "Remplacé par {to}, équivalent.",
+  "It stopped before anyone had chosen: {to} is used.": "Il s'est arrêté avant que quelqu'un choisisse : {to} est utilisé.",
+  "Replaced by {to}, your choice.": "Remplacé par {to}, votre choix.",
+  "You kept it.": "Vous l'avez gardé.",
+  "It will be replaced by {to} on {date}.": "Il sera remplacé par {to} le {date}.",
+  "Choose what replaces it.": "Choisissez par quoi le remplacer.",
+  "Nothing at this provider can replace it: enable another model below.": "Rien ne peut le remplacer chez ce fournisseur : activez un autre modèle ci-dessous.",
+  "The model inventory could not be read last time ({error}): its last answer stays in use.": "L'inventaire des modèles n'a pas pu être lu la dernière fois ({error}) : sa dernière réponse reste utilisée.",
+  "Replace {model} by": "Remplacer {model} par",
+  "Use this one": "Utiliser celui-ci",
+  "Go back to the old one": "Revenir à l'ancien",
+  "Keep it": "Le garder"
 }

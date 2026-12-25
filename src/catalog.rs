@@ -67,6 +67,9 @@ pub struct Model {
     pub estimated: bool,
     #[serde(default)]
     pub deprecated: bool,
+    /// The day the provider stops it, `YYYY-MM-DD`, when it is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends: Option<String>,
     /// Annoncé, pas encore proposé par le fournisseur ou par la pile qui le sert.
     #[serde(default)]
     pub soon: bool,
@@ -157,6 +160,9 @@ fn coherent(catalog: &Catalog) -> Result<(), String> {
         }
         if !catalog.provider.iter().any(|p| p.id == m.provider) {
             return Err(format!("modèle « {label} » : fournisseur « {} » inconnu", crate::clean(&m.provider, 40, false)));
+        }
+        if m.ends.is_some() && !m.deprecated {
+            return Err(format!("modèle « {label} » : `ends` va avec `deprecated`"));
         }
         if !(1..=10).contains(&m.rank) {
             return Err(format!("modèle « {label} » : `rank` va de 1 à 10"));
@@ -302,6 +308,28 @@ pub fn europe_at(host: &str) -> bool {
 
 pub fn provider(id: &str) -> Option<&'static Provider> {
     catalog().provider.iter().find(|p| p.id == id)
+}
+
+/// The provider that serves this machine, as the configuration names it (port included).
+pub fn provider_at(host: &str) -> Option<&'static Provider> {
+    catalog().provider.iter().find(|p| p.serves(host))
+}
+
+pub fn model(provider: &str, id: &str) -> Option<&'static Model> {
+    catalog().model.iter().find(|m| m.provider == provider && m.id.eq_ignore_ascii_case(id))
+}
+
+/// The models of the same provider and kind that do not stop, the closest in price first.
+pub fn alternatives(to: &Model) -> Vec<&'static Model> {
+    let gap = |m: &Model| m.price_out.zip(to.price_out).map_or(f64::MAX, |(a, b)| (a - b).abs());
+    let mut list: Vec<&Model> = catalog().model.iter().filter(|m| m.provider == to.provider && m.nature == to.nature && m.speech == to.speech && !m.deprecated && !m.soon).collect();
+    list.sort_by(|a, b| gap(a).total_cmp(&gap(b)));
+    list
+}
+
+/// The models a public inventory can know: those of a provider reached over the network.
+pub fn checkable() -> impl Iterator<Item = &'static Model> {
+    catalog().model.iter().filter(|m| !m.soon && provider(&m.provider).is_some_and(|p| p.trust != "L" && !p.cli()))
 }
 
 /// Comment déclarer ce modèle de ce fournisseur : `(famille d'API, nature, lit les images)`.
@@ -457,7 +485,7 @@ mod tests {
     use super::*;
 
     fn configured(alias: &str, model: &str, host: &str, has_key: bool) -> ModelInfo {
-        ModelInfo { alias: alias.into(), provider: "openai".into(), model: model.into(), host: host.into(), effort: None, max_tokens: None, has_key, nature: "llm".into(), vision: false }
+        ModelInfo { alias: alias.into(), provider: "openai".into(), model: model.into(), host: host.into(), effort: None, max_tokens: None, has_key, nature: "llm".into(), vision: false, replaces: None }
     }
 
     #[test]

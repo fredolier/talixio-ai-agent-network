@@ -283,7 +283,8 @@ rank = 9
 price_in = 1.25
 price_out = 10.0
 estimated = true
-deprecated = true # ends 2027-04-01
+deprecated = true
+ends = "2027-04-01"
 
 [[model]]
 name = "gpt-5.1-mini"
@@ -304,7 +305,8 @@ rank = 9
 price_in = 1.25
 price_out = 10.0
 estimated = true
-deprecated = true # ended 2026-12-01
+deprecated = true
+ends = "2026-12-01"
 
 [[model]]
 name = "gemini-2.5-flash"
@@ -315,7 +317,8 @@ rank = 7
 price_in = 0.3
 price_out = 2.5
 estimated = true
-deprecated = true # ended 2026-12-01
+deprecated = true
+ends = "2026-12-01"
 
 [[model]]
 name = "Mistral 5 Nano"
@@ -471,7 +474,8 @@ rank = 7
 price_in = 0.47
 price_out = 3.19
 estimated = true
-deprecated = true # ends 2027-02-10
+deprecated = true
+ends = "2027-02-10"
 
 [[model]]
 name = "Qwen3.6 35B"
@@ -492,7 +496,8 @@ rank = 7
 price_in = 0.74
 price_out = 0.74
 estimated = true
-deprecated = true # ends 2027-02-10
+deprecated = true
+ends = "2027-02-10"
 
 [[model]]
 name = "Mistral Small 3.2 24B"
@@ -533,7 +538,8 @@ rank = 7
 price_in = 1.01
 price_out = 1.01
 estimated = true
-deprecated = true # ends 2027-02-10
+deprecated = true
+ends = "2027-02-10"
 
 [[model]]
 name = "Qwen3 VL 30B"
@@ -594,7 +600,8 @@ rank = 8
 price_in = 0.27
 price_out = 1.09
 estimated = true
-deprecated = true # ends 2027-01-07
+deprecated = true
+ends = "2027-01-07"
 
 [[model]]
 name = "GLM 5.3 TL5 (until 2027-01-15)"
@@ -605,6 +612,8 @@ rank = 9
 price_in = 1.09
 price_out = 3.8
 estimated = true
+deprecated = true
+ends = "2027-01-15"
 
 [[model]]
 name = "GLM 5.3 754B"
@@ -751,7 +760,8 @@ rank = 8
 price_in = 0.28
 price_out = 0.42
 estimated = true
-deprecated = true # ended 2026-07-24
+deprecated = true
+ends = "2026-07-24"
 
 [[model]]
 name = "ElevenLabs v3"

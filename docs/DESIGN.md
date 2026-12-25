@@ -344,6 +344,17 @@ offers it without prior app registration. `model` and `[models]` are optional in
 configuration: without them the master starts with no model and no key and receives its model
 from the UI; a `model` written in the configuration cannot be changed from the UI (Decision 31).
 
+**Models that stop** (`succession.rs`, Decision 88). Once a day, and when it starts, the master sends the names, kinds and prices
+of its models to a model inventory (`[inventory]`: the check route of Talixio Cloud Inventory) and keeps the answer in
+`succession.json`: current prices, end dates, what replaces each model. An agent holds an alias, so the model behind it changes
+for every agent at once, without a restart, whether the alias comes from the configuration or from the UI. An equivalent (same
+provider, same region, same abilities, a close price, as the inventory says) is used from two weeks before the end
+(`switch = "ask"`: only after a yes). Otherwise the master asks through the approvals, from 30 days before the end; without an
+answer the suggestion is used once the model has stopped. The answer is never trusted beyond names and prices: only models asked
+about are kept, and a replacement must be called the same way, be processed in the same place (AKI.IO's `-tl5`) and is never an
+embedding model. Without `[inventory]` the catalogue's own dates (`ends`) serve and the person is always asked. The page
+« Models » shows each case, with another choice and the way back.
+
 **Claude subscription** (Decision 32). The `claude-code` connector runs the official `claude`
 command, unmodified, under the master's account; `claude` performs its own authentication. The
 master never reads, stores or forwards a subscription token and never calls the API with one.
@@ -845,6 +856,7 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | POST | `/api/providers/{id}/oauth` | Starts a browser authorisation (`callback`); returns a URL. |
 | POST | `/api/providers/{id}/oauth/finish` | Exchanges the code (`code`) for a key that only the master sees. |
 | POST | `/api/models/activate` | Activates a model of a connected provider (`provider`, `model`, optional `alias`, `calls`). |
+| POST | `/api/models/replace` | Replaces a model that stops (`provider`, `model`) by one of those proposed (`to`), or keeps it (`to` absent). |
 | POST | `/api/models/{alias}/deactivate` | Deactivates a model activated from the UI; refused while an agent holds it. |
 | POST | `/api/models/{alias}/default` | Makes this model the master's own; refused if the configuration fixes `model`. |
 | GET | `/api/roles` | The role directory (agents created, at most 500 entries) and installed pack roles. |
@@ -917,6 +929,7 @@ Scopes (section 3.7): every read route except `/api/secrets` needs `read`; `/api
 | 85 | A configuration file of talixio-debian is changed by a command whose arguments are the lines that change. | The approval then shows exactly what will be written, instead of a command to trust. |
 | 86 | One harness for every model and every trade, each part of it measurable; what a trade needs stays in its role and its pack. | Published comparisons find no harness ahead on every kind of work, and general ones doing office work as well as code; a part whose gain cannot be measured is only cost. |
 | 87 | An agent may code itself (`code/worker`: `code-take`, `code-try`, `code-send`), on projects the owner marked `worker`; the project's code runs only in containers without secrets, and the push is a session's. File tools gain `edit_file`, `search_files` and partial reads. | The same coding task can be given to Claude Code or to any model, and compared, without a model key or a git token near the code that runs. |
+| 88 | A model that stops is replaced behind its alias, by itself when an inventory calls the replacement equivalent, after a person's yes otherwise. | Providers retire models every few months; an agent that names one would stop on that day, and nobody reads each provider's page. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews

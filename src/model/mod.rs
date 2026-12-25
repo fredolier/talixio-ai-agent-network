@@ -148,6 +148,50 @@ struct Table {
     limits: BTreeMap<String, Limits>,
     /// Routes: aliases answered by the first allowed model of a list.
     routes: BTreeMap<String, crate::config::RouteConfig>,
+    /// Each alias as it was declared, to build it again when its model is replaced.
+    declared: BTreeMap<String, ModelConfig>,
+    /// The models replaced (`provider/model` to the new model): the alias stays.
+    replaced: BTreeMap<String, String>,
+}
+
+/// A model ready to be called, with what is shown of it.
+struct Ready {
+    connector: Connector,
+    info: ModelInfo,
+    limits: Limits,
+}
+
+enum Connector {
+    Chat(std::sync::Arc<Provider>),
+    Service(std::sync::Arc<Service>),
+}
+
+impl Table {
+    fn put(&mut self, ready: Ready) {
+        let alias = ready.info.alias.clone();
+        self.catalog.retain(|m| m.alias != alias);
+        self.limits.insert(alias.clone(), ready.limits);
+        match ready.connector {
+            Connector::Chat(provider) => drop(self.by_alias.insert(alias, provider)),
+            Connector::Service(service) => drop(self.services.insert(alias, service)),
+        }
+        self.catalog.push(ready.info);
+        self.catalog.sort_by(|a, b| a.alias.cmp(&b.alias));
+    }
+}
+
+/// A replacement may itself be replaced; past this many steps the list goes round in circles.
+const MAX_STEPS: usize = 5;
+
+/// The models in the place of this one at this machine, in order: itself, what replaced it, what replaced that one…
+fn successors(replaced: &BTreeMap<String, String>, host: &str, model: &str) -> Vec<String> {
+    let mut chain = vec![model.to_string()];
+    if let Some(provider) = crate::catalog::provider_at(host) {
+        while let Some(next) = chain.last().and_then(|m| replaced.get(&crate::succession::key(&provider.id, m))).filter(|_| chain.len() <= MAX_STEPS) {
+            chain.push(next.clone());
+        }
+    }
+    chain
 }
 
 /// What a model may still take today, and where it is hosted.
@@ -174,6 +218,9 @@ pub struct ModelInfo {
     pub nature: String,
     /// `llm` : le modèle sait lire une image.
     pub vision: bool,
+    /// The model that was asked for, when this one took its place (`succession`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<String>,
 }
 
 impl Providers {
@@ -193,6 +240,80 @@ impl Providers {
 
     /// Ajoute un modèle. Refusé si l'alias existe déjà : on ne remplace pas un modèle en service.
     pub fn add(&self, alias: &str, cfg: &ModelConfig, key: String) -> Result<()> {
+        let replaced = self.table.read().unwrap().replaced.clone();
+        let ready = self.build(alias, cfg, key, &replaced)?;
+        let mut table = self.table.write().unwrap();
+        if table.catalog.iter().any(|m| m.alias == alias) || table.routes.contains_key(alias) {
+            bail!("un modèle porte déjà l'alias « {alias} »");
+        }
+        table.declared.insert(alias.to_string(), cfg.clone());
+        table.put(ready);
+        Ok(())
+    }
+
+    /// Changes which models are replaced, and builds again the aliases it touches; all of them, or none.
+    pub fn replace(&self, replaced: BTreeMap<String, String>) -> Result<()> {
+        let (declared, shown) = {
+            let table = self.table.read().unwrap();
+            (table.declared.clone(), table.catalog.clone())
+        };
+        let mut ready = Vec::new();
+        for info in &shown {
+            let Some(cfg) = declared.get(&info.alias) else { continue };
+            if successors(&replaced, &info.host, &cfg.model).last() != Some(&info.model) {
+                ready.push(self.build(&info.alias, cfg, cfg.api_key()?, &replaced)?);
+            }
+        }
+        let mut table = self.table.write().unwrap();
+        table.replaced = replaced;
+        for item in ready {
+            // an alias removed meanwhile does not come back
+            if table.declared.contains_key(&item.info.alias) {
+                table.put(item);
+            }
+        }
+        Ok(())
+    }
+
+    /// The models of the catalogue's providers behind the aliases, each once: `(provider, model)`.
+    pub fn in_use(&self) -> Vec<(String, String)> {
+        self.followed(|chain| chain.last().cloned().into_iter().collect())
+    }
+
+    /// The same, with those that were asked for and replaced since.
+    pub fn configured(&self) -> Vec<(String, String)> {
+        self.followed(|chain| chain)
+    }
+
+    fn followed(&self, pick: impl Fn(Vec<String>) -> Vec<String>) -> Vec<(String, String)> {
+        let table = self.table.read().unwrap();
+        let mut out = Vec::new();
+        for info in &table.catalog {
+            // a model of this machine, or behind the `claude` command, follows its own versions
+            let Some(provider) = crate::catalog::provider_at(&info.host).filter(|p| p.trust != "L" && !p.cli()) else { continue };
+            let Some(cfg) = table.declared.get(&info.alias) else { continue };
+            for model in pick(successors(&table.replaced, &info.host, &cfg.model)) {
+                let item = (provider.id.clone(), model);
+                if !out.contains(&item) {
+                    out.push(item);
+                }
+            }
+        }
+        out
+    }
+
+    /// The aliases that were given this model of this provider, replaced since or not.
+    pub fn aliases_of(&self, provider: &str, model: &str) -> Vec<String> {
+        let table = self.table.read().unwrap();
+        let of = |info: &&ModelInfo| {
+            crate::catalog::provider_at(&info.host).is_some_and(|p| p.id == provider)
+                && table.declared.get(&info.alias).is_some_and(|cfg| successors(&table.replaced, &info.host, &cfg.model).iter().any(|m| m == model))
+        };
+        table.catalog.iter().filter(of).map(|info| info.alias.clone()).collect()
+    }
+
+    /// The connector of a declared model, with the model that took its place if it was replaced.
+    fn build(&self, alias: &str, cfg: &ModelConfig, key: String, replaced: &BTreeMap<String, String>) -> Result<Ready> {
         let nature = match cfg.nature.as_deref() {
             None => Nature::Llm,
             Some(name) => Nature::parse(name).ok_or_else(|| anyhow!("modèle « {alias} » : nature inconnue « {name} »"))?,
@@ -211,6 +332,9 @@ impl Providers {
             .ok()
             .and_then(|u| u.host_str().map(|h| match u.port() { Some(p) => format!("{h}:{p}"), None => h.to_string() }))
             .unwrap_or_default();
+        let model = successors(replaced, &host, &cfg.model).pop().unwrap_or_else(|| cfg.model.clone());
+        let asked = &cfg.model;
+        let cfg = &ModelConfig { model: model.clone(), ..cfg.clone() };
         let info = ModelInfo {
             alias: alias.to_string(),
             provider: cfg.provider.clone(),
@@ -221,21 +345,18 @@ impl Providers {
             has_key: !key.is_empty(),
             nature: nature.as_str().to_string(),
             vision: cfg.vision,
+            replaces: (*asked != model).then(|| asked.clone()),
         };
-        enum Built {
-            Chat(Provider),
-            Service(Service),
-        }
-        let built = if nature != Nature::Llm {
-            Built::Service(Service::new(self.http.clone(), cfg, key, nature).with_context(|| format!("modèle « {alias} »"))?)
+        let connector = if nature != Nature::Llm {
+            Connector::Service(std::sync::Arc::new(Service::new(self.http.clone(), cfg, key, nature).with_context(|| format!("modèle « {alias} »"))?))
         } else {
-            Built::Chat(match cfg.provider.as_str() {
+            Connector::Chat(std::sync::Arc::new(match cfg.provider.as_str() {
                 "anthropic" => Provider::Anthropic(Anthropic::new(self.http.clone(), cfg, key)?),
                 // OpenAI, Gemini, Mistral, Ollama, vLLM, OpenRouter… : la même API, une autre adresse
                 "openai" => Provider::OpenAi(OpenAi::new(self.http.clone(), cfg, key)?),
                 "claude-code" => Provider::ClaudeCode(cli::ClaudeCode::new(cfg).with_context(|| format!("modèle « {alias} »"))?),
                 other => bail!("modèle « {alias} » : fournisseur inconnu « {other} » (anthropic, openai ou claude-code)"),
-            })
+            }))
         };
         let limits = Limits {
             calls_per_day: cfg.max_calls_per_day,
@@ -243,18 +364,7 @@ impl Providers {
             // the subscription's `claude` answers from Anthropic, outside Europe
             europe: cfg.europe.unwrap_or(cfg.provider != "claude-code" && crate::catalog::europe_at(&info.host)),
         };
-        let mut table = self.table.write().unwrap();
-        if table.catalog.iter().any(|m| m.alias == alias) || table.routes.contains_key(alias) {
-            bail!("un modèle porte déjà l'alias « {alias} »");
-        }
-        table.limits.insert(alias.to_string(), limits);
-        match built {
-            Built::Chat(provider) => drop(table.by_alias.insert(alias.to_string(), std::sync::Arc::new(provider))),
-            Built::Service(service) => drop(table.services.insert(alias.to_string(), std::sync::Arc::new(service))),
-        }
-        table.catalog.push(info);
-        table.catalog.sort_by(|a, b| a.alias.cmp(&b.alias));
-        Ok(())
+        Ok(Ready { connector, info, limits })
     }
 
     /// Retire un modèle : les appels en cours finissent, les suivants sont refusés.
@@ -265,6 +375,7 @@ impl Providers {
         table.by_alias.remove(alias);
         table.services.remove(alias);
         table.limits.remove(alias);
+        table.declared.remove(alias);
         known
     }
 

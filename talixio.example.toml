@@ -86,6 +86,13 @@ api_key_env = "ANTHROPIC_API_KEY"
 # catalog_file = "/etc/talixio/catalog.toml"   # un autre catalogue que celui de l'exécutable ;
 #                                               # il fixe où vont les clés : à protéger comme ce fichier
 
+# The models that stop: once a day the master asks a model inventory (Talixio Cloud Inventory) which of its models a
+# provider retires, what replaces them, and their current prices. Only names and prices are sent.
+# [inventory]
+# url = "https://inventory.example.com"
+# key_file = "/etc/talixio/inventory.key"      # a read-only key, from the inventory's page « API keys »
+# switch = "auto"                              # replace by an equivalent of the same provider, then tell; "ask": always ask
+
 # --- Modèles de service ---------------------------------------------------------------------
 # Un modèle qui ne tient pas une conversation dit sa nature. Les agents l'appellent par un outil,
 # toujours à travers le maître, et chaque appel est compté ([capabilities.max_calls] plus bas).

@@ -29,6 +29,7 @@ pub mod schedule;
 pub mod secrets;
 pub mod shelf;
 pub mod staffing;
+pub mod succession;
 pub mod spawn;
 pub mod store;
 pub mod tls;
