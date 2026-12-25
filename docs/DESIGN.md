@@ -359,7 +359,9 @@ for at most a quarter more. Otherwise nothing is replaced, the journal says so a
 chooses; a reseller (OpenRouter) or an unknown price always takes a yes. The answer is never trusted beyond names and prices: only models asked
 about are kept, and a replacement must be called the same way, be processed in the same place (AKI.IO's `-tl5`) and is never an
 embedding model. Without `[inventory]` the catalogue's own dates (`ends`) serve and the person is always asked. The page
-« Models » shows each case, with another choice and the way back.
+« Models » shows each case, with another choice and the way back. The models behind an alias are marked `used`. The same visit tells
+the inventory what the master is made of (`components.rs`, Decision 98): its version and the public libraries of its two lock files,
+whose published flaws the inventory watches. Only the HTTP status of that answer is read.
 
 **Claude subscription** (Decision 32). The `claude-code` connector runs the official `claude`
 command, unmodified, under the master's account; `claude` performs its own authentication. The
@@ -1002,6 +1004,7 @@ asking for an update need `approve`; everything else needs `admin`.
 | 93 | One Claude sign-in and one line for a whole account; open sessions by name, as many as asked, started and stopped by a person through the API without a model. | The person says "open a session on X" and nothing else: a setting, a token or a sign-in per project was what stood in the way. The price, a sign-in shared by sessions that could spoil it, is bounded by the list of hosts and by a check of whose account it is. |
 | 94 | The master's service is `talixio-fleet`, and `fleet-update` can be told which version, with which checksum. | It shared its name with another Talixio program's service, so one machine could not have both. A tool that manages a fleet of machines must be the only one to decide, and keep the way back and the wait for work in progress. |
 | 96 | A session that changed a page and opened no browser gets one more turn. | Told at the start, Claude Code still handed over a broken page and said that it had not opened it; a check is not forgotten. |
+| 98 | The master tells the model inventory which public libraries it is made of. | A flaw is often published after a version was built; one list then shows what to update in every tool, and only the inventory asks the public base. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews

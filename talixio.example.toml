@@ -87,7 +87,8 @@ api_key_env = "ANTHROPIC_API_KEY"
 #                                               # il fixe où vont les clés : à protéger comme ce fichier
 
 # The models that stop: once a day the master asks a model inventory (Talixio Cloud Inventory) which of its models a
-# provider retires, what replaces them, and their current prices. Only names and prices are sent.
+# provider retires, what replaces them, and their current prices. Sent: names and prices, which models serve, and the public libraries the
+# master is made of, whose security flaws the inventory watches.
 # [inventory]
 # url = "https://inventory.example.com"
 # key_file = "/etc/talixio/inventory.key"      # a read-only key, from the inventory's page « API keys »
