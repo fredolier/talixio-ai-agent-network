@@ -439,11 +439,11 @@ fn master_tools(node: &Node, tools: &mut Vec<ToolSpec>) {
     if node.uplink.is_none() && !crate::missions::running(node).is_empty() {
         tools.push(spec(
             "finish_api_mission",
-            "Closes a mission given to you through the API (its message carries mission=\"m-…\"). Call it when its criterion is met and checked, or when you have established it is impossible as things stand. The client that gave it reads your summary and evidence.".into(),
+            "Closes a mission given to you through the API (its message carries mission=\"m-…\"). Call it when its criterion is met and checked, or when you have established it is impossible as things stand. The client that gave it reads your summary and evidence, and nothing else: not your messages, not your files.".into(),
             json!({
                 "id": { "type": "string", "description": "The mission's id, m-…" },
                 "outcome": { "type": "string", "enum": ["achieved", "impossible"] },
-                "summary": { "type": "string", "description": "What was done, or what blocks and what would unblock it." },
+                "summary": { "type": "string", "description": "What was done, or what blocks and what would unblock it. A text or a list the mission asks for is typed out here, in full: never announced as « below » or « in my answer »." },
                 "evidence": { "type": "string", "description": "The measure of the criterion: values, command outputs, file paths." }
             }),
             &["id", "outcome", "summary", "evidence"],
