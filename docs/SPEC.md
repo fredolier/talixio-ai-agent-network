@@ -2155,7 +2155,7 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 
 ### Cinquante-septième passe (2026-12-25) : les dépôts choisis depuis l'assistant (décision 97)
 
-Passe de l'auteur (AP1 à AP8), puis relecture par une autre session, qui a rejoué les attaques (AP9 à AP13). Hypothèses : le jeton « approve » de l'assistant a fui ; un nom de dépôt est hostile.
+Passe de l'auteur (AP1 à AP8), puis deux lectures par une autre session, qui a rejoué les attaques (AP9 à AP13, puis AP14 et AP15). Hypothèses : le jeton « approve » de l'assistant a fui ; un nom de dépôt est hostile.
 
 | N° | Gravité | Constat | Suite |
 |---|---|---|---|
@@ -2172,6 +2172,8 @@ Passe de l'auteur (AP1 à AP8), puis relecture par une autre session, qui a rejo
 | AP11 | Moyenne à haute | Un dépôt qui prenait le nom d'un autre recevait la mémoire de ses sessions. | ✅ Relevé à la relecture. Le nom d'un choix ne change plus, même fermé ; le volume porte le dépôt et un autre est refusé. Tests. 📌 Une mémoire d'avant la 0.75.0 n'a pas de marque : elle reste à son projet, jamais à un dépôt choisi. |
 | AP12 | Moyenne | La ligne de l'opérateur retirée, ses règles (`worker`, `ci`) survivaient dans le choix ; de deux lignes d'un même dépôt, une seule était fermée. | ✅ Relevé à la relecture. Seul l'état est gardé, posé sur toutes ses lignes. Test. |
 | AP13 | Basse | Le jeton d'un projet retiré partait vers la forge d'un dépôt choisi du même nom ; un dépôt renommé ne se fermait plus ; une liste coupée se lisait de travers ; la liste était ouverte aux jetons `read`. | ✅ Relevé à la relecture. Jeton de projet réservé aux lignes de l'opérateur, dépôt retrouvé par son numéro, liste coupée refusée, portée `approve`. Tests. |
+| AP14 | Moyenne (usage) | Fermer un projet fermait aussi tous les dépôts que son jeton atteint. | ✅ Relevé à la seconde lecture. Par le jeton, seuls `client` et `europe` s'héritent. Test. |
+| AP15 | Basse | Un dépôt ouvert, renommé, puis remplacé par un autre à son ancienne adresse : la session s'ouvrait sur le remplaçant. | ✅ Relevé à la seconde lecture. Le numéro donné par la forge est comparé à celui du choix avant chaque départ. Test. |
 
 ### Cinquante-cinquième passe (2026-12-25) : la recherche à la demande (décision 95)
 

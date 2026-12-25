@@ -163,7 +163,7 @@ fn a_clients_repository_keeps_its_rule_however_its_address_is_written_and_after_
     let (ok, out) = repos("client-a=https://github.com/acme/gone|client=claude;mine=https://github.com/acme/*|companion", &api, &["cards"]);
     assert!(!ok && out.contains("does not show the repository of the line \"client-a\"") && !out.contains("tok-"), "{out}");
     let (ok, out) = repos("eu=https://github.com/acme/gone|europe;mine=https://github.com/acme/*|companion", &api, &["cards"]);
-    assert!(!ok && out.contains("the line \"eu\", which is client or europe"), "{out}");
+    assert!(!ok && out.contains("the line \"eu\", which keeps it from sessions"), "{out}");
     assert!(repos("old=https://github.com/acme/gone;mine=https://github.com/acme/*|companion", &api, &["cards"]).0);
 }
 
@@ -280,6 +280,9 @@ fn a_line_that_refuses_wins_over_a_persons_choice() {
         ("/repos/acme/before", "/repositories/7".into()),
         ("/repositories/7", r#"{"id":7}"#.into()),
         ("/repos/acme/site", r#"{"id":8}"#.into()),
+        ("/repos/acme/customer", r#"{"id":7}"#.into()),
+        ("/api/v4/projects/grp%2Fone", r#"{"id":11}"#.into()),
+        ("/api/v4/projects/else%2Fthree", r#"{"id":13}"#.into()),
         ("/api/v4/projects", r#"[{"path_with_namespace":"grp/one","id":11},{"path_with_namespace":"grp/sub/two","id":12},{"path_with_namespace":"else/three","id":13}]"#.into()),
     ]);
     let chosen = "customer=https://github.com/acme/customer|companion|pr=draft|chosen|id=7";
@@ -324,7 +327,31 @@ fn a_line_that_refuses_wins_over_a_persons_choice() {
     assert!(out.contains("three\thttps://gitlab.com/else/three\tclient=claude\t\tapp\t13"), "{out}");
     let three = "three=https://gitlab.com/else/three|companion|chosen|id=13|token=app";
     assert_eq!(with(&format!("{app};{three}"), &["three"]), "three=https://gitlab.com/else/three|client=claude\n");
+    // but closing a project says nothing of the others its token reaches
+    let shut = "app=https://gitlab.com/grp/one|closed";
+    assert_eq!(with(&format!("{shut};{three}"), &["three"]), format!("{three}\n"));
+    assert!(with(shut, &["--all"]).contains("three\thttps://gitlab.com/else/three\t-\t"));
     // the token of a project that is gone is not for a repository chosen since under that name
     let out = with(&format!("{app};site=https://github.com/acme/site|companion|chosen|id=8"), &["--all"]);
     assert!(!out.contains("github.com\t") && !out.contains("customer"), "{out}");
+}
+
+/// The attack of the second review of 2026-12-25: a repository that a person opened is renamed, and another made at its old address.
+#[test]
+fn a_repository_put_in_the_place_of_one_a_person_opened_is_not_opened() {
+    if !has_python() {
+        return;
+    }
+    let api = forge_of(vec![
+        ("/repos/acme/cards", r#"{"id":99}"#.into()),
+        ("/repos/acme/before", "/repositories/7".into()),
+        ("/repositories/7", r#"{"id":7}"#.into()),
+    ]);
+    let ask = |rest: &str| repos(&format!("cards=https://github.com/acme/{rest}"), &api, &["cards"]);
+    for rest in ["cards|companion|chosen|id=7", "gone|companion|chosen|id=7"] {
+        let (ok, out) = ask(rest);
+        assert!(!ok && out.contains("is no longer the one that was opened"), "{rest}: {out}");
+    }
+    // renamed, with nothing in its place: the forge leads there; and a line of the operator's is an address, whatever is there
+    assert!(ask("before|companion|chosen|id=7").0 && ask("cards|companion").0);
 }

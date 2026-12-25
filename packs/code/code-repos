@@ -22,7 +22,9 @@ PAGES = 10       # pages read per account
 SECONDS = 20
 BYTES = 8 * 1024 * 1024
 PROTECTED = ("client", "europe", "closed")   # rules that keep a repository's code from Claude Code: never lost without a word
-UNSEEN = "CODE_PROJECTS: the forge does not show the repository of the line \"{}\", which is client or europe: it may have another name now, and would open with the account's rules. Correct or remove that line: this is for the operator"
+SHARED = PROTECTED[:2]   # those that hold for whatever the project's own token reaches too: closing one says nothing of the others
+MOVED = "the repository \"{}\" is no longer the one that was opened (the forge shows another at its address, or none): a person opens it again in the assistant, with \"+ Git repository\""
+UNSEEN = "CODE_PROJECTS: the forge does not show the repository of the line \"{}\", which keeps it from sessions: it may have another name now, and would open with the account's rules. Correct or remove that line: this is for the operator"
 NEAR = 4         # names proposed when none fits
 GITHUB = "github.com"
 API = os.environ.get("TALIXIO_CODE_FORGE_API", "")   # tests only: the master never passes this variable to a command
@@ -65,12 +67,11 @@ def get(url, token):
 
 
 @functools.lru_cache(maxsize=None)
-def identity(name, address):
+def identity(address, token):
     """The forge's own number for a repository, which a new name does not change; None when the forge does not show it."""
     host, _, path = same(address).partition("/")
     ours = api(host)
     url = f"{ours}/repos/{path}" if host == GITHUB else f"{ours}/projects/{urllib.parse.quote(path, safe='')}"
-    token = token_for(host, name)
     status, answer, moved = ask(url, token)
     # a renamed repository: the forge says where it is, on itself; the token follows nowhere else
     if status in (301, 302, 307, 308) and moved.startswith(ours + "/"):
@@ -145,9 +146,14 @@ def lines():
         yield name, address, rules
 
 
-def refusal(rules):
+def refusal(rules, among=PROTECTED):
     """The rule among these that keeps the code from Claude Code, or nothing."""
-    return next((rule for rule in rules.split("|") if rule.partition("=")[0] in PROTECTED), "")
+    return next((rule for rule in rules.split("|") if rule.partition("=")[0] in among), "")
+
+
+def token_project(rules):
+    """The project whose token serves this line too, or nothing."""
+    return next((rule[6:] for rule in rules.split("|") if rule.startswith("token=")), "")
 
 
 def noted(rules):
@@ -161,21 +167,36 @@ def shield(name, address, rules):
     same repository, however that line names it: by its address, its number, its account, or the project whose token serves it."""
     if "chosen" not in rules.split("|") or refusal(rules):
         return rules
-    token = next((rule[6:] for rule in rules.split("|") if rule.startswith("token=")), "")
+    token = token_project(rules)
     for other, where, theirs in lines():
         why = refusal(theirs)
         if not why or other == name:
             continue
-        if other == token or under(address, where) or same(address) == same(where):
+        if other == token and refusal(theirs, SHARED):
+            return refusal(theirs, SHARED)
+        if under(address, where) or same(address) == same(where):
             return why
         if "/*" in where or host_of(where) != host_of(address):
             continue
-        number = noted(theirs) or identity(other, where)
+        number = noted(theirs) or identity(where, token_for(host_of(where), other))
         if number is None:
             die(UNSEEN.format(other))
         if number == noted(rules):
             return why
     return rules
+
+
+def still_the_one(name, address, rules):
+    """Refuses a line that a person chose when its address now leads to another repository: the first one was renamed, and
+    someone made another in its place, which nobody opened. Asked with the token the session would get, and no other."""
+    if "chosen" not in rules.split("|") or refusal(rules) or noted(rules) is None:
+        return
+    host, given = host_of(address), os.environ.get("CODE_GIT_TOKEN", "")
+    theirs = {project: token for forge, token, project in tokens() if forge == host}
+    token = given if "=" not in given else theirs.get(token_project(rules)) or theirs.get("")
+    # without a token, the command that starts the session says so
+    if token and identity(address, token) != noted(rules):
+        die(MOVED.format(name))
 
 
 def under(address, account):
@@ -219,7 +240,7 @@ def tokens():
 def everything():
     """The projects, then what the tokens reach besides: what a person may open, close or give to a client."""
     listed, seen, asked, rows, silent = list(projects()), {}, set(), [], []
-    refused = {name: refusal(rules) for name, _, rules in lines()}
+    refused = {name: refusal(rules, SHARED) for name, _, rules in lines()}
     theirs = {}   # what the token given for a client's project reaches is that client's
     for host, token, project in tokens():
         if (host, token) in asked:
@@ -264,7 +285,7 @@ def own_lines(listed, found, forges):
             continue
         if host_of(address) not in forges or same(address) in shown:
             continue
-        number = identity(name, address)
+        number = identity(address, token_for(host_of(address), name))
         if number is not None:
             known.add((host_of(address), number))
         elif refusal(rules):
@@ -294,6 +315,7 @@ def main():
         near = [n for n in names if wanted in n or n in wanted][:NEAR] or difflib.get_close_matches(wanted, names, NEAR, 0.6)
         die(f"no project \"{wanted}\"" + (f"; close to it: {', '.join(near)}" if near else " among the operator's (code-repos lists them)"))
     name, address, rules, _ = fits[0]
+    still_the_one(name, address, rules)
     print(f"{name}={address}" + (f"|{rules}" if rules else ""))
 
 
