@@ -16,7 +16,7 @@ case "$1" in
   version) echo 27.0 ;;
   image) sed -n 's/^version = "\(.*\)"$/\1/p' {pack} | head -n 1 ;;
   volume) [ -f {signed} ] ;;
-  ps) case "$*" in *code-live=*) cat {live} 2>/dev/null ;; *code-project=*) i=0; while [ $i -lt {n} ]; do i=$((i+1)); echo c$i; done ;; esac ;;
+  ps) case "$*" in *code-live=*exited*) echo c-old ;; *code-live=*) cat {live} 2>/dev/null ;; *code-project=*) i=0; while [ $i -lt {n} ]; do i=$((i+1)); echo c$i; done ;; esac ;;
   create) echo 0123456789abcdef ;;
   cp) cp -r "${{2%/.}}/." {copied}/ ;;
   inspect) [ -f {state} ] || exit 1; n=$(wc -l < {calls_inspect} 2>/dev/null || echo 0); echo x >> {calls_inspect}; sed -n "$((n+1))p" {state} | grep . || tail -n 1 {state} ;;
@@ -47,9 +47,13 @@ fn start(dir: &Path, projects: &str, project: &str) -> (bool, String) {
 
 /// code-start with more arguments (`live`) and more settings of the operator.
 fn start_with(dir: &Path, projects: &str, project: &str, more: &[&str], settings: &[(&str, &str)]) -> (bool, String) {
+    start_on(dir, projects, project, "export", more, settings)
+}
+
+fn start_on(dir: &Path, projects: &str, project: &str, topic: &str, more: &[&str], settings: &[(&str, &str)]) -> (bool, String) {
     std::fs::write(dir.join("brief.md"), "Add the export.\n").unwrap();
     let out = Command::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/code-start"))
-        .args([project, "export", dir.join("brief.md").to_str().unwrap()])
+        .args([project, topic, dir.join("brief.md").to_str().unwrap()])
         .args(more)
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
@@ -261,4 +265,59 @@ fn the_image_is_built_with_every_file_its_dockerfile_copies() {
     for file in copied {
         assert_eq!(std::fs::read(t.path().join("built").join(file)).ok(), std::fs::read(pack.join(file)).ok(), "{file}");
     }
+}
+
+#[test]
+fn a_forge_receives_its_own_token_and_never_another_ones() {
+    let projects = "site=https://github.com/acme/site;cards=https://gitlab.com/acme/cards|base=release/2;own=https://gitlab.com/acme/own;far=https://git.example.org/a/b";
+    let tokens = [("CODE_GIT_TOKEN", "github.com=tok-hub;gitlab.com=tok-lab;own=tok-own")];
+    for (project, wanted, base) in [("site", "tok-hub", None), ("cards", "tok-lab", Some("release/2")), ("own", "tok-own", None)] {
+        let t = tempfile::tempdir().unwrap();
+        fake_docker(t.path(), 0);
+        let (ok, out) = start_with(t.path(), projects, project, &[], &tokens);
+        let env = std::fs::read_to_string(t.path().join("copied/session.env")).unwrap_or_default();
+        assert!(ok && env.contains(&format!("CODE_GIT_TOKEN={wanted}\n")) && env.matches("tok-").count() == 1, "{project}: {out}\n{env}");
+        assert_eq!(env.lines().find_map(|l| l.strip_prefix("CODE_FROM=")), base, "{env}");
+    }
+    // a forge nobody gave a token for: refused, and no other token is tried there
+    let t = tempfile::tempdir().unwrap();
+    fake_docker(t.path(), 0);
+    let (ok, out) = start_with(t.path(), projects, "far", &[], &tokens);
+    assert!(!ok && out.contains("no git token for project \"far\" nor for git.example.org") && !out.contains("tok-") && !calls(t.path()).lines().any(|l| l.starts_with("create")), "{out}");
+    // a branch name git or a program would read otherwise
+    for bad in ["--upload-pack=x", "a..b", "/a", "a b", ""] {
+        let t = tempfile::tempdir().unwrap();
+        fake_docker(t.path(), 0);
+        let (ok, out) = start(t.path(), &format!("a=https://github.com/acme/a|base={bad}"), "a");
+        assert!(!ok && out.contains("is not a branch name"), "{bad}: {out}");
+    }
+}
+
+#[test]
+fn a_companion_is_the_only_live_session_of_its_project_and_has_no_time_limit() {
+    let projects = "cards=https://github.com/acme/cards|companion|live=45";
+    let hosts = [("CODE_EGRESS_HOSTS", "registry.npmjs.org"), ("CODE_MAX_PARALLEL", "1")];
+    let go = |topic: &str, more: &[&str], projects: &str| {
+        let t = tempfile::tempdir().unwrap();
+        fake_docker(t.path(), 0);
+        std::fs::write(t.path().join("signed-in"), "").unwrap();
+        let (ok, out) = start_on(t.path(), projects, "cards", topic, more, &hosts);
+        let env = std::fs::read_to_string(t.path().join("copied/session.env")).unwrap_or_default();
+        (ok, out, env, calls(t.path()))
+    };
+    let (ok, out, env, calls) = go("companion", &["live"], projects);
+    assert!(ok && out.contains("branch fleet/companion, open until the person ends it") && !out.contains("without a message"), "{out}");
+    assert!(env.contains("CODE_COMPANION=1\n") && env.contains("CODE_LIVE=0\n") && env.contains("CODE_MAX_MINUTES=0\n") && env.contains("CODE_BRANCH=fleet/companion\n") && !env.contains("secret-claude"), "{env}");
+    // counted apart, and the one before is cleared away
+    assert!(calls.contains("--label talixio.code-companion=cards") && calls.contains("rm --force c-old"), "{calls}");
+
+    // another live session there would clean its memory away
+    let (ok, out, ..) = go("export", &["live"], projects);
+    assert!(!ok && out.contains("has a companion"), "{out}");
+    // an ordinary session goes on beside it, with its time limit
+    let (ok, out, env, calls) = go("export", &[], projects);
+    assert!(ok && env.contains("CODE_MAX_MINUTES=120\n") && !env.contains("CODE_COMPANION") && !calls.contains("label talixio.code-companion=cards"), "{out}");
+    // a client's code: never
+    let (ok, out, ..) = go("companion", &["live"], "cards=https://github.com/acme/cards|companion|client=claude");
+    assert!(!ok && out.contains("belongs to a client"), "{out}");
 }

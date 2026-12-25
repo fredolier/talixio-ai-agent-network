@@ -1806,6 +1806,21 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Limites : l'image grossit (1,4 Go, mesuré par la répétition CI) ; un projet qui fixe sa propre version de Playwright doit lui donner `CHROME_BIN` ; l'agent
       ne voit pas l'image d'une page, il lit ce qu'elle dit ; pas encore mesuré par un nouvel essai.
     - Revue de sécurité : cinquante et unième passe, section 7.
+92. **Le compagnon d'un projet** (2026-12-25, v0.69.0, paquet `code` v19). Demandé par Fred : remplacer ses conteneurs
+    compagnons, où une session Claude Code reste ouverte par projet, par des sessions gérées par la flotte, visibles dans
+    l'appli Claude Code et interrogeables par l'assistant ; un premier projet, hébergé sur GitLab, puis les autres.
+    - Règle `companion` : une seule session `live` pour le projet, sur la branche `fleet/companion`, sans limite de temps, hors de
+      `CODE_MAX_PARALLEL`. Relancée, elle reprend sa conversation (`--resume`) et ses notes, gardées dans le volume de connexion.
+    - Toute session `live` pousse ses commits après chaque réponse, sans rien arrêter. Avec le tableau de l'assistant, sa réponse
+      y paraît, et la réponse qu'on y écrit est tapée dans la session. L'assistant n'a pas eu à changer.
+    - `CODE_GIT_TOKEN` peut être une liste, par projet ou par forge ; `base=<branche>` dit d'où part le travail et où il revient.
+      `fleet-check.sh` vérifie aussi les projets GitLab.
+    - Écartés : le mode serveur de Remote Control (d'autres sessions s'y ouvriraient sans passer par la flotte, et une session arrêtée ne s'y
+      reprend que quatre heures) ; garder tout le dossier de Claude Code (un crochet ou un serveur MCP planté y survivrait) ;
+      relancer tout seul après un redémarrage de la machine (à faire plus tard).
+    - Limites : jamais essayé avec une vraie connexion ni la vraie appli ; les autres branches ne se rafraîchissent qu'au démarrage ;
+      pas de service à côté (base de données) pour les tests d'un projet ; un compagnon par projet.
+    - Revue de sécurité : cinquante-deuxième passe, section 7.
 
 ## 5. Architecture
 
@@ -2080,6 +2095,21 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 | AH13 | Basse | Un maître qui se tait après le premier contrôle était mis à jour à l'aveugle. | ✅ Refusé quand personne ne regarde. Test. |
 | AH14 | Basse | Une version publiée entre les deux lectures faisait passer une réussite pour un échec. | ✅ La version choisie est celle qui est installée (`--only`). |
 | AH15 | Basse | Un texte du maître dans le journal faisait passer un échec pour « occupé », donc retenté chaque heure. | ✅ Dit par un fichier de root, plus par le journal. Test. |
+
+### Cinquante-deuxième passe (2026-12-25) : le compagnon d'un projet et les jetons par forge (décision 92)
+
+Passe de l'auteur ; une relecture par une autre session reste à faire. Hypothèse : la session est retournée par ce qu'elle lit.
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| AK1 | Haute | Avec deux forges, le jeton de l'une partirait chez l'autre. | ✅ `git_token` ne garde que le jeton du projet ou de sa forge, avant tout conteneur ; aucun : refus. Test. |
+| AK2 | Haute | Une session retournée laisse un crochet, un serveur MCP ou un réglage à la suivante. | ✅ Le nettoyage du volume reste ; ne passent que la conversation nommée et des notes `.md`, fichiers ordinaires (ni lien, ni script). Test. 📌 Le texte de ces notes et de la conversation est lu par la suivante : dit dans le guide, `--forget` les efface. |
+| AK3 | Moyenne | Une réponse du tableau tapée au clavier pourrait être une touche, une commande (`/exit`, `!`) ou la fin du collage. | ✅ Caractères de contrôle retirés, texte collé d'un bloc, première ligne écrite par nous. Test qui rejoue l'attaque. |
+| AK4 | Moyenne | Pousser pendant que l'agent travaille : il change le paquet entre le contrôle et la lecture, ou le remplace par un lien vers un fichier de root. | ✅ Le paquet est lu par le compte sans droits, borné, et root travaille sur sa copie. |
+| AK5 | Moyenne | Les fichiers de la CI passeraient par ces envois en cours de route. | ✅ Même code que la fin d'une session (`bring_work`, `put_ci_back`) ; la référence est la branche de départ du projet. |
+| AK6 | Moyenne | La connexion complète de la personne reste des jours dans un conteneur ouvert. | 📌 Prix d'un compagnon : liste d'hôtes obligatoire, jamais pour un client, un volume par projet. Dit dans le guide. |
+| AK7 | Basse | Un nom de branche (`base=`) lu comme une option de git. | ✅ Forme stricte, refusée avant tout conteneur. Test. |
+| AK8 | Basse | Des compagnons, hors du plafond, rempliraient la machine. | ✅ Un par projet, et seulement ceux que l'exploitant a marqués. |
 
 ### Cinquante et unième passe (2026-12-25) : le navigateur des agents de code et la fin du budget (décision 91)
 

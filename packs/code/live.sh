@@ -5,46 +5,160 @@
 LIVE_CONFIG="$AGENT_HOME/.claude"
 LIVE_STEP="${TALIXIO_CODE_LIVE_STEP:-5}"   # seconds between two looks at whether the session is idle
 LIVE_START="${TALIXIO_CODE_LIVE_START:-300}"   # seconds Claude Code has to take up the task: past them, a question holds its screen
+LIVE_BEAT="${TALIXIO_CODE_LIVE_BEAT:-15}"   # seconds between two « at work » on the board, which also bring a stop asked there
+PASTE="${TALIXIO_CODE_LIVE_PASTE:-1}"      # seconds Claude Code has to take in a pasted text before Enter
+TALKS_DAYS=365   # how long a companion's conversations are kept
+MANAGED="${TALIXIO_CODE_MANAGED:-/etc/claude-code/managed-settings.json}"
 live_ended=""
+asked_at=""; stopped_at=""; waiter=""; typed=""; busy=1; beat=0; live_stop=""
+UUID='^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+
+# keep_talks: the image has Claude Code drop conversations after a day; a companion's are its memory
+keep_talks() { sed -i "s/\"cleanupPeriodDays\": *[0-9]*/\"cleanupPeriodDays\": $TALKS_DAYS/" "$MANAGED"; }
 
 # Says why the session cannot start, or nothing.
 live_ready() {
     [ -d "$LIVE_CONFIG" ] || { echo "no sign-in volume is mounted"; return; }
-    as_agent CLAUDE_CONFIG_DIR="$LIVE_CONFIG" node "$LIB/live-login.js" "$LIVE_CONFIG" "$W" 2>/dev/null \
+    as_agent CLAUDE_CONFIG_DIR="$LIVE_CONFIG" node "$LIB/live-login.js" "$LIVE_CONFIG" "$W" ${companion:+keep} 2>/dev/null \
         || { echo "the sign-in volume could not be prepared"; return; }
     as_agent CLAUDE_CONFIG_DIR="$LIVE_CONFIG" timeout 30 claude auth status 2>/dev/null | grep -q '"authMethod": *"claude.ai"' \
         || echo "Claude Code is not signed in for this project, or its sign-in has ended: on the sessions machine, run fleet-live-login.sh $project"
 }
 
-# True once Claude has answered and nobody has written to it for $1 minutes. The notes are the agent's: read as it.
+# True once Claude has answered and nobody has written to it for $1 minutes (0: never). The notes are the agent's: read as it.
 live_idle() {
+    [ "$1" -gt 0 ] || return 1
     as_agent sh -c 'cd "$HOME/live" && [ -f stop.json ] && [ ! asked -nt stop.json ] && [ $(($(date +%s) - $(stat -c %Y stop.json))) -ge "$1" ]' _ "$(($1 * ${TALIXIO_CODE_LIVE_MINUTE:-60}))" 2>/dev/null
 }
 
 # True once Claude Code has taken up the task.
 live_started() { as_agent sh -c '[ -f "$HOME/live/asked" ]'; }
 
-# live_run <name> <rules> <idle minutes>: runs until the person ends it (/exit), it is idle, or the time is over. Sets $status.
+# live_push: pushes what Claude Code committed, while it stays open. The bundle is made and read as the agent: root's
+# copy of it is data, whatever the agent does to the file meanwhile. What is not committed waits.
+live_push() {
+    local head
+    head="$(as_agent_bounded git -C "$W" rev-parse HEAD 2>/dev/null)"
+    news=""
+    [ "$head" != "$live_head" ] || return 0
+    commits=""; pushed="no commit: nothing to push"
+    as_agent_bounded sh -c 'rm -rf "$1" && git -C "$2" bundle create --quiet "$1" HEAD "^$3"' _ "$O/live.bundle" "$W" "$base" >/dev/null 2>&1 || return 0
+    ( umask 077; as_agent_bounded head -c "$((BUNDLE_MAX + 1))" "$O/live.bundle" > "$S/session.bundle" 2>/dev/null )
+    [ "$(stat -c %s "$S/session.bundle")" -le "$BUNDLE_MAX" ] || { rm -f "$S/session.bundle"; pushed="not pushed: too large"; news="$pushed"; return 0; }
+    bring_work
+    [[ "$pushed" != "pushed to "* ]] || live_head="$head"
+    news="$pushed"
+    say "$(head -n 1 <<< "$pushed" | cut -c1-300)"
+}
+
+stop_waiting() { [ -z "$waiter" ] || { kill "$waiter" 2>/dev/null; wait "$waiter" 2>/dev/null; }; waiter=""; }
+
+# note_talk: names the companion's conversation in the sign-in volume, for the session that takes it up
+note_talk() {
+    as_agent sh -c 'head -c 2000000 "$HOME/live/stop.json"' 2>/dev/null | node -e 'let s = ""; process.stdin.on("data", (d) => { s += d; }).on("end", () => { try { console.log(JSON.parse(s).session_id || ""); } catch { /* not named */ } })' > "$S/live-talk"
+    [[ "$(cat "$S/live-talk")" =~ $UUID ]] && as_agent sh -c 'cat > "$1.tmp" && mv "$1.tmp" "$1"' _ "$LIVE_CONFIG/.companion" < "$S/live-talk"
+}
+
+# talk_to_take_up: prints the companion's last conversation, when the volume still holds it
+talk_to_take_up() {
+    local id
+    id="$(as_agent head -c 100 "$LIVE_CONFIG/.companion" 2>/dev/null)"
+    [[ "$id" =~ $UUID ]] && as_agent sh -c 'ls "$1"/projects/*/"$2.jsonl"' _ "$LIVE_CONFIG" "$id" >/dev/null 2>&1 && echo "$id"
+}
+
+# live_answered: Claude Code ended a turn: its commits are pushed, the board shows its answer and may bring a reply
+live_answered() {
+    busy=""; status=0; outcome="the session stays open"
+    live_push
+    [ -z "$companion" ] || note_talk
+    [ -n "$boardurl" ] || return 0
+    live_answer
+    node "$LIB/answer.js" "$S/claude.json" "$S"
+    stop_waiting
+    if say_turn; then
+        "${board_js[@]}" wait "$said" 1000000000 "$S/live-reply" 8>&- 2>/dev/null &
+        waiter=$!
+    fi
+    [[ "$said" != *" stop" ]] || live_stop=1
+    live_told=1
+}
+
+# live_asked: a message was given to Claude Code: the board shows it, unless it came from there or is the brief
+live_asked() {
+    local first="$1"
+    busy=1; beat=$SECONDS; live_told=""
+    stop_waiting
+    [ -n "$boardurl" ] && [ -z "$first" ] || { typed=""; return 0; }
+    : > "$S/live-prompt"
+    [ -n "$typed" ] || as_agent sh -c 'head -c 200000 "$HOME/live/asked"' 2>/dev/null \
+        | node -e 'let s = ""; process.stdin.on("data", (d) => { s += d; }).on("end", () => { try { process.stdout.write(String(JSON.parse(s).prompt || "")); } catch { /* shown without its text */ } })' > "$S/live-prompt"
+    typed=""
+    board event UserPromptSubmit "$S/live-prompt" >/dev/null
+}
+
+# live_type: gives Claude Code the board's reply as a person would: pasted, then Enter. No control character of it reaches
+# the terminal, and its first line is ours: it can be neither a key, nor a command of Claude Code.
+live_type() {
+    { printf '\033[200~'; from_board "$S/live-reply" | tr -d '\000-\010\013-\037\177'; printf '\033[201~'; } >&8
+    sleep "$PASTE"; printf '\r' >&8
+    rm -f "$S/live-reply"; typed=$SECONDS
+    say "a reply came from the agent board"
+}
+
+# live_look: what happened since the last look, in its order. False when the board asked to stop.
+live_look() {
+    local asked answered first="" code
+    asked="$(as_agent stat -c %.9Y "$AGENT_HOME/live/asked" 2>/dev/null)"; answered="$(as_agent stat -c %.9Y "$AGENT_HOME/live/stop.json" 2>/dev/null)"
+    [ -n "$asked_at" ] || first=1
+    if [ -n "$asked" ] && [ "$asked" != "$asked_at" ]; then
+        asked_at="$asked"
+        if [ -n "$answered" ] && [ "$answered" != "$stopped_at" ] && [[ "$answered" < "$asked" ]]; then stopped_at="$answered"; live_answered; fi
+        live_asked "$first"
+    fi
+    if [ -n "$answered" ] && [ "$answered" != "$stopped_at" ]; then stopped_at="$answered"; live_answered; fi
+    [ -n "$boardurl" ] || return 0
+    [ -z "$live_stop" ] || return 1
+    if [ -n "$waiter" ] && ! kill -0 "$waiter" 2>/dev/null; then
+        wait "$waiter"; code=$?; waiter=""
+        case "$code" in 0) live_type ;; 3) return 1 ;; esac
+    fi
+    if [ -n "$typed" ] && [ $((SECONDS - typed)) -ge "$LIVE_START" ]; then
+        typed=""; echo "The last reply did not reach Claude Code: write it in the Claude app." > "$S/live-prompt"
+        board event Notification "$S/live-prompt" >/dev/null
+    fi
+    if [ -n "$busy" ] && [ $((SECONDS - beat)) -ge "$LIVE_BEAT" ]; then
+        beat=$SECONDS
+        [[ "$(board event PreToolUse)" != *" stop" ]] || return 1
+    fi
+}
+
+# live_run <name> <rules> <idle minutes>: runs until the person ends it (/exit), it is idle, the board asks to
+# stop, or the time is over. Sets $status.
 live_run() {
-    local name="$1" rules="$2" idle="$3" pid started="" since=$SECONDS
+    local name="$1" rules="$2" idle="$3" pid started="" since=$SECONDS go_on=""
+    live_head="$base"; beat=$SECONDS
+    commits=""; pushed="no commit: nothing to push"; news=""
+    [ -z "$companion" ] || go_on="$(talk_to_take_up)"
     as_agent sh -c 'rm -rf "$HOME/live" && mkdir "$HOME/live"'
     # a keyboard nobody types on, and that never closes: an end of input would end Claude Code
     mkfifo -m 600 "$S/keys"; exec 8<>"$S/keys"
     # what Claude Code is told goes through variables the shell drops before it starts: nothing to quote
     timeout --kill-after=30 "${minutes}m" setpriv --reuid="$AGENT_UID" --regid="$AGENT_UID" --clear-groups --inh-caps=-all --bounding-set=-all \
         env -i HOME="$AGENT_HOME" CLAUDE_CONFIG_DIR="$LIVE_CONFIG" PATH="$PATH" LANG=C.UTF-8 TERM=xterm-256color SHELL=/bin/sh DISABLE_AUTOUPDATER=1 "${tools[@]}" "${proxy[@]}" \
-        L_DIR="$W" L_NAME="$name" L_RULES="$rules" L_SETTINGS="$LIB/live-settings.json" L_TASK="Your task:
+        L_DIR="$W" L_NAME="$name" L_RULES="$rules" L_SETTINGS="$LIB/live-settings.json" L_GO_ON="$go_on" L_TASK="Your task:
 
 $(cat "$S/brief.md")" \
         script -qefc 'stty rows 50 cols 200; cd "$L_DIR" || exit 1
             set -- --remote-control "$L_NAME" --settings "$L_SETTINGS" --permission-mode bypassPermissions --append-system-prompt "$L_RULES" "$L_TASK"
-            unset L_DIR L_NAME L_RULES L_SETTINGS L_TASK
+            [ -z "$L_GO_ON" ] || set -- --resume "$L_GO_ON" "$@"
+            unset L_GO_ON L_DIR L_NAME L_RULES L_SETTINGS L_TASK
             exec claude "$@"' /dev/null \
         <&8 8>&- 2>&1 > >(node "$LIB/live-screen.js" "$S/brief.md" "$S/claude.err" 8>&-) &
     pid=$!
     while kill -0 "$pid" 2>/dev/null; do
         sleep "$LIVE_STEP"
         if [ "$SECONDS" -ge "$deadline" ]; then end_turn "$pid"; break; fi
+        if ! live_look; then stopped=1; live_ended="stopped from the agent board"; end_turn "$pid"; break; fi
         if live_idle "$idle"; then live_ended="ended after $idle minutes without a message"; end_turn "$pid"; break; fi
         [ -n "$started" ] || ! live_started || started=1
         if [ -z "$started" ] && [ $((SECONDS - since)) -ge "$LIVE_START" ]; then
@@ -52,14 +166,15 @@ $(cat "$S/brief.md")" \
             end_turn "$pid"; break
         fi
     done
+    stop_waiting
     wait "$pid"; status=$?
     [ "$status" -eq 0 ] || [ "$SECONDS" -lt "$deadline" ] || status=124
     [ -z "$live_ended" ] || status=0
     exec 8>&-; rm -f "$S/keys"
 }
 
-# Writes what the session answered last, and what it cost, as `claude -p` would have ($S/claude.json). Once nothing of the
-# agent's account runs any more; its notes are read as that account: a link to a file of root's leads nowhere.
+# Writes what the session answered last, and what it cost, as `claude -p` would have ($S/claude.json). Its notes are
+# read as the agent's account: a link to a file of root's leads nowhere.
 live_answer() {
     local n
     for n in stop status; do

@@ -1,13 +1,15 @@
 // What one session leaves in the sign-in volume must not reach the next one: a hook, an MCP server or a
 // transcript written there by a misled session would run, or be read, in the following session of the project.
 // Keeps the sign-in, and what the person accepted by hand (plain flags, never a list, a command or a key); removes the rest. Run as Claude Code's account, before it.
-// node live-login.js <configuration folder> <work folder>
+// node live-login.js <configuration folder> <work folder> [keep]
+// `keep`, for a companion: its last conversation (the one named in .companion) and its notes on this work folder stay too, as
+// plain text files, nothing else.
 'use strict';
 const fs = require('fs');
 const path = require('path');
 
-const [dir, work] = process.argv.slice(2);
-const CREDENTIALS = '.credentials.json', STATE = '.claude.json', SETTINGS = 'settings.json';
+const [dir, work, keep] = process.argv.slice(2);
+const CREDENTIALS = '.credentials.json', STATE = '.claude.json', SETTINGS = 'settings.json', COMPANION = '.companion';
 const ACCOUNT = 'oauthAccount', TEXTS = ['theme', 'userID', 'installMethod', 'lastOnboardingVersion', 'firstStartTime'];
 
 const read = (name) => {
@@ -28,9 +30,25 @@ state.projects = trusted ? { [work]: { hasTrustDialogAccepted: true } } : {};
 const old = read(SETTINGS), settings = {};
 for (const key of ['skipDangerousModePermissionPrompt', 'theme']) if (key in old) settings[key] = old[key];
 
+// Claude Code's folder for a work folder: conversations (<id>.jsonl) at its root, notes (*.md) under memory/
+const TALKS = path.join('projects', work.replace(/[^A-Za-z0-9]/g, '-')), NOTES = path.join(TALKS, 'memory');
+const plain = (name) => { try { return fs.lstatSync(path.join(dir, name)).isFile(); } catch { return false; } };
+const talk = keep === 'keep' && plain(COMPANION) ? fs.readFileSync(path.join(dir, COMPANION), 'utf8').trim() : '';
+const keptFile = (file) => (talk && file === path.join(TALKS, talk + '.jsonl')) || (file.startsWith(NOTES + path.sep) && file.endsWith('.md'));
+const keptFolder = (file) => file === 'projects' || file === TALKS || file === NOTES || file.startsWith(NOTES + path.sep);
+const clean = (folder) => {
+  for (const name of fs.readdirSync(path.join(dir, folder))) {
+    const file = path.join(folder, name), stat = fs.lstatSync(path.join(dir, file));
+    if (stat.isDirectory() && keptFolder(file)) clean(file);
+    else if (!stat.isFile() || !keptFile(file)) fs.rmSync(path.join(dir, file), { recursive: true, force: true });
+  }
+};
+
 for (const name of fs.readdirSync(dir)) {
   const file = path.join(dir, name);
   if (name === CREDENTIALS && fs.lstatSync(file).isFile()) continue;
+  if (talk && name === COMPANION) continue;
+  if (keep === 'keep' && name === 'projects' && fs.lstatSync(file).isDirectory()) { clean(name); continue; }
   fs.rmSync(file, { recursive: true, force: true });
 }
 fs.writeFileSync(path.join(dir, STATE), JSON.stringify(state), { mode: 0o600 });

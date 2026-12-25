@@ -13,7 +13,7 @@ project="$1"; topic="$2"; dir="$3"
 project_name "$project"
 branch_for "$topic"
 worker_rules "$project"
-[ -n "${CODE_GIT_TOKEN:-}" ] || die "no git token was given to this command (CODE_GIT_TOKEN): this is for the operator"
+git_token "$project"
 [ ! -L "$dir" ] || die "the directory is a symbolic link: refused"
 # a new one, never the agent's own: what is in it is pushed, and its scripts and messages need a place beside it
 [ ! -e "$dir" ] || die "this directory exists already: name a new one inside it, such as $dir/repo (it is made here), and keep your scripts and messages outside it"
@@ -21,7 +21,7 @@ can_make="the directory could not be made: give one directly inside yours"
 mkdir "$dir" 2>/dev/null && rmdir "$dir" || die "$can_make"   # made for good once there is something to put in it
 
 mkdir "$work/in"
-( umask 077; printf 'CODE_GIT_TOKEN=%s\nCODE_CONTINUE=%s\n' "$CODE_GIT_TOKEN" "$continue" > "$work/in/session.env" )
+( umask 077; printf 'CODE_GIT_TOKEN=%s\nCODE_CONTINUE=%s\nCODE_FROM=%s\n' "$CODE_GIT_TOKEN" "$continue" "$from" > "$work/in/session.env" )
 unset CODE_GIT_TOKEN
 : > "$work/in/brief.md"
 worker_run take "$TAKE_SECONDS"

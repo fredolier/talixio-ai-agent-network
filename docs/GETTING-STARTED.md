@@ -221,9 +221,9 @@ On the master's interface, **Secrets**, for `code/code-start` (and the ssh ones 
 | `CODE_SSH_KEY` | the private key `fleet-code`, base64 on one line |
 | `CODE_SSH_HOST` | `account@docker-host` |
 | `CODE_SSH_HOSTKEY` | the `ssh-ed25519 AAAA…` line from `ssh-keyscan` |
-| `CODE_GIT_TOKEN` | the branch-only git token |
+| `CODE_GIT_TOKEN` | the branch-only git token, or a list `github.com=<token>;gitlab.com=<token>;<project>=<token>` |
 | `CODE_CLAUDE_TOKEN` | the `claude setup-token` token |
-| `CODE_PROJECTS` | `demo=https://github.com/owner/demo;site=https://github.com/owner/site`; a project may add rules: `\|client` (a client's code: refused, unless `\|client=claude`), `\|europe` (never to Claude Code), `\|ask=N` (minutes a question waits for you), `\|max=N`, `\|live` (sessions you talk to from the Claude app), `\|pr=draft`, `\|gitlab` (see the code pack's guide) |
+| `CODE_PROJECTS` | `demo=https://github.com/owner/demo;site=https://github.com/owner/site`; a project may add rules: `\|client` (a client's code: refused, unless `\|client=claude`), `\|europe` (never to Claude Code), `\|ask=N` (minutes a question waits for you), `\|max=N`, `\|live` (sessions you talk to from the Claude app), `\|companion` (one that stays open), `\|base=<branch>`, `\|pr=draft`, `\|gitlab` (see the code pack's guide) |
 | `CODE_MAX_PARALLEL` | `2` (sessions at once on that Docker) |
 | `CODE_MAX_MINUTES` | `120` |
 | `CODE_BOARD_URL`, `CODE_BOARD_TOKEN` | optional: the assistant's address and a board token, so each session shows on the assistant's agent board and burndown, with what it cost (step 6) |

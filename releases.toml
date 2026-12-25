@@ -7,6 +7,28 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.69.0"
+date = "2026-12-25"
+title = "Un compagnon par projet"
+summary = "Une session Claude Code peut rester ouverte pour un projet, pendant des jours. On lui parle depuis l'appli Claude ou depuis l'assistant, et elle garde sa conversation et ses notes quand elle est relancée."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Règle de projet `companion` : une session qui reste ouverte, sur sa branche `fleet/companion`. Relancée, elle reprend où elle en était."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Les sessions visibles dans l'appli Claude paraissent aussi sur le tableau de l'assistant : on y lit leurs réponses et on y répond. Leur travail est envoyé après chaque réponse, au lieu d'attendre la fin."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Des projets sur GitHub et sur GitLab à la fois : `CODE_GIT_TOKEN` accepte un jeton par forge ou par projet. `base=<branche>` fait partir le travail d'une autre branche que la principale."
+
+[[release.changes]]
+kind = "attention"
+text = "Le compagnon n'a pas encore été essayé avec une vraie connexion Claude : commencez par un projet sans enjeu. Il ne se relance pas tout seul après un redémarrage de la machine."
+
+[[release]]
 version = "0.68.0"
 date = "2026-12-25"
 title = "Les agents de code ouvrent les pages qu'ils changent"

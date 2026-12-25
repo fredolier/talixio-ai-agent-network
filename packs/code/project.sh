@@ -15,6 +15,25 @@ branch_for() {
     fi
 }
 
+# branch_name <name>: whether git takes it as a branch and no program as an option
+branch_name() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] && [[ "$1" != *..* && "$1" != *//* && "$1" != */ && "$1" != *.lock && "$1" != *. && "$1" != */.* ]]; }
+
+# git_token: the token of this project alone. CODE_GIT_TOKEN is one token for every project, or a list
+# name=token;host=token: a project's own first, then its forge's. A forge never receives the token of another one.
+# After project_rules. Sets CODE_GIT_TOKEN.
+git_token() {
+    local project="$1" host entries entry own="" forges=""
+    [ -n "${CODE_GIT_TOKEN:-}" ] || die "no git token was given to this command (CODE_GIT_TOKEN): this is for the operator"
+    [[ "$CODE_GIT_TOKEN" = *=* ]] || return 0
+    host="${url#https://}"; host="${host%%/*}"
+    IFS=';' read -r -a entries <<< "$CODE_GIT_TOKEN"
+    for entry in ${entries[@]+"${entries[@]}"}; do
+        case "${entry%%=*}" in "$project") own="${entry#*=}" ;; "$host") forges="${entry#*=}" ;; esac
+    done
+    CODE_GIT_TOKEN="${own:-$forges}"
+    [ -n "$CODE_GIT_TOKEN" ] || die "no git token for project \"$project\" nor for $host in CODE_GIT_TOKEN: this is for the operator"
+}
+
 # small_file <path> <what it is>
 small_file() {
     [ -f "$1" ] && [ ! -L "$1" ] || die "$2 is a plain file: give its path"
@@ -23,7 +42,8 @@ small_file() {
 }
 
 # project_rules <project>: its address and its rules. Sets $url, $client, $europe, $worker, $ask, $ci, $projlive, $projmax,
-# $projpr, $projemail and $forge; dies when the list does not hold it.
+# $projpr, $projemail, $from (the branch its work starts from, empty: the default one), $companion and $forge; dies when the
+# list does not hold it.
 project_rules() {
     local project="$1" entries entry flags flag
     # the project's address: from the operator's list, never from the agent
@@ -33,14 +53,17 @@ project_rules() {
         [ "${entry%%=*}" = "$project" ] && url="${entry#*=}"
     done
     [ -n "$url" ] || die "no project \"$project\" in the operator's list (CODE_PROJECTS): ask your parent which projects exist (code-status lists them)"
-    # the operator's rules for this project, after the address: name=https://…|client|client=claude|europe|worker|ask=N|max=N|pr=draft|gitlab|ci|email=…
-    client=""; europe=0; ask=30; projmax=""; projpr=""; forge=""; projemail=""; ci=""; worker=""
+    # the operator's rules for this project, after the address: name=https://…|client|client=claude|europe|worker|ask=N|max=N|pr=draft|gitlab|ci|email=…|base=…|companion
+    client=""; europe=0; ask=30; projmax=""; projpr=""; forge=""; projemail=""; ci=""; worker=""; from=""; companion=""
     LIVE_IDLE=30; projlive=""   # a live session ends after so many minutes without a message, unless live=N says otherwise
     IFS='|' read -r -a flags <<< "$url"; url="${flags[0]}"
     for flag in ${flags[@]+"${flags[@]:1}"}; do
         case "$flag" in
             live) projlive="$LIVE_IDLE" ;;
             live=[1-9] | live=[1-9][0-9] | live=[1-4][0-9][0-9]) projlive="${flag#live=}" ;;
+            # one session of the project that stays open and keeps its memory: it never ends for want of a message
+            companion) companion=1 ;;
+            base=*) from="${flag#base=}"; branch_name "$from" || die "CODE_PROJECTS: \"$flag\" is not a branch name: this is for the operator" ;;
             worker) worker=1 ;;               # agents of the cluster may code on it themselves (code-take, code-try, code-send)
             client) client=closed ;;
             client=claude) client=claude ;;   # the owner lets that client's code go through Claude Code on their subscription
@@ -54,9 +77,10 @@ project_rules() {
             # who the commits are by: an address the forge knows ties them to that account (the name stays Talixio Fleet)
             email=*) [[ "${flag#email=}" =~ ^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}$ ]] && projemail="${flag#email=}" \
                      || die "CODE_PROJECTS: \"$flag\" is not an email address: this is for the operator" ;;
-            *) die "CODE_PROJECTS: \"$flag\" is not a project rule (client, client=claude, europe, live, live=N, worker, ask=N|off, max=N, pr=draft|ready|off, gitlab, ci, email=…): this is for the operator" ;;
+            *) die "CODE_PROJECTS: \"$flag\" is not a project rule (client, client=claude, europe, live, live=N, worker, ask=N|off, max=N, pr=draft|ready|off, gitlab, ci, email=…, base=…, companion): this is for the operator" ;;
         esac
     done
+    [ -z "$companion" ] || projlive=0
     [[ "$url" =~ ^https://[a-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._/-]+$ ]] || die "the operator's address for \"$project\" is not an https address of a git repository"
 }
 

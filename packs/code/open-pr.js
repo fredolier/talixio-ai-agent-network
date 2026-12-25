@@ -4,6 +4,7 @@
 // default branch, one POST to open it. Prints one line: "pull request: <url>" or "pull request: not opened (...)".
 // Environment: FORGE (github|gitlab), OWNER and REPO (GitHub) or PROJECT (GitLab, group/…/name), BRANCH,
 // DRAFT (draft|ready), TOKEN_FILE, BRIEF, ANSWER, API.
+// BASE: the branch it asks to be merged into, empty: the default branch.
 "use strict";
 const fs = require("fs");
 const e = process.env;
@@ -33,6 +34,8 @@ const CLIENT_RULE = "This repository belongs to a client of the operator.";
   const [c2, info] = await call(token, "GET", repo);
   if (c2 !== 200 || !info.default_branch) return console.log(`pull request: not opened (the repository answered ${c2})`);
   if (info.default_branch === e.BRANCH) return console.log("pull request: not opened (the branch is the default branch)");
+  const base = e.BASE || info.default_branch;
+  if (base === e.BRANCH) return console.log("pull request: not opened (the branch is the one to merge into)");
   let brief = "";
   try { brief = fs.readFileSync(e.BRIEF, "utf8").split("\n").map(l => l.trim()).find(l => l && !l.startsWith(CLIENT_RULE)) || ""; } catch {}
   let answer = "";
@@ -41,8 +44,8 @@ const CLIENT_RULE = "This repository belongs to a client of the operator.";
     "---\nOpened by a Talixio Agent Network code session (branch `" + e.BRANCH + "`). Review and merge stay a person\u2019s.";
   const title = (brief.replace(/^#+\s*/, "") || e.BRANCH).slice(0, 120);
   const [c3, pr] = await call(token, "POST", gitlab ? `${repo}/merge_requests` : `${repo}/pulls`, gitlab
-    ? { title: (e.DRAFT === "draft" ? "Draft: " : "") + title, source_branch: e.BRANCH, target_branch: info.default_branch, description: body, remove_source_branch: false }
-    : { title, head: e.BRANCH, base: info.default_branch, body, draft: e.DRAFT === "draft" });
+    ? { title: (e.DRAFT === "draft" ? "Draft: " : "") + title, source_branch: e.BRANCH, target_branch: base, description: body, remove_source_branch: false }
+    : { title, head: e.BRANCH, base, body, draft: e.DRAFT === "draft" });
   const why = pr.message ? (typeof pr.message === "string" ? pr.message : JSON.stringify(pr.message)) : "";
   console.log(c3 === 201 && /^https:\/\//.test(link(pr))
     ? "pull request: " + clip(link(pr), 300)

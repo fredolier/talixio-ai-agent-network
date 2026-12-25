@@ -50,7 +50,7 @@ docker run --rm -it --cap-drop=ALL --security-opt=no-new-privileges --pids-limit
 if docker run --rm --cap-drop=ALL --security-opt=no-new-privileges --pull=never --user 65532:65532 \
     --mount "type=volume,src=$volume,dst=/home/agent/.claude" --env HOME=/home/agent --env CLAUDE_CONFIG_DIR=/home/agent/.claude \
     --entrypoint claude "talixio-code:$image" auth status 2>/dev/null | grep -q '"authMethod": *"claude.ai"'; then
-    echo "ok: Claude Code is signed in for $project. In the master's fleet.env, give the project the rule live (…|live), then run fleet-secrets.sh."
+    echo "ok: Claude Code is signed in for $project. In the master's fleet.env, give the project the rule live (…|live) or companion (…|companion), then run fleet-secrets.sh."
 else
     die "Claude Code is not signed in with a Claude subscription for $project: run this again"
 fi
