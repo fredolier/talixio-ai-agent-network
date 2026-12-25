@@ -7,6 +7,24 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.65.2"
+date = "2026-12-25"
+title = "Des agents qui codent sans se perdre"
+summary = "Les premiers essais de code sur la vraie flotte ont montré cinq défauts, corrigés ici : dossier de travail oublié, budget ignoré, mission oubliée après une coupure du modèle."
+
+[[release.changes]]
+kind = "correction"
+text = "Un agent ne perd plus sa mission ni son travail quand un appel au modèle échoue. Une connexion coupée est réessayée toute seule."
+
+[[release.changes]]
+kind = "correction"
+text = "Un dossier ou un budget que le maître écrit au mauvais endroit en créant un agent est pris en compte. Avant, il était ignoré sans rien dire."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Un agent codeur n'est plus créé sans dossier de travail, et ses notes ne partent plus dans la branche."
+
+[[release]]
 version = "0.65.1"
 date = "2026-12-25"
 title = "Quatre modèles d'AKI.IO qui s'arrêtent en janvier sont signalés"

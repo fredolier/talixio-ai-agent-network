@@ -1734,7 +1734,15 @@ Demandé le 2026-11-20. Rien n'est codé.
       essais (plus rapide, mais un état que personne ne voit).
     - Limites : chaque essai repart de zéro (dépendances réinstallées) ; l'image n'a que node, python3 et git ; un nouveau
       fichier ne peut pas être exécutable ; pas de question à la personne pendant le travail ; essayé sur un vrai
-      Docker (image sans Claude Code, dépôt git local en https), pas encore avec un vrai modèle.
+      Docker (image sans Claude Code, dépôt git local en https), puis sur la vraie flotte (GLM 5.3, DeepSeek du 14/12).
+    - v0.65.2 (paquet `code` v17), ce que ces premiers essais ont montré :
+      - Des droits écrits à côté de `capabilities` dans `spawn_agent` étaient ignorés sans un mot (ni dossier, ni budget) : ils
+        comptent, et passent les mêmes contrôles. Le même droit donné deux fois avec deux valeurs est refusé.
+      - Un rôle dont une commande écrit n'est plus créé sans dossier : refusé avant, avec quoi faire.
+      - Un appel de modèle perdu en route faisait oublier à l'agent sa mission et son travail du tour : il les garde. Refusé une
+        seconde fois, seul le dernier pas est retiré, et dit. Une connexion coupée est réessayée, comme un refus passager.
+      - Le dossier que remplit `code-take` est créé par lui, jamais celui de l'agent, et le message de `code-send` reste dehors :
+        sinon les notes de l'agent partaient dans la branche. `write_file` crée les dossiers qui manquent, là où l'agent écrit.
     - Revue de sécurité : quarante-sixième passe, section 7.
 88. **Un modèle qui s'arrête est remplacé derrière son alias** (2026-12-25, v0.65.0 ; demande de Fred : « il faut que tu intègres
     cet inventaire à la fois dans la flotte et dans l'assistant pour qu'il puisse se mettre à jour. Et si jamais il y a des
@@ -2007,6 +2015,18 @@ Passe de l'auteur, à relire par une autre session. Hypothèse : l'inventaire es
 | AF6 | Basse | Un jeton `approve` changerait de modèle. | ✅ Il ne peut que dire oui ou non à la suggestion déjà contrôlée ; un autre choix demande `admin`. Test (401 sans jeton). |
 | AF7 | Basse | Une réponse énorme ou lente bloquerait le maître. | ✅ 4 Mio et 60 secondes au plus, tâche à part, 1 000 modèles gardés. |
 | AF8 | Résiduel | Un inventaire compromis peut faire prendre un modèle moins bon du même fournisseur, ou plus cher en mentant sur les prix. | 📌 Un prix annoncé à plus d'un quart au-dessus demande un oui (test). Dit au journal, réversible ; `switch = "ask"` l'interdit tant que l'ancien modèle répond ; les plafonds par alias restent. |
+
+### Quarante-huitième passe (2026-12-25) : ce que les premiers essais ont montré (décision 87, v0.65.2)
+
+Passe de l'auteur, à relire par une autre session.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| AG1 | Moyenne | Un budget mal placé par le modèle du parent était ignoré : l'enfant dépensait sans plafond propre. | ✅ Lu là où il est écrit, ou refusé s'il se contredit. Test. |
+| AG2 | Moyenne | Lire des droits à un second endroit pourrait en donner plus que ceux du parent. | ✅ Ils rejoignent `capabilities` avant tout contrôle : même plafond, mêmes chemins réels, secrets et empreintes toujours tirés du rôle. |
+| AG3 | Moyenne | Garder le tour après un échec laisserait dans le fil un contenu que le modèle refuse à chaque appel. | ✅ Au second refus, le fil revient au dernier point lu par un modèle, avec la liste des outils déjà lancés. Test. |
+| AG4 | Basse | `write_file` crée des dossiers. | ✅ Par `make_dir`, niveau par niveau, dans les seuls dossiers de l'agent, jamais à travers un lien. Test. |
+| AG5 | Basse | Un appel refait après une coupure peut être facturé deux fois. | 📌 Trois essais au plus, comme pour un refus passager ; le maître ne compte que la réponse reçue. |
 
 ### Quarante-sixième passe (2026-12-25) : un agent qui code lui-même (décision 87)
 

@@ -59,7 +59,9 @@ the model may just be showing it, `src/model/copied.rs`). Past `context_tokens`,
 results are cut, down to half of the limit; the last four stay whole. A call that fails the same way is pointed out at the third
 time and no longer run after the fifth, until something else works. A mission is not concluded as achieved while its report names
 files, in the agent's own directories, that are missing or empty; this is said once. Each part can be switched off
-(`[harness] off`) and writes what it did to the journal (kind `harness`). `bench/` measures what they bring, by task and by
+(`[harness] off`) and writes what it did to the journal (kind `harness`). Whatever is switched off, a model call that fails does not
+make the agent forget: the work of the turn stays in its conversation, and only a step refused twice is taken out, with the
+list of the tools it had already run. `bench/` measures what they bring, by task and by
 model, without a model as judge; it has not been run with a real model yet.
 
 An agent reaches a sibling, or an agent of another branch, only through their parents and only
@@ -775,7 +777,8 @@ project back as plain files; `code-try` runs a script on a copy of them, without
 clones again, lays the files over the commit they came from as the account without rights, and hands over to the same
 collecting and pushing as a session (bundle into root's copy, CI files put back, one branch, never forced). The files are data
 on both sides: links, devices and git folders are dropped before anything reads them. The note `code-take` leaves
-(`.talixio-take`: project, branch, commit) is checked again, never believed.
+(`.talixio-take`: project, branch, commit) is checked again, never believed. `code-take` makes its directory itself, so that
+what is pushed is never the agent's own folder with its notes; a role whose commands write is not created without a folder.
 **Questions and replies** (Decision 82): with a board, a session's turn that ends on a line `QUESTION: …` is pushed, shown on
 the board with its question, and kept open for the answer (`ask=N` minutes, 30 by default, inside `CODE_MAX_MINUTES`).
 `board.js` (root) polls the board; the answer becomes the next prompt of the same Claude Code conversation
@@ -980,6 +983,7 @@ reviewer's.
 | 43 | Messages between agents, delivered files, `debian-propose` and `debian-apply` (by the author; reviewed in pass 44) | 10: 3 high, 5 medium, 1 info, 1 residual | 8 fixed by design and tested; 2 noted |
 | 44 | Independent review of pass 43 and of the `debian` pack | 5: 3 medium, 2 low | 4 fixed and tested; 1 noted (the pack's reading commands hold the same key as `debian-run`; a key limited to reading is still to come) |
 | 45 | The harness and the bench (by the author, then reviewed by another session before release) | 5: 1 high, 1 medium, 2 low, 1 residual | 4 fixed or bounded; 1 residual (the bench runs Python that models write: a disposable container is required) |
+| 48 | What the first real coding trials showed (by the author; an independent pass is still due) | 5: 3 medium, 2 low | 4 fixed and tested (rights written beside `capabilities` are read there and bounded like the others; a step the model refuses twice leaves the conversation); 1 noted (a call made again after a cut connection may be billed twice) |
 
 Findings knowingly left open:
 

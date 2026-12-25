@@ -107,6 +107,10 @@ pub(super) fn read_bytes_checked(caps: &Capabilities, denied: &[PathBuf], asked:
 }
 
 pub(super) fn write_checked(caps: &Capabilities, denied: &[PathBuf], asked: &Path, content: &[u8]) -> Result<String, String> {
+    // a new file in a new directory: refused, the model writes the whole file a second time
+    if let Some(parent) = asked.parent().filter(|p| p.symlink_metadata().is_err()) {
+        make_dir_checked(caps, denied, parent)?;
+    }
     let real = caps.resolve_write(asked, denied)?;
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true);

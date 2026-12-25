@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::files::{make_dir_checked, write_received};
 use super::{blocking, text};
@@ -246,6 +246,12 @@ pub(super) async fn spawn_agent(node: &Arc<Node>, input: &Value, resumed: Option
     if let Some(spawn) = &mut caps.spawn {
         spawn.targets = vec!["local".into()];
     }
+    // said before the agent exists: its rights cannot be added to afterwards. An agent that was already there comes back as it was
+    if resumed.is_none() && caps.fs_write.is_empty() && template.is_some_and(writes) {
+        return Err(format!(
+            "the role \"{role}\" works on files and was given no directory to write in: make one with make_dir, then name it in capabilities.fs_read and capabilities.fs_write"
+        ));
+    }
     let ceiling = grant(node, &mut caps, target.as_ref(), &target_name, template.map(|_| role.as_str()))?;
     // a mount meant for one agent at a time shows this agent its own directories only
     let target = target.map(|t| t.narrowed(&caps)).transpose()?;
@@ -321,13 +327,38 @@ pub(super) async fn spawn_agent(node: &Arc<Node>, input: &Value, resumed: Option
     ))
 }
 
+/// Whether one of the role's commands takes a path the agent must be able to write.
+fn writes(role: &InstalledRole) -> bool {
+    role.exec.iter().flat_map(|rule| rule.args.iter().flatten()).any(|arg| arg == "{write}")
+}
+
+/// The rights as an object, with those a model wrote next to `name` put back inside `capabilities`:
+/// ignored, they left the child without its directories, and without its budget. They are checked
+/// afterwards like the others. The same right given twice with two values is refused.
+fn rights_in_place(input: &Value) -> Result<Value, String> {
+    const RIGHTS: [&str; 7] = ["fs_read", "fs_write", "exec", "spawn", "max_tokens", "models", "max_calls"];
+    let mut rights = match &input["capabilities"] {
+        Value::Null => json!({}),
+        Value::Object(_) => input["capabilities"].clone(),
+        _ => return Err("droits invalides : capabilities is an object".into()),
+    };
+    for name in RIGHTS {
+        let given = &input[name];
+        if given.is_null() || rights[name] == *given {
+            continue;
+        }
+        if !rights[name].is_null() {
+            return Err(format!("droits invalides : {name} is given twice, with two values: keep the one inside capabilities"));
+        }
+        rights[name] = given.clone();
+    }
+    Ok(rights)
+}
+
 /// The rights asked for the child. An installed role brings its commands; what a command accepts
 /// (secrets, settings, digest, time) comes from the role or from this parent, never from the request.
 fn asked_rights(node: &Node, input: &Value, template: Option<&InstalledRole>) -> Result<Capabilities, String> {
-    let mut caps: Capabilities = match &input["capabilities"] {
-        Value::Null => Capabilities::default(),
-        value => serde_json::from_value(value.clone()).map_err(|e| format!("droits invalides : {e}"))?,
-    };
+    let mut caps: Capabilities = serde_json::from_value(rights_in_place(input)?).map_err(|e| format!("droits invalides : {e}"))?;
     // un rôle installé (paquet) : ses consignes et les règles de ses commandes viennent du paquet
     // a secret reaches a command through an installed role only: never because a request says so
     caps.exec.iter_mut().for_each(|rule| {
@@ -533,4 +564,22 @@ fn mission_text(objective: &str, criteria: &str, permanent: bool, resumed: bool)
         (true, false) => "\n\nTu es un agent permanent : tu seras relancé après un redémarrage, sans ta conversation mais avec ta mémoire. Note-y au fur et à mesure (memory_write) où tu en es et ce qui reste à faire.",
     };
     format!("Mission : {objective}\n\nCritère de réussite mesurable : {criteria}{lasting}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_right_written_next_to_the_name_counts_as_one_inside_capabilities() {
+        // seen on a real master (GLM 5.3): the child had no directory, no budget, and nobody was told
+        let asked = json!({ "name": "a", "fs_write": ["/w"], "max_tokens": 600_000 });
+        assert_eq!(rights_in_place(&asked).unwrap(), json!({ "fs_write": ["/w"], "max_tokens": 600_000 }));
+        let both = json!({ "capabilities": { "fs_read": ["/w"], "max_tokens": 5 }, "fs_write": ["/w"], "max_tokens": 5 });
+        assert_eq!(rights_in_place(&both).unwrap(), json!({ "fs_read": ["/w"], "fs_write": ["/w"], "max_tokens": 5 }));
+        assert_eq!(rights_in_place(&json!({ "name": "a", "model": "m" })).unwrap(), json!({}));
+        // two values: nobody guesses which one was meant
+        assert!(rights_in_place(&json!({ "capabilities": { "max_tokens": 5 }, "max_tokens": 9 })).unwrap_err().contains("max_tokens"));
+        assert!(rights_in_place(&json!({ "capabilities": "all" })).is_err());
+    }
 }
