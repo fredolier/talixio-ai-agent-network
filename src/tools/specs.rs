@@ -48,9 +48,23 @@ fn file_tools(node: &Node, caps: &Capabilities, tools: &mut Vec<ToolSpec>) {
     if !caps.fs_read.is_empty() {
         tools.push(spec(
             "read_file",
-            format!("Lit un fichier texte. Dossiers autorisés : {}.", paths(&caps.fs_read)),
-            path.clone(),
+            format!("Reads a text file, whole or in part. Directories allowed: {}.", paths(&caps.fs_read)),
+            json!({
+                "path": { "type": "string", "description": "Absolute path." },
+                "from": { "type": "integer", "description": "First line wanted, for a part of a long file (default 1)." },
+                "lines": { "type": "integer", "description": "How many lines (default: to the end)." }
+            }),
             &["path"],
+        ));
+        tools.push(spec(
+            "search_files",
+            format!("Finds the lines that hold a text (case ignored) in the files under a directory, as file:line: text. Directories allowed: {}.", paths(&caps.fs_read)),
+            json!({
+                "path": { "type": "string", "description": "Absolute path of the directory." },
+                "text": { "type": "string", "description": "The exact words to find, on one line (not a pattern)." },
+                "ending": { "type": "string", "description": "Only the files whose name ends so, such as .py (optional)." }
+            }),
+            &["path", "text"],
         ));
         tools.push(spec(
             "list_dir",
@@ -78,6 +92,19 @@ fn file_tools(node: &Node, caps: &Capabilities, tools: &mut Vec<ToolSpec>) {
             json!({ "path": { "type": "string", "description": "Chemin absolu." }, "content": { "type": "string" } }),
             &["path", "content"],
         ));
+        if !caps.fs_read.is_empty() {
+            tools.push(spec(
+                "edit_file",
+                format!("Replaces one passage of a text file and leaves the rest as it is: better than write_file for a file that exists. Directories allowed: {}.", paths(&caps.fs_write)),
+                json!({
+                    "path": { "type": "string", "description": "Absolute path." },
+                    "old": { "type": "string", "description": "The exact text to replace, spaces included, with enough around it to be there once." },
+                    "new": { "type": "string", "description": "What takes its place (empty: removes it)." },
+                    "all": { "type": "boolean", "description": "Replace every place where `old` appears (default false)." }
+                }),
+                &["path", "old", "new"],
+            ));
+        }
         tools.push(spec(
             "make_dir",
             format!("Crée un dossier, et ceux qui manquent au-dessus de lui. Dossiers autorisés : {}.", paths(&caps.fs_write)),

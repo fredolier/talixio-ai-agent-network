@@ -16,7 +16,23 @@ const MAX_READ: u64 = 256 * 1024;
 /// Reads a text file.
 pub(super) async fn read_file(node: &Arc<Node>, input: &Value) -> Result<String, String> {
     let (node, asked) = (node.clone(), PathBuf::from(text(input, "path")?));
-    blocking(move || read_checked(&node.caps, &node.deny, &asked)).await
+    let from = input["from"].as_u64().map(|n| n.max(1) as usize);
+    let lines = input["lines"].as_u64().map(|n| n.max(1) as usize);
+    blocking(move || {
+        let content = read_checked(&node.caps, &node.deny, &asked)?;
+        Ok(if from.is_none() && lines.is_none() { content } else { part(&content, from.unwrap_or(1), lines) })
+    })
+    .await
+}
+
+/// Some lines of a text, with where they stand in it.
+fn part(content: &str, from: usize, lines: Option<usize>) -> String {
+    let total = content.lines().count();
+    let shown: Vec<&str> = content.lines().skip(from - 1).take(lines.unwrap_or(usize::MAX)).collect();
+    if shown.is_empty() {
+        return format!("[no line {from}: the file has {total}]");
+    }
+    format!("[lines {from} to {} of {total}]\n{}", from + shown.len() - 1, shown.join("\n"))
 }
 
 /// Lists a directory, one entry a line.
@@ -189,6 +205,14 @@ pub(super) fn write_received(caps: &Capabilities, denied: &[PathBuf], root: &Pat
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_part_of_a_file_says_where_it_stands() {
+        let text = "a\nb\nc\nd\n";
+        assert_eq!(part(text, 2, Some(2)), "[lines 2 to 3 of 4]\nb\nc");
+        assert_eq!(part(text, 3, None), "[lines 3 to 4 of 4]\nc\nd");
+        assert_eq!(part(text, 9, Some(1)), "[no line 9: the file has 4]");
+    }
 
     #[test]
     fn un_dossier_ne_se_cree_que_la_ou_l_agent_ecrit() {

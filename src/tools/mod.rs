@@ -2,12 +2,15 @@
 //!
 //! - `specs`: what the model is told of each tool, by the agent's rights
 //! - `files`: reading and writing, always inside the directories granted
+//! - `edit`, `search`: one passage replaced, a text found, with the same checks
 //! - `children`: creating agents, talking to them, receiving their files
 //! - `services`: the models other than the conversation's (sound, images, forecasts…)
 //! - here: the dispatch, the commands, and what a child says to its parent
 
 mod children;
+mod edit;
 mod files;
+mod search;
 mod services;
 mod specs;
 
@@ -48,6 +51,8 @@ pub async fn execute(node: &Arc<Node>, name: &str, input: &Value) -> Result<Stri
         "read_file" => files::read_file(node, input).await,
         "list_dir" => files::list_dir(node, input).await,
         "write_file" => files::write_file(node, input).await,
+        "edit_file" => edit::edit_file(node, input).await,
+        "search_files" => search::search_files(node, input).await,
         "make_dir" => files::make_dir(node, input).await,
         "role_file" => files::role_file(node, input).await,
         "run_command" => run_command(node, input).await,

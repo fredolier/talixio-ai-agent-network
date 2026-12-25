@@ -1720,6 +1720,22 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Suite proposée : un contrôle par rôle (une commande du paquet qui doit réussir avant de conclure), un plan suivi par
       l'agent, la modification partielle d'un fichier et la recherche dans un dossier.
     - Revue de sécurité : quarante-cinquième passe, section 7.
+87. **Un agent de la flotte peut coder lui-même** (2026-12-25, v0.64.0, paquet `code` v16 ; demande de Fred : « la flotte va
+    lancer des agents de codage, soit avec Claude Code, avec des sessions Claude Code, soit avec notre harness. Et tu compares »).
+    - Rôle `code/worker` : la boucle de la flotte, le modèle choisi par le parent, budget et dépense comptés par le maître.
+      `code-take` rapporte les fichiers du projet, `code-try` lance un script dessus, `code-send` pousse la branche.
+    - Rien du projet ne s'exécute sur le maître : le code tourne dans un conteneur jetable sans secret, et git dans un
+      autre. Même script que les sessions (`session.sh`, `worker.sh`), donc même poussée, même remise en place de la CI.
+    - Règle de projet `worker`, fermée par défaut : les fichiers partent chez le fournisseur du modèle. `client` et `europe`
+      refusés, parce qu'une commande ne sait pas quel modèle la lance. À rouvrir quand le maître dira le fournisseur.
+    - Outils de fichiers : `edit_file` (un passage, exact et unique), `search_files`, lecture partielle avec `read_file`.
+    - Catalogue relu (DeepSeek du 14/12, Mistral 5, prix d'AKI.IO, fins de vie).
+    - Écartés : une clé de modèle dans le conteneur ; donner le dossier git à l'agent ; garder un conteneur ouvert entre deux
+      essais (plus rapide, mais un état que personne ne voit).
+    - Limites : chaque essai repart de zéro (dépendances réinstallées) ; l'image n'a que node, python3 et git ; un nouveau
+      fichier ne peut pas être exécutable ; pas de question à la personne pendant le travail ; essayé sur un vrai
+      Docker (image sans Claude Code, dépôt git local en https), pas encore avec un vrai modèle.
+    - Revue de sécurité : quarante-sixième passe, section 7.
 
 ## 5. Architecture
 
@@ -1955,6 +1971,22 @@ lance la mise à jour.
 | X6 | Moyenne | `/etc/talixio` est partagé avec d'autres programmes Talixio : le retour en arrière aurait remis leurs fichiers aussi. | ✅ Seul `talixio.toml` est copié et remis. Test. |
 | X7 | Info | La copie contient les clés et les secrets du maître. | Dossier 0700 à root, une seule copie gardée ; dit dans GETTING-STARTED. |
 | X8 | Info | Les versions ne sont pas signées : qui prend le dépôt GitHub publie du code lancé en root. | Inchangé (comme `install.sh`). Le verrou de sommes et la signature du dépôt apt de talixio-debian y répondront. |
+
+### Quarante-sixième passe (2026-12-25) : un agent qui code lui-même (décision 87)
+
+Passe de l'auteur, à relire par une autre session. Hypothèse : le modèle est trompé par un fichier du projet, ou le code du
+projet est hostile. Les essais notés « Test » rejouent l'attaque (`tests/code_worker.rs`) et échouent sans la protection.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| AE1 | Haute | Le code du projet, lancé pour un essai, lirait le jeton git ou une clé de modèle. | ✅ `code-try` ne reçoit aucun jeton, et son conteneur non plus ; la clé du modèle ne quitte pas le maître. Test. |
+| AE2 | Haute | Un dossier `.git`, un lien ou un attribut écrit par l'agent ferait lancer un programme par git, ou lire un fichier du maître. | ✅ Seuls des fichiers et dossiers ordinaires partent, sans aucun `.git` à aucun niveau ; git lit l'arbre sous le compte sans droits, et root ne reçoit qu'un paquet de commits. Test. |
+| AE3 | Haute | La note `.talixio-take` modifiée enverrait la branche ailleurs. | ✅ Projet relu dans la liste de l'exploitant, branche `fleet/…` seulement, commit de départ vérifié dans le projet, poussée jamais forcée. Test. |
+| AE4 | Moyenne | Les fichiers de CI changés s'exécuteraient avec les secrets du projet. | ✅ Remis en place comme pour une session. Test. |
+| AE5 | Moyenne | Le code d'un client, ou à garder en Europe, partirait chez un fournisseur quelconque. | ✅ Fermé par défaut (règle `worker`) ; `client` et `europe` refusés. Test. |
+| AE6 | Moyenne | Des essais en nombre rempliraient la machine des sessions. | ✅ `CODE_MAX_PARALLEL` à la fois, dix minutes, 4 Gio, 200 Mio de fichiers ; un conteneur resté là est retiré. |
+| AE7 | Basse | `edit_file` et `search_files` diraient ce que l'agent ne peut pas lire. | ✅ Mêmes contrôles que `read_file` et `write_file`, fichier par fichier, sans suivre de lien. Tests. |
+| AE8 | Résiduel | Sans `CODE_EGRESS_HOSTS`, un essai a le réseau ouvert, comme une session : le code du projet peut partir. | 📌 Dit dans le guide. |
 
 ### Quarante-cinquième passe (2026-12-25) : le harnais et le banc (décision 86)
 

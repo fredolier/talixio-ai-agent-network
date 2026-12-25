@@ -17,6 +17,7 @@ import sys
 import tempfile
 import time
 import tomllib
+import urllib.parse
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -68,6 +69,13 @@ def interval(successes, n):
     return (middle - spread) / (1 + z * z / n), (middle + spread) / (1 + z * z / n)
 
 
+def identity(candidate):
+    """Who was measured, on each line: the results are read elsewhere without the candidates' file."""
+    where = candidate.get("base_url") or candidate.get("env", {}).get("ANTHROPIC_BASE_URL") or "https://api.anthropic.com"
+    return {"harness": candidate["adapter"], "provider": urllib.parse.urlsplit(where).hostname, "model": candidate["model"],
+            "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+
+
 def one_run(name, candidate, task, number, limit_usd):
     brief = tomllib.loads((TASKS / task / "task.toml").read_text(encoding="utf-8"))
     with tempfile.TemporaryDirectory(prefix="bench-") as tmp:
@@ -81,7 +89,7 @@ def one_run(name, candidate, task, number, limit_usd):
             # the bench or the provider failed, not the agent: shown apart, never scored
             said = {"error": str(error), "usd": getattr(error, "usd", 0.0)}
         seconds = round(time.monotonic() - started, 1)
-        row = {"candidate": name, "task": task, "subject": brief["subject"], "run": number, "seconds": seconds, **said}
+        row = {"candidate": name, "task": task, "subject": brief["subject"], "run": number, "seconds": seconds, **identity(candidate), **said}
         if "error" not in said:
             row["score"], row["missed"] = judge(task, work, said)
         return row

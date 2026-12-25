@@ -62,7 +62,11 @@ if after and not filled:   # not filled yet: the secrets there are confirmed, no
 need(*core) if not after else None
 ssh_env = {k: env[k] for k in ("CODE_SSH_HOST", "CODE_SSH_HOSTKEY")}
 start_env = dict(ssh_env, **{k: env[k] for k in ("CODE_PROJECTS", "CODE_MAX_PARALLEL", "CODE_MAX_MINUTES", "CODE_BOARD_URL", "CODE_EGRESS_HOSTS", "CODE_OPEN_PR") if env.get(k)})
+run_env = {k: start_env[k] for k in ("CODE_SSH_HOST", "CODE_SSH_HOSTKEY", "CODE_PROJECTS", "CODE_MAX_PARALLEL") if k in start_env}
 lead = {"roles": ["code/lead"], "master": False}
+worker = {"roles": ["code/worker"], "master": False}
+def run_with(name):
+    return dict(run_env, **({name: start_env[name]} if name in start_env else {}))
 plan = [
     # name, command, variable, value, who, settings
     ("code-image-ssh", "code/code-image", "CODE_SSH_KEY", key, {"roles": [], "master": True}, ssh_env),
@@ -72,6 +76,13 @@ plan = [
     ("code-status-ssh", "code/code-status", "CODE_SSH_KEY", key, lead, ssh_env),
     ("code-wait-ssh", "code/code-wait", "CODE_SSH_KEY", key, lead, ssh_env),
     ("code-result-ssh", "code/code-result", "CODE_SSH_KEY", key, lead, ssh_env),
+    # an agent that codes itself: secrets of its own, so that an update adds them without touching the lead's
+    ("code-worker-status-ssh", "code/code-status", "CODE_SSH_KEY", key, worker, dict(ssh_env, CODE_PROJECTS=env["CODE_PROJECTS"])),
+    ("code-take-ssh", "code/code-take", "CODE_SSH_KEY", key, worker, run_env),
+    ("code-take-git", "code/code-take", "CODE_GIT_TOKEN", env["CODE_GIT_TOKEN"], worker, {}),
+    ("code-try-ssh", "code/code-try", "CODE_SSH_KEY", key, worker, run_with("CODE_EGRESS_HOSTS")),
+    ("code-send-ssh", "code/code-send", "CODE_SSH_KEY", key, worker, run_with("CODE_OPEN_PR")),
+    ("code-send-git", "code/code-send", "CODE_GIT_TOKEN", env["CODE_GIT_TOKEN"], worker, {}),
 ]
 if env.get("CODE_BOARD_TOKEN"):
     plan.append(("code-start-board", "code/code-start", "CODE_BOARD_TOKEN", env["CODE_BOARD_TOKEN"], lead, {}))
