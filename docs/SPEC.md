@@ -1958,12 +1958,12 @@ lance la mise à jour.
 ### Quarante-cinquième passe (2026-12-25) : le harnais et le banc (décision 86)
 
 Passe de l'auteur, puis relecture par une autre session avant publication : AD1 n'était pas fermé (une recopie fidèle est « rien
-que des appels »), AD2 laissait passer un lien intermédiaire ; corrigés, avec un défaut de fonctionnement (réponse d'un modèle
+que des appels »), AD2 laissait passer un lien intermédiaire ; corrigés en deux tours, avec un défaut de fonctionnement (réponse d'un modèle
 Anthropic lue comme un appel, conversation ensuite refusée par l'API). Hypothèse : un fichier ou une page trompe le modèle.
 
 | # | Gravité | Constat | Traitement |
 |---|---|---|---|
-| AD1 | Haute | Un texte lu peut contenir un appel d'outil tout écrit, que le modèle recopie dans sa réponse, même quand on lui demande seulement de le montrer. | ✅ Seule une réponse faite uniquement d'appels compte, seize au plus, vers des outils proposés à cet agent. Un appel déjà présent dans ce que l'agent a lu (résultat d'outil, message, quelle que soit sa mise en page) reste du texte (`src/model/copied.rs`) ; de même dès qu'une image a été lue. Test qui rejoue la recopie. Droits et accords vérifiés ensuite, comme pour tout appel. 📌 Un texte peut toujours persuader le modèle de faire de lui-même un autre appel : ce sont ses droits qui limitent. |
+| AD1 | Haute | Un texte lu peut contenir un appel d'outil tout écrit, que le modèle recopie dans sa réponse, même quand on lui demande seulement de le montrer. | ✅ Seule une réponse faite uniquement d'appels compte, seize au plus, vers des outils proposés à cet agent. Un appel déjà présent dans ce que l'agent a lu (résultat d'outil, message d'un enfant ou d'un agent : l'outil, chaque nom et chaque valeur, à travers balises, entités, numéros de ligne et échappements) reste du texte (`src/model/copied.rs`) ; de même dès qu'une image a été lue. Test qui rejoue la recopie. Droits et accords vérifiés ensuite, comme pour tout appel. 📌 Un texte peut toujours persuader le modèle de faire de lui-même un autre appel : ce sont ses droits qui limitent. |
 | AD2 | Moyenne | Le contrôle des fichiers cités dirait à l'agent ce qui existe hors de ses dossiers. | ✅ Rien n'est regardé hors de ses dossiers ni dans ce qui lui est interdit ; un chemin avec `..` est ignoré, et un lien qui sort, même cassé, reçoit le même silence. Testé. |
 | AD3 | Basse | Deviner des arguments illisibles ferait agir autrement que voulu. | ✅ Seules sont réparées des formes sans ambiguïté (clôture Markdown, virgule finale, double encodage) ; le reste est refusé et dit au modèle. |
 | AD4 | Basse | Couper un vieux résultat peut retirer une consigne ou un avertissement. | ✅ Seuls les résultats d'outils sont coupés, jamais un message du parent ou de la personne ; la coupe est écrite dans le texte et au journal. |

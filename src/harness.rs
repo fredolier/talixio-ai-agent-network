@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::model::copied::CUT_MARK;
 use crate::model::{Block, Message, Role, ToolSpec};
 use crate::policy::Capabilities;
 
@@ -106,7 +107,7 @@ pub fn fold(history: &mut [Message], context_tokens: usize) -> usize {
                 continue;
             }
             let start: String = content.chars().take(CUT_TO).collect();
-            let short = format!("{start}\n[… cut to keep the conversation short: {length} characters in all. If you need the rest and the call only reads, make it again.]");
+            let short = format!("{start}\n{CUT_MARK} {length} characters in all. If you need the rest and the call only reads, make it again.]");
             total = total.saturating_sub(content.len()) + short.len();
             *content = short;
             cut += 1;
