@@ -79,6 +79,8 @@ pub async fn start_listener(
             .route("/api/sessions", get(sessions).post(session_start))
             .route("/api/sessions/projects", get(session_projects))
             .route("/api/sessions/repositories", get(repositories).post(repository_set))
+            .route("/api/sessions/tokens", get(git_tokens).post(git_token_set))
+            .route("/api/sessions/tokens/remove", post(git_token_remove))
             .route("/api/sessions/{id}/stop", post(session_stop))
             .route("/api/files", get(files))
             .route("/api/files/{id}", get(file))
@@ -702,6 +704,29 @@ async fn repositories(State(app): State<App>, headers: HeaderMap) -> Response {
 async fn repository_set(State(app): State<App>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
     match authorize(&app, &headers, Scope::Approve) {
         Ok(caller) => changed(crate::projects::set(&app.node, &body, &caller.name).await),
+        Err(denied) => denied,
+    }
+}
+
+/// The git tokens: which forges have one, whose, until when. Never a token.
+async fn git_tokens(State(app): State<App>, headers: HeaderMap) -> Response {
+    match authorize(&app, &headers, Scope::Approve) {
+        Ok(_) => changed(crate::tokens::list(&app.node).await),
+        Err(denied) => denied,
+    }
+}
+
+/// Gives the token of a forge, in the place of the one it had: tried there first. No route gives it back.
+async fn git_token_set(State(app): State<App>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    match authorize(&app, &headers, Scope::Approve) {
+        Ok(caller) => changed(crate::tokens::set(&app.node, &body, &caller.name).await),
+        Err(denied) => denied,
+    }
+}
+
+async fn git_token_remove(State(app): State<App>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    match authorize(&app, &headers, Scope::Approve) {
+        Ok(caller) => changed(crate::tokens::remove(&app.node, &body, &caller.name).await),
         Err(denied) => denied,
     }
 }

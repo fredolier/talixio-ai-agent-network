@@ -355,3 +355,22 @@ fn a_repository_put_in_the_place_of_one_a_person_opened_is_not_opened() {
     // renamed, with nothing in its place: the forge leads there; and a line of the operator's is an address, whatever is there
     assert!(ask("before|companion|chosen|id=7").0 && ask("cards|companion").0);
 }
+
+/// `--tokens`: whose each token is, each asked of its own forge only, and never a token.
+#[test]
+fn the_tokens_are_told_without_being_shown() {
+    if !has_python() {
+        return;
+    }
+    let api = forge_of(vec![
+        ("/user", r#"{"login":"acme-hub\u001b[31m"}"#.into()),
+        ("/api/v4/user", r#"{"username":"acme-lab"}"#.into()),
+        ("/api/v4/personal_access_tokens/self", r#"{"name":"x","scopes":["api","write_repository"],"expires_at":"2027-03-01"}"#.into()),
+    ]);
+    let (ok, out) = repos("a=https://github.com/acme/a;b=https://git.example.org/acme/b;c=https://picked.example/x/c|companion|chosen|id=1", &api, &["--tokens"]);
+    assert!(ok && !out.contains("tok-"), "{out}");
+    assert_eq!(out, "github.com\t\tacme-hub31m\t\t\t\ngitlab.com\t\tacme-lab\t2027-03-01\tapi, write_repository\t\ngit.example.org\t\t\t\t\tno token\n");
+    let (refusing, _) = forge("{}", "401 Unauthorized");
+    let (ok, out) = repos("a=https://github.com/acme/a", &refusing, &["--tokens"]);
+    assert!(ok && out.matches("answered 401: this token is refused there, or has ended").count() == 2, "{out}");
+}
