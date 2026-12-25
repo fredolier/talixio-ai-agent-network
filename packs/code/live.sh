@@ -32,7 +32,7 @@ live_run() {
     mkfifo -m 600 "$S/keys"; exec 8<>"$S/keys"
     # what Claude Code is told goes through variables the shell drops before it starts: nothing to quote
     timeout --kill-after=30 "${minutes}m" setpriv --reuid="$AGENT_UID" --regid="$AGENT_UID" --clear-groups --inh-caps=-all --bounding-set=-all \
-        env -i HOME="$AGENT_HOME" CLAUDE_CONFIG_DIR="$LIVE_CONFIG" PATH="$PATH" LANG=C.UTF-8 TERM=xterm-256color SHELL=/bin/sh DISABLE_AUTOUPDATER=1 "${proxy[@]}" \
+        env -i HOME="$AGENT_HOME" CLAUDE_CONFIG_DIR="$LIVE_CONFIG" PATH="$PATH" LANG=C.UTF-8 TERM=xterm-256color SHELL=/bin/sh DISABLE_AUTOUPDATER=1 "${tools[@]}" "${proxy[@]}" \
         L_DIR="$W" L_NAME="$name" L_RULES="$rules" L_SETTINGS="$LIB/live-settings.json" L_TASK="Your task:
 
 $(cat "$S/brief.md")" \

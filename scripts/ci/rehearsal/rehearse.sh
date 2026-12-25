@@ -128,7 +128,9 @@ step "4. « Build the code sessions' image », asked of the master"
 [ "$(mission "Build the code sessions' image: run code-image once." "code-image answered that the image is built." 30)" = achieved ] || die "the master did not build the image"
 image="$(docker images talixio-code --format '{{.Repository}}:{{.Tag}}' | head -n1)"
 [ -n "$image" ] || die "no talixio-code image after code-image"
-echo "built: $image"
+echo "built: $image, $(docker image inspect --format '{{.Size}}' "$image" | awk '{ printf "%.1f GB", $1 / 1e9 }')"
+# code-try itself, on a page whose button works and whose script fails: what an agent of the cluster sees of it
+bash "$HERE/page-try.sh" "$ROOT/packs/code/code-try" || die "an agent cannot open a page in the image"
 
 step "4b. The Debian package over this master: an upgrade that fails, one that works, a way back"
 # the next version, built from the same tree: a new image version and a changed command (its secret is to confirm)

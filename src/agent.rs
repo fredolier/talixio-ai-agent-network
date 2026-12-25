@@ -200,6 +200,7 @@ async fn turn(node: &Arc<Node>, system: &str, history: &mut Vec<Message>, read: 
         *read = Some(Mark::of(history));
         node.tokens_used.fetch_add(response.usage.total(), Ordering::Relaxed);
         node.tree_dirty.notify_one();
+        let cost = response.usage.total();
 
         if node.harness.on(Part::Repair) {
             let mended = repair::mend(&mut response.message, history, &specs);
@@ -229,6 +230,10 @@ async fn turn(node: &Arc<Node>, system: &str, history: &mut Vec<Message>, read: 
             };
             results.push(Block::ToolResult { tool_use_id: id, content, is_error });
         }
+        if let (Some(notice), Some(Block::ToolResult { content, .. })) = (budget_notice(node, cost), results.last_mut()) {
+            // with the result, not after it: some providers refuse a message between a result and the model's answer
+            content.push_str(&format!("\n\n{notice}"));
+        }
         push_user(history, results);
         // mission conclue pendant ce tour : l'agent est en pause, inutile de rappeler le modèle
         if node.uplink.is_some() && was_open && !node.mission.lock().unwrap().open {
@@ -236,6 +241,17 @@ async fn turn(node: &Arc<Node>, system: &str, history: &mut Vec<Message>, read: 
         }
     }
     Ok("(limite d'étapes atteinte pour ce tour)".into())
+}
+
+/// What an agent at work is told, once, when the budget its parent gave it is about to end.
+fn budget_notice(node: &Node, last: u64) -> Option<String> {
+    let limit = node.caps.max_tokens.filter(|_| node.harness.on(Part::Budget) && node.mission.lock().unwrap().open)?;
+    let notice = harness::budget_notice(limit, node.spent(), last)?;
+    if node.budget_told.swap(true, Ordering::Relaxed) {
+        return None;
+    }
+    node.emit("harness", format!("{}: told that it ends", Part::Budget.name()));
+    Some(render(node, &Input::System(notice)))
 }
 
 /// One call: the tool itself, unless the harness has a reason not to run it, and what it adds to a failure.

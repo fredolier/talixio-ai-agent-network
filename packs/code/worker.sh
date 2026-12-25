@@ -34,7 +34,7 @@ worker_try() {
     tailer=$!
     started=$SECONDS
     timeout --kill-after=10 "${limit}s" setpriv --reuid="$AGENT_UID" --regid="$AGENT_UID" --clear-groups --inh-caps=-all --bounding-set=-all \
-        env -i HOME="$AGENT_HOME" PATH="$PATH" LANG=C.UTF-8 TERM=dumb CI=1 "${proxy[@]}" \
+        env -i HOME="$AGENT_HOME" PATH="$PATH" LANG=C.UTF-8 TERM=dumb CI=1 "${tools[@]}" "${proxy[@]}" \
         sh -c 'cd "$1" && exec bash -e "$2"' _ "$W" "$O/try.sh" < /dev/null > "$S/try.pipe" 2>&1 || code=$?
     # root may not signal the agent's processes: past its time, `timeout` ends itself and answers something else than 124
     [ $((SECONDS - started)) -lt "$limit" ] || code=124

@@ -27,6 +27,9 @@ with the model you give it, without Claude Code ("An agent that codes itself", b
   changes to them (`.github/workflows`, `.gitlab-ci.yml` and the like) are put back in a last commit before
   the push; they stay readable in the commit below, and the result says so. The project rule `ci` lets them through. The scripts
   that your CI already calls are not covered: see step 2.
+- The image holds node, Python, PHP and Chromium (through Playwright), so that whoever codes can run a project's tests and
+  open its pages. The browser runs as the account without rights, without its own sandbox (the container is the sandbox),
+  and goes out no further than that account does. The image takes about 2.5 GB on the sessions machine.
 - Claude Code runs at a pinned version (the pack's Dockerfile), with managed settings it cannot
   change (no `git push`, no remote changes, no reading of the session's private files).
 
@@ -161,7 +164,7 @@ What it does, and where:
 - `code-take` clones the project in a container and brings plain files back to the agent's directory, on the master: no
   git folder, no token. Links and submodules stay out, and stay as they are in the project.
 - `code-try` copies those files into a disposable container **without any secret** and runs the agent's script there
-  (node, python3 and git; ten minutes at most), under the account without rights, with the network of a session
+  (node, python3, PHP, git, and Chromium driven by Playwright; ten minutes at most), under the account without rights, with the network of a session
   (`CODE_EGRESS_HOSTS`). What it writes is thrown away.
 - `code-send` clones again, lays the files over the commit they came from, and pushes one commit on
   `fleet/<topic>-<date>`, never forced, with the rules of a session: CI files put back, pull request if you asked for them.
