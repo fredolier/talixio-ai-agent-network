@@ -214,6 +214,25 @@ fn an_agent_takes_a_project_tries_its_work_and_pushes_its_own_branch() {
     assert_eq!(b.containers_left(), 0);
 }
 
+/// A change that keeps a file's size was lost, about once in seventeen runs: laid with the date of its copy, in the second the
+/// project was checked out, git took it for the file it replaced. The same moment, made on purpose, with the pack's own function.
+#[test]
+fn a_change_of_the_same_size_is_always_seen() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().to_str().unwrap();
+    let script = r#"set -e
+S="$1/s"; W="$1/w"; mkdir -p "$S/tree"; as_agent() { "$@"; }
+. "$2/worker.sh"
+git init -q "$W"; echo 'a - b' > "$W/add.py"; git -C "$W" add -A; git -C "$W" -c user.name=t -c user.email=t@t commit -qm init
+echo 'a + b' > "$S/tree/add.py"; touch -d @1700000000 "$S/tree/add.py"
+now="$(date +%-N)"; sleep "0.$(printf %09d $((999999999 - now)))"   # git compares whole seconds: from the start of one
+touch -d @1700000000 "$W/add.py"; git -C "$W" update-index --refresh; rm "$W/add.py"
+lay_tree
+git -C "$W" add -A; git -C "$W" diff --cached --name-only"#;
+    let out = Command::new("bash").args(["-c", script, "_", root, pack().to_str().unwrap()]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "add.py\n", "{}", String::from_utf8_lossy(&out.stderr));
+}
+
 /// What the agent writes, or what the project's code does in a try, never reaches the token, another branch or the CI.
 #[test]
 fn a_hostile_tree_reaches_neither_the_token_nor_another_branch_nor_the_ci() {
