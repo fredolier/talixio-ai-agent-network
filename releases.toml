@@ -25,6 +25,20 @@ kind = "attention"
 text = "Un jeton donné ainsi est gardé en clair dans le dossier du maître, lisible par son seul compte, comme les autres secrets : une copie du disque le contient. L'image des sessions est reconstruite à la mise à jour."
 
 [[release]]
+version = "0.76.0"
+date = "2026-12-25"
+title = "Les failles de sécurité des bibliothèques sont suivies"
+summary = "Avec un inventaire des modèles réglé, sa page « À mettre à jour » montre aussi les bibliothèques de la flotte qui ont une faille connue, et met à part les modèles que la flotte n'utilise pas."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Le maître dit chaque jour à l'inventaire de quelles bibliothèques publiques il est fait (nom et version). L'inventaire dit lesquelles ont une faille connue, et la version qui la corrige. Il faut l'inventaire 1.4.0 ; un plus ancien ignore cette liste."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Les modèles derrière un alias sont signalés à l'inventaire : sa page ne met plus en avant ceux du catalogue que personne n'utilise ici."
+
+[[release]]
 version = "0.75.0"
 date = "2026-12-25"
 title = "Les dépôts des sessions se choisissent depuis l'assistant"

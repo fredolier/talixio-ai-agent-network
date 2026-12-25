@@ -1893,6 +1893,17 @@ Demandé le 2026-11-20. Rien n'est codé.
       saisir le jeton d'une nouvelle forge dans l'assistant (il passerait par lui : à faire sur la page du maître, plus tard).
     - Limites : une session déjà ouverte continue quand on ferme son dépôt ; 64 Kio de liste, soit environ 500 dépôts.
     - Revue de sécurité : cinquante-septième passe, section 7.
+98. **Le maître dit de quoi il est fait** (2026-12-25, v0.76.0). Demandé par Fred : modèles, cloud et failles dans une seule liste
+    de ce qui est à mettre à jour dans les outils.
+    - Avec `[inventory]`, après la question sur les modèles, le maître envoie sa version et ses bibliothèques publiques
+      (`src/components.rs` : `Cargo.lock` et `web/package-lock.json`, embarqués). L'inventaire (1.4.0) lit leurs failles chez OSV.
+    - Les modèles derrière un alias partent avec `used` : la page de l'inventaire met les autres du catalogue à part.
+    - Rien ne change tout seul : une bibliothèque se met à jour par une nouvelle version de la flotte.
+    - Écartés : interroger OSV depuis le maître (une sortie de plus, et une liste par outil) ; `cargo audit` dans la CI seulement
+      (une faille publiée après la construction resterait inconnue).
+    - Limites : les bibliothèques des essais et des autres systèmes comptent aussi ; les images des enfants et des sessions
+      (Chromium, Node, PHP) ne sont pas dans la liste.
+    - Revue de sécurité : cinquante-huitième passe, section 7.
 99. **Les jetons git se donnent depuis l'assistant** (2026-12-25, v0.77.0, paquet `code` v25). Demandé par Fred : « comment passer de
     manière sécurisée les jetons ? » Première de deux étapes ; la seconde, se connecter à GitHub et GitLab, est à l'étude.
     - Un champ masqué de l'assistant, avec le mot de passe redemandé. Le jeton traverse l'assistant sans y être écrit et va au maître,
@@ -2191,6 +2202,16 @@ Passe de l'auteur. Hypothèses : le jeton « approve » de l'assistant a fui ; l
 | AR5 | Basse | Un jeton contenant « ; » ou « = » ajouterait une ligne à la liste. | ✅ Lettres, chiffres, « _ », « - », « . », de 20 à 255 caractères. Test. |
 | AR6 | Basse | Le fichier illisible laisserait le maître sans jeton, ou une erreur en citerait un morceau. | ✅ Les jetons de l'opérateur servent, l'erreur ne dit que la ligne. Test. |
 | AR7 | Info | Gardé en clair dans le dossier d'état. | 📌 Lisible par le seul compte du maître, comme le coffre. Une copie du disque le contient : donner une date de fin aux jetons. |
+
+### Cinquante-huitième passe (2026-12-25) : ce dont le maître est fait (décision 98)
+
+Passe de l'auteur. Hypothèse : l'inventaire est compromis, ou sa clé a fui.
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| AQ1 | Moyenne | La liste des bibliothèques dit à un attaquant quelles failles essayer. | 📌 Elle part en HTTPS vers le seul inventaire réglé, avec sa clé, sans redirection. Le dépôt public donne déjà la même liste pour chaque version. |
+| AQ2 | Basse | La configuration ou le parc fuirait avec. | ✅ Deux champs, version et bibliothèques, tirés de fichiers embarqués à la construction ; rien n'est lu sur la machine. Test. |
+| AQ3 | Basse | La réponse de l'inventaire agirait sur le maître. | ✅ Seul son code HTTP est lu ; un refus va au journal et ne touche pas aux modèles. Test. |
 
 ### Cinquante-septième passe (2026-12-25) : les dépôts choisis depuis l'assistant (décision 97)
 

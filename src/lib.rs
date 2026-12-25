@@ -9,6 +9,7 @@ pub mod approvals;
 pub mod audit;
 pub mod api;
 pub mod catalog;
+pub mod components;
 pub mod config;
 pub mod service;
 pub mod connect;

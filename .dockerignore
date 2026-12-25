@@ -8,5 +8,6 @@
 !src
 !packs
 !web/dist
+!web/package-lock.json
 !docker/talixio.toml
 !docker/chromium-seccomp.json
