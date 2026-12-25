@@ -336,7 +336,9 @@ follow() {   # follow <pid>: shows the log until that process ends, its last lin
     while [ "$alive" = 1 ]; do
         kill -0 "$1" 2>/dev/null || alive=0   # asked before reading: what it wrote last is then in the file
         size="$(stat -c %s "$LOG")"
-        [ "$size" -le "$shown" ] || tail -c "+$((shown + 1))" "$LOG" | head -c "$((size - shown))" || true
+        if [ "$size" -gt "$shown" ]; then
+            head -c "$size" "$LOG" | tail -c "+$((shown + 1))" || true
+        fi
         shown="$size"
         [ "$alive" = 0 ] || sleep 0.5
     done
