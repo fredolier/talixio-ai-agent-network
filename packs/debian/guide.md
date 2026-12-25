@@ -7,7 +7,7 @@ carried out once a person approved that very run.
 
 - `debian-look [path]`: what the admin machine is (system, talixio packages, groups of machines, the checkout and its
   last commits); with a path, a directory or a file of the checkout (`DEBIAN_ROOT`) or of talixio's configuration
-  (`/etc/talixio`, `/etc/talixio-cli`, `~/.config/talixio-cli`). Never a file that looks like a key or a secret.
+  (`/etc/talixio`, `/etc/talixio-cli`, `/var/lib/talixio-cli/inventory`, `~/.config/talixio-cli`). Never a file that looks like a key or a secret.
 - `debian-discover [machine]`: the machines the admin machine knows and its network neighbours; with a machine, that
   machine read over ssh **from the admin machine**, only if the admin machine already knows its host key (a new key is
   never accepted: the person checks it and adds it).
@@ -30,6 +30,10 @@ carried out once a person approved that very run.
   the ssh key.
 
 ## Setting it up
+
+From talixio-security 1.10.0, talixio-debian does steps 1 and 2 itself: the section `team:` of the admin machine's
+configuration (its `docs/team-access.md`). The account is then `talixio-team`, talixio-cli runs as
+`sudo -u talixio talixio-cli …`, and the inventory is read, not written. Before that version:
 
 `scripts/setup/fleet-admin-host.sh` does steps 1 and 2 on the admin machine, and `scripts/setup/fleet-install.sh --admin`
 also step 3 (see `docs/GETTING-STARTED.md`). By hand:
@@ -55,6 +59,11 @@ file (base64). The master's own journal records each
 approval (who asked, who answered, the command). Together they say what ran, when, on whose yes.
 
 ## What an operator should know
+
+All these commands, the reading ones included, hold the same SSH key. The approval is asked by the master's gate, for the
+command `debian-run` or `debian-apply`: an agent's process that is itself taken over could take the key from a reading
+command and use it without a person's yes. What bounds it then is the account on the admin machine, so open there only what
+you accept to lose.
 
 `debian-run` runs a shell command with the rights of that account: the approval is the safeguard, and the account's
 `sudo` rules are the limit. Keep them narrow. The simulation shows a real dry run only for apt, systemctl and

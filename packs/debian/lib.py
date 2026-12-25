@@ -103,10 +103,46 @@ note() { printf '%s\t%s\t%s\t%s\n' "$(date +%s)" "$1" "$2" "$3" >> "$journal"; }
 # Names never shown nor changed, and what hides a secret's value inside a file.
 SECRETS = r'''
 secret='(^|/)(\.env[^/]*|[^/]*\.(key|pem|p12|pfx|s3|kdbx|gpg)|id_[a-z0-9]+|[^/]*(secret|token|passw|credential)[^/]*|\.ssh|\.gnupg|shadow)(/|$)'
-# what a file shows never carries a secret's value: key = value lines named like a secret, private key blocks,
-# well-known token prefixes and passwords inside URLs are hidden (the file's shape stays readable)
+# what a file shows never carries a secret's value: key = value lines named like a secret, what follows them when the
+# value takes several lines, private key blocks, well-known token prefixes and passwords inside URLs are hidden. One line
+# in, one line out: the file's shape stays readable, and two files hidden this way still compare line by line
+hide_blocks() {
+    awk '
+        function masked() { match($0, /^[ \t]*/); print substr($0, 1, RLENGTH) "[hidden]" }
+        pem { print "[hidden]"; if ($0 ~ /-----END [A-Z0-9 ]*PRIVATE KEY-----/) pem = 0; next }
+        /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/ { print "[a private key: hidden]"; pem = ($0 !~ /-----END /); next }
+        quote != "" { print "[hidden]"; if (index($0, quote)) quote = ""; next }
+        {
+            line = $0; sub(/\r$/, "", line)
+            match(line, /^[ \t]*/); dash = RLENGTH
+            match(line, /^[ \t]*(-[ \t]+)*/); column = RLENGTH
+            item = (substr(line, dash + 1) ~ /^-([ \t]|$)/)
+            blank = (line ~ /^[ \t]*$/)
+            named = (substr(line, column + 1) ~ /^["\047]?[A-Za-z0-9_.-]+["\047]?[ \t]*[:=]([ \t]|$)/)
+        }
+        # under a secret: its whole value when it began on its own line or when its name leaves no doubt; otherwise what
+        # has no name of its own (a list, a text)
+        block && !blank {
+            if (dash > under || (open_ && item && dash == under)) {
+                if (!open_ || strong || !named) { masked(); next }
+            } else block = 0
+        }
+        block && blank { print; next }
+        {
+            rest = substr(line, column + 1); low = tolower(rest)
+            if (low ~ /^["\047]?[a-z0-9_.-]*(token|secret|passw|pwd|key|credential|auth|bearer|cookie|session)[a-z0-9_.-]*["\047]?[ \t]*[:=]/) {
+                name = low; sub(/[ \t]*[:=].*/, "", name)
+                value = rest; sub(/^[^:=]*[:=][ \t]*/, "", value)
+                block = 1; under = column; strong = (name ~ /token|secret|passw|pwd|credential/)
+                open_ = (value ~ /^([[{]?[ \t]*)(#.*)?$/)
+                three = substr(value, 1, 3)
+                if ((three == "\"\"\"" || three == "\047\047\047") && !index(substr(value, 4), three)) quote = three
+            }
+            print
+        }'
+}
 hide() {
-    sed -E -e '/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/,/-----END [A-Z0-9 ]*PRIVATE KEY-----/c\[a private key: hidden]' \
+    hide_blocks | sed -E \
         -e 's/^([[:space:]]*-?[[:space:]]*"?[A-Za-z0-9_.-]*(token|secret|passw|pwd|key|credential|auth|bearer|cookie|session)[A-Za-z0-9_.-]*"?[[:space:]]*[:=][[:space:]]*).+$/\1[hidden]/I' \
         -e 's/(tbp_|ghp_|gho_|ghs_|github_pat_|glpat-|sk-|AKIA|xox[abprs]-)[A-Za-z0-9_-]{6,}/\1[hidden]/g' \
         -e 's#(://[^/:@[:space:]]+:)[^@/[:space:]]+@#\1[hidden]@#g' \
@@ -125,7 +161,7 @@ locate() {
     folder="$(realpath -e -- "$(dirname -- "$path")" 2>/dev/null)" || refuse "no such directory: $(dirname -- "$path")"
     file="$folder/$(basename -- "$path")"
     [ ! -L "$file" ] || refuse "a link: name the file it leads to"
-    for r in /etc/talixio /etc/talixio-cli "$HOME/.config/talixio-cli" ${root:+"$root"}; do
+    for r in /etc/talixio /etc/talixio-cli /var/lib/talixio-cli/inventory "$HOME/.config/talixio-cli" ${root:+"$root"}; do
         rr="$(realpath -e -- "$r" 2>/dev/null)" || continue
         case "$file" in "$rr"/*) inside=1;; esac
     done

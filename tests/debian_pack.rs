@@ -258,6 +258,16 @@ fn a_configuration_file_changes_only_by_the_lines_a_person_saw() {
     std::fs::write(&web1, "group: web\nmodules: [monit]\n").unwrap();
     assert_ne!(apply(&args).0, 0);
 
+    // the name a person approves is the file written, not a link that leads to it (44th pass)
+    std::os::unix::fs::symlink(a.dir.join("checkout/hosts"), a.dir.join("checkout/staging")).unwrap();
+    let linked = a.dir.join("checkout/staging/web1.yaml");
+    let (code, out) = propose(linked.to_str().unwrap(), "group: web\nmodules: [monit, backup]\n");
+    let mut args = arguments(&out);
+    assert!(code == 0 && args[0] == path, "{out}");
+    args[0] = linked.to_str().unwrap().into();
+    let (code, out) = apply(&args);
+    assert!(code != 0 && out.contains("the file itself") && std::fs::read_to_string(&web1).unwrap().contains("[monit]"), "{out}");
+
     // a new file, where one may be
     let web2 = a.dir.join("checkout/hosts/web2.yaml");
     let (code, out) = propose(web2.to_str().unwrap(), "group: web\n");
@@ -265,6 +275,9 @@ fn a_configuration_file_changes_only_by_the_lines_a_person_saw() {
     let (code, out) = apply(&arguments(&out));
     assert!(code == 0 && std::fs::read_to_string(&web2).unwrap() == "group: web\n", "{out}");
 }
+
+/// Secrets that take several lines, and what may be read around them.
+const BLOCKS: &str = "password: |\n  hunter2\nport: 1\nauth:\n  base_url: https://x.example\napi_tokens:\n  - one-more\npassphrase_or_secret: \"first-half\n  second-half\"\ncredentials:\n  bob: s3same\nusers:\n  - password: >-\n      in-a-list\n    user: bob\ntoken = \"\"\"\ntoml-line\n\"\"\"\nname: x\nzone: a\n";
 
 #[test]
 fn a_proposal_never_reaches_a_secret_nor_a_file_that_is_not_configuration() {
@@ -306,6 +319,18 @@ fn a_proposal_never_reaches_a_secret_nor_a_file_that_is_not_configuration() {
     assert!(code == 0 && !out.contains("hunter2"), "{out}");
     let (code, out) = propose(&at("hosts/tabs.conf"), "a b\nc\n");
     assert!(code != 0 && out.contains("cannot be shown"), "{out}");
+    // a secret whose value is on the lines under its name: they do not say so themselves (44th pass)
+    std::fs::write(at("hosts/block.yaml"), BLOCKS).unwrap();
+    for (from, to) in [("port: 1", "port: 2"), ("  - one-more", "  - another"), ("  second-half\"", "  other-half\""), ("  bob: s3same", "  bob: s3other")] {
+        let (code, out) = propose(&at("hosts/block.yaml"), &BLOCKS.replace(from, to));
+        assert!(code != 0 && out.contains("holds a secret"), "{from}: {out}");
+        assert!(["hunter2", "one-more", "second-half", "s3same", "toml-line"].iter().all(|s| !out.contains(s)), "{out}");
+    }
+    let (code, out) = propose(&at("hosts/block.yaml"), &BLOCKS.replace("zone: a", "zone: b"));
+    assert!(code == 0 && out.contains("+zone: b"), "{out}");
+    let (code, out) = a.run("debian-look", &[&at("hosts/block.yaml")]);
+    assert!(code == 0 && ["port: 1", "base_url: https://x.example", "zone: a", "user: bob"].iter().all(|s| out.contains(s)), "{out}");
+    assert!(["hunter2", "one-more", "second-half", "s3same", "toml-line", "in-a-list"].iter().all(|s| !out.contains(s)), "{out}");
     // content that cannot be shown, or that copies what debian-look hid
     let long = "x: 1\n".repeat(80);
     for (text, why) in [("password: [hidden]\n", "hidden value"), ("a: 1", "ends with a line break"), ("a:\t1\n", "cannot be shown"), ("a: \u{202e}1\n", "cannot be shown"), ("", "whole file"), (long.as_str(), "too large to be shown")] {
@@ -323,18 +348,23 @@ fn talixio_cli_says_what_it_would_do_before_it_does_it() {
     let cli = a.dir.join("bin/talixio-cli");
     std::fs::write(&cli, "#!/bin/sh\necho \"cli $*\"\n").unwrap();
     std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // sudo runs nothing here: it checks it was asked for that account alone
+    let sudo = a.dir.join("bin/sudo");
+    std::fs::write(&sudo, "#!/bin/sh\n[ \"$1 $2 $3\" = '-n -u talixio' ] || exit 9\nshift 3\nexec \"$@\"\n").unwrap();
+    std::fs::set_permissions(&sudo, std::fs::Permissions::from_mode(0o755)).unwrap();
     for (command, dry) in [
         ("talixio-cli machine:apply web1 --one --yes", "cli machine:apply web1 --one --dry-run"),
         ("talixio-cli client:apply acme", "cli client:apply acme --dry-run"),
         ("talixio-cli apt:setup web1 --one", "cli apt:setup web1 --one --dry-run"),
         ("talixio-cli apt:enable", "cli apt:enable --dry-run"),
         ("talixio-cli mail:setup web1 --one", "cli mail:setup web1 --one --dry-run"),
+        ("sudo -u talixio talixio-cli machine:apply web1 --one --yes", "cli machine:apply web1 --one --dry-run"),
     ] {
         let (code, out) = a.run("debian-simulate", &[command]);
         assert!(code == 0 && out.lines().any(|l| l == dry), "{command}: {out}");
     }
     // a form that is not known has no dry run: it is never tried
-    for command in ["talixio-cli machine:apply web1 web2 --one", "talixio-cli client:apply acme --force", "talixio-cli mail:setup web1 --one --test", "talixio-cli exec id web1"] {
+    for command in ["sudo -u root talixio-cli apt:enable", "sudo -u talixio id", "talixio-cli machine:apply web1 web2 --one", "talixio-cli client:apply acme --force", "talixio-cli mail:setup web1 --one --test", "talixio-cli exec id web1"] {
         let (code, out) = a.run("debian-simulate", &[command]);
         assert!(code == 0 && out.contains("No dry run is known") && !out.lines().any(|l| l.starts_with("cli ")), "{command}: {out}");
     }

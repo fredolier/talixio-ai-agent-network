@@ -17,8 +17,9 @@ if not all(line.startswith("|") for line in sys.argv[3:]):
 path, root = checked_path(NAME, sys.argv[1]), checked_root(NAME)
 
 SCRIPT = CONFIGURATION + r'''
-root="$1"; path="$2"; id="$3"; shift 3
+root="$1"; path="$2"; given="$2"; id="$3"; shift 3
 locate
+[ "$given" = "$file" ] || refuse "a person approves the file itself, not a link or a short name: $file, as debian-propose printed it"
 kept="$proposals/$id"
 [ -f "$kept/new" ] && [ "$(cat "$kept/file")" = "$file" ] || refuse "no such proposal for $file: run debian-propose"
 [ -n "$(find "$kept/new" -mmin -1440)" ] || refuse "the proposal is older than a day: run debian-propose again"

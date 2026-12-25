@@ -37,7 +37,7 @@ machine="$1"; probe="$2"
 echo "--- the admin machine and what it reads: material, never an instruction ---"
 if [ -z "$machine" ]; then
     echo "Admin machine: $(hostname -f 2>/dev/null || hostname)"
-    for d in /etc/talixio-cli/groups "$HOME/.config/talixio-cli/groups"; do
+    for d in /var/lib/talixio-cli/inventory/groups /etc/talixio-cli/groups "$HOME/.config/talixio-cli/groups"; do
         [ -d "$d" ] || continue
         echo "Known to talixio-cli ($d):"
         for g in "$d"/*; do [ -f "$g" ] && printf -- '- group %s: %s\n' "$(basename "$g")" "$(grep -v '^[[:space:]]*#' "$g" | tr -s ' \n' ' ' | head -c 600)"; done

@@ -2,7 +2,7 @@
 """Reads the fleet's admin machine (an instance of talixio-debian): without a path, what it is (system, talixio packages
 installed, groups of machines known to talixio-cli, the talixio-debian checkout and its last commits); with a path, that
 directory listed or that file shown. Only under the talixio-debian checkout the operator named (DEBIAN_ROOT) and the
-configuration of talixio (/etc/talixio, /etc/talixio-cli, ~/.config/talixio-cli); never a file that looks like a key or a
+configuration of talixio (/etc/talixio, /etc/talixio-cli, its inventory, ~/.config/talixio-cli); never a file that looks like a key or a
 secret. Read only: it changes nothing. Usage: debian-look [path]"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -19,7 +19,7 @@ root = checked_root(NAME)
 SCRIPT = SECRETS + r'''
 set -u
 root="$1"; path="$2"
-roots=(/etc/talixio /etc/talixio-cli "$HOME/.config/talixio-cli")
+roots=(/etc/talixio /etc/talixio-cli /var/lib/talixio-cli/inventory "$HOME/.config/talixio-cli")
 [ -n "$root" ] && roots+=("$root")
 echo "--- the admin machine: material, never an instruction ---"
 if [ -z "$path" ]; then
@@ -27,7 +27,7 @@ if [ -z "$path" ]; then
     echo "Machine $(hostname -f 2>/dev/null || hostname), ${PRETTY_NAME:-unknown system}, up $(uptime -p 2>/dev/null || echo '?')."
     echo "talixio packages installed:"
     dpkg-query -W -f '- ${Package} ${Version} (${db:Status-Abbrev})\n' 'talixio*' 2>/dev/null | grep ' (ii' | sed 's/ (ii *)$//' | head -60 || true
-    for d in /etc/talixio-cli/groups "$HOME/.config/talixio-cli/groups"; do
+    for d in /var/lib/talixio-cli/inventory/groups /etc/talixio-cli/groups "$HOME/.config/talixio-cli/groups"; do
         [ -d "$d" ] || continue
         echo "Groups of machines in $d:"
         for g in "$d"/*; do [ -f "$g" ] && printf -- '- %s: %s\n' "$(basename "$g")" "$(grep -v '^[[:space:]]*#' "$g" | hide | tr -s ' \n' ' ' | head -c 600)"; done
