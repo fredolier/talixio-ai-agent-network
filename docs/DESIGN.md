@@ -754,7 +754,15 @@ script also opens the branch's pull request after the push, from root, with the 
 default branch, one request that opens it; nothing that merges, closes or edits). The token then needs
 "pull requests: write"; merging stays a person's (Decision 62). GitLab projects get a merge request the
 same way. Each project may carry rules after its address (Decision 64): `client` (refused, unless
-`client=claude`), `europe` (refused: Claude Code runs outside Europe), `ask=N`, `live`, `max=N`, `pr=…`, `gitlab`; `code-status` lists them.
+`client=claude`), `europe` (refused: Claude Code runs outside Europe), `worker`, `ask=N`, `live`, `max=N`, `pr=…`, `gitlab`; `code-status` lists them.
+**An agent that codes itself** (Decision 87): the role `code/worker` does the work in the cluster's own loop, with the model its
+parent chose, on a project marked `worker` (never `client` or `europe`: a command cannot tell which model reads the code).
+Three commands run the session script in a disposable container, without Claude Code (`worker.sh`): `code-take` brings the
+project back as plain files; `code-try` runs a script on a copy of them, without any secret in the container; `code-send`
+clones again, lays the files over the commit they came from as the account without rights, and hands over to the same
+collecting and pushing as a session (bundle into root's copy, CI files put back, one branch, never forced). The files are data
+on both sides: links, devices and git folders are dropped before anything reads them. The note `code-take` leaves
+(`.talixio-take`: project, branch, commit) is checked again, never believed.
 **Questions and replies** (Decision 82): with a board, a session's turn that ends on a line `QUESTION: …` is pushed, shown on
 the board with its question, and kept open for the answer (`ask=N` minutes, 30 by default, inside `CODE_MAX_MINUTES`).
 `board.js` (root) polls the board; the answer becomes the next prompt of the same Claude Code conversation
@@ -908,6 +916,7 @@ Scopes (section 3.7): every read route except `/api/secrets` needs `read`; `/api
 | 84 | An agent delivers files, kept by the master with the mission. | The result of a mission is often a document, not a text; the person and the assistant must find it without a shell. |
 | 85 | A configuration file of talixio-debian is changed by a command whose arguments are the lines that change. | The approval then shows exactly what will be written, instead of a command to trust. |
 | 86 | One harness for every model and every trade, each part of it measurable; what a trade needs stays in its role and its pack. | Published comparisons find no harness ahead on every kind of work, and general ones doing office work as well as code; a part whose gain cannot be measured is only cost. |
+| 87 | An agent may code itself (`code/worker`: `code-take`, `code-try`, `code-send`), on projects the owner marked `worker`; the project's code runs only in containers without secrets, and the push is a session's. File tools gain `edit_file`, `search_files` and partial reads. | The same coding task can be given to Claude Code or to any model, and compared, without a model key or a git token near the code that runs. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews

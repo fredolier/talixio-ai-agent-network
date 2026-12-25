@@ -1,0 +1,36 @@
+#!/bin/bash
+# Pushes what an agent made of the files code-take gave it: one commit on its own branch fleet/<topic>-<date>, and a pull
+# request when the operator asked for them. The files are data: a container clones the project again, lays them over the
+# commit they came from, and pushes that branch only, never forced. Merging stays with a person.
+# Usage: code-send <directory code-take filled> <message file>     the message: a title line, then what was done and checked
+ME=code-send
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+. "$here/project.sh"
+. "$here/worker-run.sh"
+SEND_SECONDS=300
+[ $# -eq 2 ] || die "usage: code-send <directory> <message file>"
+dir="$1"; message="$2"
+small_file "$message" "the message"
+read_record "$dir"
+worker_rules "$project"
+[ -n "${CODE_GIT_TOKEN:-}" ] || die "no git token was given to this command (CODE_GIT_TOKEN): this is for the operator"
+pull_request
+[ -z "$(docker ps --quiet --filter label=talixio.code-branch="$branch")" ] || die "a Claude Code session works on $branch: wait for it to end"
+mkdir "$work/in"
+give_tree "$dir"
+cp "$message" "$work/in/brief.md"
+( umask 077
+  printf 'CODE_GIT_TOKEN=%s\nCODE_CONTINUE=%s\nCODE_BASE=%s\n' "$CODE_GIT_TOKEN" "$sent" "$base" > "$work/in/session.env"
+  [ -z "$openpr" ] || printf 'CODE_OPEN_PR=%s\nCODE_FORGE=%s\n' "$openpr" "$forge" >> "$work/in/session.env"
+  [ -z "$ci" ] || printf 'CODE_CI=1\n' >> "$work/in/session.env"
+  [ -z "$projemail" ] || printf 'CODE_GIT_EMAIL=%s\n' "$projemail" >> "$work/in/session.env" )
+unset CODE_GIT_TOKEN
+worker_run send "$SEND_SECONDS"
+tip="$(said tip)"
+if [ "$status" -eq 0 ] && [[ "$tip" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]]; then
+    # the next code-send adds to what is now on the branch
+    base="$tip"; sent=1
+    write_record "$dir"
+fi
+result_text
+[ "$status" -eq 0 ] || die "nothing was pushed"

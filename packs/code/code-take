@@ -1,0 +1,42 @@
+#!/bin/bash
+# Gives an agent of the cluster a project's files, to work on them itself: a fresh clone made in a disposable container
+# comes back as plain files in the agent's directory. No git folder, no token, no address to push to: code-send does that.
+# Usage: code-take <project> <topic> <directory>                  a new branch fleet/<topic>-<date>
+#        code-take <project> fleet/<topic>-<date> <directory>     goes on with a branch already pushed
+ME=code-take
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+. "$here/project.sh"
+. "$here/worker-run.sh"
+TAKE_SECONDS=300
+[ $# -eq 3 ] || die "usage: code-take <project> <topic> <directory>"
+project="$1"; topic="$2"; dir="$3"
+project_name "$project"
+branch_for "$topic"
+worker_rules "$project"
+[ -n "${CODE_GIT_TOKEN:-}" ] || die "no git token was given to this command (CODE_GIT_TOKEN): this is for the operator"
+[ ! -L "$dir" ] || die "the directory is a symbolic link: refused"
+[ -d "$dir" ] || mkdir "$dir" 2>/dev/null || die "the directory could not be made: give one directly inside yours"
+[ -z "$(ls -A "$dir")" ] || die "the directory is not empty: give a new one"
+
+mkdir "$work/in"
+( umask 077; printf 'CODE_GIT_TOKEN=%s\nCODE_CONTINUE=%s\n' "$CODE_GIT_TOKEN" "$continue" > "$work/in/session.env" )
+unset CODE_GIT_TOKEN
+: > "$work/in/brief.md"
+worker_run take "$TAKE_SECONDS"
+base="$(said base)"
+[ "$status" -eq 0 ] && [[ "$base" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || { result_text >&2; die "the project could not be taken"; }
+
+# what comes back: bounded, into an empty directory first, plain files and directories only
+mkdir "$work/back"
+set +o pipefail
+docker cp "$container:/work/repo" - 2>/dev/null | head -c "$((MAX_TREE_KB * 1024 + 1))" > "$work/back.tar"
+set -o pipefail
+[ "$(wc -c < "$work/back.tar")" -le $((MAX_TREE_KB * 1024)) ] || die "the project is larger than $((MAX_TREE_KB / 1024)) MiB: too large to be taken"
+tar -x -f "$work/back.tar" -C "$work/back" --no-same-owner 2>/dev/null && [ -d "$work/back/repo" ] && [ ! -L "$work/back/repo" ] || die "the project's files could not be brought back"
+plain_tree "$work/back/repo"
+chmod -R u+rwX,go-w "$work/back/repo"
+cp -R "$work/back/repo/." "$dir/" || die "the project's files could not be written in $dir"
+sent="$continue"
+write_record "$dir"
+echo "project $project is in $dir, for the branch $branch$([ "$continue" = 1 ] && echo ' (continued)'). Check it with code-try, push it with code-send."
+result_text

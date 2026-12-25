@@ -21,8 +21,9 @@ command -v docker >/dev/null || die "the docker command is not installed here"
 
 find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'talixio-code.*' -user "$(id -u)" -mmin +30 -exec rm -rf {} + 2>/dev/null || true
 work="$(mktemp -d "${TMPDIR:-/tmp}/talixio-code.XXXXXXXX")"
-agent_pid=""
+agent_pid=""; disposable=""
 cleanup() {
+    [ -z "$disposable" ] || docker rm --force --volumes "$disposable" >/dev/null 2>&1 || true
     [ -z "$agent_pid" ] || kill "$agent_pid" 2>/dev/null || true
     rm -rf "$work"
 }
@@ -85,4 +86,22 @@ image="talixio-code:$version"
 # A session id: what code-start printed, and nothing else.
 session_id() {
     [[ "$1" =~ ^cs-[0-9a-f]{12}$ ]] || die "a session id looks like cs-0123456789ab (code-start prints it)"
+}
+
+has_image() {
+    [ "$(docker image inspect --format '{{index .Config.Labels "talixio.code-image"}}' "$image" 2>/dev/null)" = "$version" ] || die "no image $image on $where: run code-image first"
+}
+
+# max_parallel: how many containers of a kind run at once on that Docker (CODE_MAX_PARALLEL). Sets $parallel.
+max_parallel() { parallel="${CODE_MAX_PARALLEL:-2}"; [[ "$parallel" =~ ^[1-9]$|^1[0-6]$ ]] || parallel=2; }
+
+# new_container <docker option…>: makes, without starting it, a container of the pack's image, with the capabilities the
+# session script needs and nothing else. $netcap comes from way_out. Sets $container.
+MEMORY=4g
+new_container() {
+    container="$(docker create --init --cap-drop=ALL --cap-add=CHOWN --cap-add=SETUID --cap-add=SETGID --cap-add=FOWNER --cap-add=DAC_OVERRIDE ${netcap[@]+"${netcap[@]}"} \
+        --security-opt=no-new-privileges --pids-limit=1024 --memory="$MEMORY" --memory-swap="$MEMORY" --cpus=2 \
+        --label talixio.code-started="$(date +%s)" --tmpfs=/tmp "$@" --pull=never "$image" 2>"$work/err")" || {
+        tail -n 5 "$work/err" | cut -c1-300 | plain >&2; die "the container could not be created"; }
+    [[ "$container" =~ ^[0-9a-f]{12,64}$ ]] || die "unexpected answer from docker"
 }

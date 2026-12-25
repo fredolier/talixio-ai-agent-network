@@ -88,7 +88,8 @@ report(bool(work), "the master has a work folder for its team (a code session's 
 print("\n== Secrets")
 code, vault = call("/api/secrets", token)
 names = {s.get("name"): s for s in vault.get("secrets", [])} if code == 200 else {}
-for n in ("code-image-ssh", "code-start-ssh", "code-start-git", "code-start-claude", "code-status-ssh", "code-wait-ssh", "code-result-ssh"):
+for n in ("code-image-ssh", "code-start-ssh", "code-start-git", "code-start-claude", "code-status-ssh", "code-wait-ssh", "code-result-ssh",
+          "code-worker-status-ssh", "code-take-ssh", "code-take-git", "code-try-ssh", "code-send-ssh", "code-send-git"):
     s = names.get(n)
     report(bool(s) and s.get("enabled") and not s.get("stale"), f"secret {n}", "sudo bash fleet-secrets.sh" if not s else "open it on the Secrets page and save it (the command changed)")
 
