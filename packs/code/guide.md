@@ -29,7 +29,9 @@ with the model you give it, without Claude Code ("An agent that codes itself", b
   that your CI already calls are not covered: see step 2.
 - The image holds node, Python, PHP and Chromium (through Playwright), so that whoever codes can run a project's tests and
   open its pages. The browser runs as the account without rights, without its own sandbox (the container is the sandbox),
-  and goes out no further than that account does. The image takes about 2.5 GB on the sessions machine.
+  and goes out no further than that account does. Without `CODE_EGRESS_HOSTS`, a page from outside opened in it could send
+  requests to the network of the sessions machine: coders are told to open only pages served in the container, and the list is
+  what holds it. Chromium calls its maker when it starts: with the list, that shows as refused. The image takes about 2.5 GB on the sessions machine.
 - Claude Code runs at a pinned version (the pack's Dockerfile), with managed settings it cannot
   change (no `git push`, no remote changes, no reading of the session's private files).
 

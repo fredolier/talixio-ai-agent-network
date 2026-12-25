@@ -31,6 +31,11 @@ const { chromium } = require('playwright');
   const out = await page.goto('https://example.com/', { timeout: 15000 }).then((r) => r.status(), () => 'refused');
   console.log('outside:', out);
   await browser.close();
+  // past the proxy, straight to an address: the wall, not the proxy, is what stops it
+  const direct = await chromium.launch({ executablePath: process.env.CHROME_BIN, args: ['--no-proxy-server'] });
+  const past = await (await direct.newPage()).goto('https://1.1.1.1/', { timeout: 15000 }).then((r) => r.status(), () => 'refused');
+  console.log('past the proxy:', past);
+  await direct.close();
 })();
 JS
 node /tmp/page.cjs
@@ -38,6 +43,6 @@ SH
 said="$(env -i PATH="$PATH" TMPDIR="$dir" TALIXIO_AGENT=/opt/talixio/talixio-agent CODE_SSH_KEY=this-machine \
     CODE_PROJECTS='page=https://forge.invalid/page|worker' CODE_EGRESS_HOSTS=registry.npmjs.org bash "$try" "$dir/repo" "$dir/try.sh" 2>&1)" || { echo "$said"; exit 1; }
 echo "$said"
-for line in 'php ok' 'page error: missing is not defined' 'output: 1' 'picture: true' 'outside: refused' 'ended with status 0'; do
+for line in 'php ok' 'page error: missing is not defined' 'output: 1' 'picture: true' 'outside: refused' 'past the proxy: refused' 'ended with status 0'; do
     grep -qF "$line" <<< "$said" || { echo "page-try: \"$line\" is missing" >&2; exit 1; }
 done

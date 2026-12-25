@@ -32,6 +32,8 @@ const STOP_AT: usize = 5;
 const MAX_PATHS: usize = 50;
 /// Calls an agent keeps to hand over its work, once told that its budget ends: a last check, the push, the report.
 const LAST_CALLS: u64 = 8;
+/// Calls it keeps whatever their size: the push, the report, and one to spare.
+const SURE_CALLS: u64 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -122,13 +124,14 @@ pub fn fold(history: &mut [Message], context_tokens: usize) -> usize {
 }
 
 /// What an agent is told once its budget only has room for a few more calls like the last one, which cost `last`
-/// tokens. Never before two thirds are spent, however large its calls; always by nine tenths, however small.
+/// tokens. By nine tenths at the latest, however small its calls. Not before two thirds, unless they are so large that the
+/// last ones would be refused: a call leaves only if its whole size, and an answer, still fit.
 pub fn budget_notice(limit: u64, spent: u64, last: u64) -> Option<String> {
     let left = limit.saturating_sub(spent);
-    let kept = last.saturating_mul(LAST_CALLS).clamp(limit / 10, limit / 3);
+    let kept = last.saturating_mul(LAST_CALLS).clamp(limit / 10, limit / 3).max(last.saturating_add(crate::node::ANSWER_TOKENS).saturating_mul(SURE_CALLS));
     (left <= kept).then(|| {
         format!(
-            "Your token budget is about to end: about {left} tokens left of {limit}, and your last call used {last}. Past it, none of your calls is answered any more, and what you have not handed over is lost. Start nothing new. Put what is done in a state that works, hand it over now the way your role says (send, push, save), then conclude your mission and say plainly what is missing."
+            "Your token budget is about to end: about {left} tokens left of {limit}, and your last call used {last}. Past it, none of your calls is answered any more, and what you have not handed over is lost. Start nothing new. Put what is done in a state that works, hand it over now the way your role says (send, push, save), without skipping an approval or a check your role asks for. Then conclude your mission and say plainly what is missing."
         )
     })
 }
@@ -322,9 +325,12 @@ mod tests {
         assert!(budget_notice(1_000_000, 799_999, 25_000).is_none());
         let told = budget_notice(1_000_000, 800_000, 25_000).unwrap();
         assert!(told.contains("200000 tokens left of 1000000") && told.contains("hand it over"), "{told}");
-        // small calls: by nine tenths; large ones: not before two thirds
+        // small calls: by nine tenths; larger ones: not before two thirds
         assert!(budget_notice(1_000_000, 899_999, 10).is_none() && budget_notice(1_000_000, 900_000, 10).is_some());
-        assert!(budget_notice(900_000, 599_999, u64::MAX).is_none() && budget_notice(900_000, 600_000, u64::MAX).is_some());
+        assert!(budget_notice(900_000, 599_999, 80_000).is_none() && budget_notice(900_000, 600_000, 80_000).is_some());
+        // so large that a third holds fewer than three: told while three still leave
+        assert!(budget_notice(200_000, 80_000, 40_000).is_some_and(|told| told.contains("120000 tokens left")));
+        assert!(budget_notice(200_000, 40_000, 40_000).is_none());
         assert!(budget_notice(1_000, 5_000, 10).unwrap().contains("about 0 tokens left"), "spent beyond it");
     }
 

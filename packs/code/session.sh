@@ -22,7 +22,7 @@ AGENT_UID=65532
 CI_PATHS=(.github/workflows .github/actions .gitlab-ci.yml .gitlab/ci .circleci .forgejo/workflows .gitea/workflows .woodpecker .woodpecker.yml .woodpecker.yaml .drone.yml .travis.yml .buildkite Jenkinsfile azure-pipelines.yml bitbucket-pipelines.yml .cirrus.yml appveyor.yml .appveyor.yml netlify.toml vercel.json)
 AGENT_HOME="${TALIXIO_CODE_HOME:-/home/agent}"
 # told to Claude Code; the role code/worker says the same in pack.toml
-BROWSER_RULE="When you change what a page shows or does, open it before you finish: Chromium is here, and a script finds Playwright with require('playwright') and starts it with chromium.launch({ executablePath: process.env.CHROME_BIN }). Do what a user would do there and read the page's errors: tests that only read the code do not see a page that no longer opens."
+BROWSER_RULE="When you change what a page shows or does, open it before you finish: Chromium is here, and a script finds Playwright with require('playwright') and starts it with chromium.launch({ executablePath: process.env.CHROME_BIN }). Open only pages served from this container, never an outside address. Do what a user would do there and read the page's errors: tests that only read the code do not see a page that no longer opens."
 say() { echo "[talixio-code] $*"; }
 result() {
     echo "=== talixio-code result ==="

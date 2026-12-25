@@ -1798,7 +1798,8 @@ Demandé le 2026-11-20. Rien n'est codé.
       fixée, et PHP. `NODE_PATH` et `CHROME_BIN` sont donnés à tout ce qui tourne sans droits. Consigne au rôle `code/worker`
       et à Claude Code : ouvrir la page changée, y faire ce que ferait une personne, lire ses erreurs.
     - Cinquième partie du harnais, `budget` : quand il ne reste que de quoi faire huit appels comme le dernier, l'agent en est
-      prévenu, une fois, avec le résultat de son outil. Jamais avant les deux tiers du budget, toujours aux neuf dixièmes. Vaut
+      prévenu avec le résultat de son outil, une fois par consigne de son parent. Aux neuf dixièmes au plus tard ; pas avant les
+      deux tiers, sauf si ses appels sont si gros que trois ne tiendraient plus. Vaut
       pour tout agent qui a un parent et un budget, quel que soit le métier.
     - Écartés : le navigateur de Playwright (téléchargé sans signature, à chaque version) ; une image par langage (deux images à
       construire et à garder à jour) ; envoyer le travail d'office à la fin du budget (pousser un état que personne n'a relu).
@@ -2082,15 +2083,19 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 
 ### Cinquante et unième passe (2026-12-25) : le navigateur des agents de code et la fin du budget (décision 91)
 
-Passe de l'auteur. Hypothèse : la page ouverte, ou le code du projet, est hostile.
+Passe de l'auteur, relue le jour même par une autre session (AJ2 rejoué avec un vrai Chromium, AJ6 à AJ9). Hypothèse : la page ouverte, ou le code du projet, est hostile.
 
 | N° | Gravité | Constat | Suite |
 |---|---|---|---|
 | AJ1 | Moyenne | Le navigateur tourne sans son propre bac à sable (le conteneur retire les droits qu'il lui faudrait) : une page qui l'exploite devient le compte sans droits. | ✅ Rien de plus que ce que le code du projet peut déjà faire : même compte, conteneur jetable, aucun secret pour `code-try`. 📌 Dans une session Claude Code, ce compte détient déjà le jeton de Claude Code (dit dans le guide). |
 | AJ2 | Moyenne | Le navigateur serait une sortie de plus, hors de la liste `CODE_EGRESS_HOSTS`. | ✅ Le mur est posé sur le compte, pas sur le programme : il ne joint que la machine elle-même et le mandataire. Vérifié dans la vraie image par la répétition CI (`page-try.sh`). |
-| AJ3 | Basse | L'avis de fin de budget, imité par un fichier ou une page pour faire conclure l'agent. | ✅ Écrit dans la balise au marqueur aléatoire de l'agent, comme tout message du système. Test. |
-| AJ4 | Basse | Un agent prévenu trop tôt, ou sans fin, par un parent qui donne un petit budget. | ✅ Une fois, et jamais avant les deux tiers. Tests. L'avis ne donne aucun droit et ne change pas le plafond, tenu par le parent. |
+| AJ3 | Basse | L'avis de fin de budget, imité par un fichier ou une page pour faire conclure l'agent. | ✅ Écrit dans la balise au marqueur aléatoire de l'agent, retiré désormais de tout ce que rend un outil : même un marqueur qui a fui ne sert à rien. Les consignes disent où cette balise peut paraître (relecture). Test. |
+| AJ4 | Basse | Un agent prévenu trop tôt, ou sans fin, par un parent qui donne un petit budget. | ✅ Une fois par consigne du parent. Tests. L'avis ne donne aucun droit et ne change pas le plafond, tenu par le parent. |
 | AJ5 | Info | Des paquets de plus dans l'image, donc plus de failles à suivre. | 📌 Paquets de Debian repris à chaque construction ; l'image ne change qu'avec la version du paquet. |
+| AJ6 | Moyenne | L'avis arrivait trop tard quand les appels sont gros : l'envoi du travail était refusé. | ✅ La place de trois appels de cette taille est toujours gardée. Test. |
+| AJ7 | Basse | L'avis se perdait avec un vieux résultat coupé, un pas retiré, ou une nouvelle mission sur le même budget. | ✅ Redit dans ces cas. Test (nouvelle mission). |
+| AJ8 | Basse | Sans `CODE_EGRESS_HOSTS`, une page extérieure ouverte par l'agent enverrait des requêtes au réseau de la machine des sessions. | ✅ Consigne de n'ouvrir que ce que sert le conteneur. 📌 Seule la liste le garantit : dit dans le guide. |
+| AJ9 | Basse | Pressé par l'avis, un agent sauterait un accord ou un contrôle de son rôle. | ✅ L'avis dit de ne pas le faire ; un accord reste exigé par le maître quoi qu'il arrive. |
 
 ### Cinquantième passe (2026-12-25) : le préavis des mises à jour automatiques (v0.67.0)
 

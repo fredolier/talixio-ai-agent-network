@@ -59,7 +59,7 @@ the model may just be showing it, `src/model/copied.rs`). Past `context_tokens`,
 results are cut, down to half of the limit; the last four stay whole. A call that fails the same way is pointed out at the third
 time and no longer run after the fifth, until something else works. A mission is not concluded as achieved while its report names
 files, in the agent's own directories, that are missing or empty; this is said once. When its token budget only has room for some
-eight more calls, an agent is told, once, to hand over what is done (never before two thirds are spent, always by nine tenths). Each part can be switched off
+eight more calls, an agent is told, once, to hand over what is done (by nine tenths at the latest, and always while three calls of that size still fit). Each part can be switched off
 (`[harness] off`) and writes what it did to the journal (kind `harness`). Whatever is switched off, a model call that fails does not
 make the agent forget: the work of the turn stays in its conversation. What is refused again is taken out, and the agent is told: first the step, with
 the list of the tools it had already run, then the messages received since. `bench/` measures what they bring, by task and by
@@ -1007,7 +1007,7 @@ reviewer's.
 | 48 | What the first real coding trials showed (by the author, then reviewed by another session before release) | 5: 3 medium, 2 low | 4 fixed and tested (rights written beside `capabilities` are read there and bounded like the others; a step the model refuses twice leaves the conversation); 1 noted (a call made again after a cut connection may be billed twice) |
 | 49 | Updates without a terminal: `POST /api/update`, `fleet-auto.sh`, the systemd units (by the author, then reviewed by another session before release) | 15: 3 high, 7 medium, 4 low, 1 info | 14 fixed and tested (the request is an empty file nobody reads, handled under the master's own account; checksum before apt; a failed or undone version is not retried by itself); 1 noted. Residual: releases are not signed |
 | 50 | The day's notice of automatic updates: `POST /api/update/hold`, the announced checksum (by the author, then reviewed by another session) | 9: 1 high, 5 medium, 3 low | fixed and tested: the date GitHub gives is not believed; a file replaced after the announcement, or between the look and the download, is not installed; the stop is taken before anything that may fail, and wins over a request made at the same time. Residual: a notice nobody reads; a stolen GitHub account together with an agent that writes as the master's account, which can press the button |
-| 51 | The browser in the code image, and the end of a budget (by the author) | 5: 2 medium, 2 low, 1 info | 4 bounded and tested (the browser has the rights and the network of the account that already runs the project's code; the notice carries the agent's own mark); 1 noted (more packages to follow in the image) |
+| 51 | The browser in the code image, and the end of a budget (by the author, then reviewed by another session) | 9: 3 medium, 5 low, 1 info | 8 fixed or bounded (the browser has the rights and the network of the account that already runs the project's code; the notice carries the agent's own mark, now taken out of whatever a tool returns; it comes while the last calls still fit); 1 noted (more packages to follow in the image) |
 
 Findings knowingly left open:
 

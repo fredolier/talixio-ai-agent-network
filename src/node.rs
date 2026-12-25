@@ -138,7 +138,7 @@ pub struct Node {
     pub host: HostInfo,
     pub status: Mutex<Status>,
     pub tokens_used: AtomicU64,
-    /// It was told that its token budget ends: said once.
+    /// It was told that its token budget ends, and its conversation still says so.
     pub budget_told: AtomicBool,
     pub children: Mutex<BTreeMap<String, ChildRec>>,
     pub inbox: mpsc::UnboundedSender<Input>,
@@ -290,6 +290,9 @@ struct Live {
 /// Appels de service simultanés au plus pour un enfant et sa descendance.
 const MAX_PARALLEL_SERVICES: u64 = 4;
 
+/// What a call keeps for its answer when it reserves its share.
+pub const ANSWER_TOKENS: u64 = 4096;
+
 /// Coût probable d'un appel, avant de le lancer : la taille de la demande, plus une réponse.
 /// Une image jointe ne coûte pas sa taille en octets : un forfait.
 fn estimate(request: &ModelRequest) -> u64 {
@@ -302,7 +305,7 @@ fn estimate(request: &ModelRequest) -> u64 {
         }
     }
     let bytes = serde_json::to_vec(request).map(|bytes| bytes.len() as u64).unwrap_or(0);
-    bytes.saturating_sub(image_bytes) / 4 + images * 3000 + 4096
+    bytes.saturating_sub(image_bytes) / 4 + images * 3000 + ANSWER_TOKENS
 }
 
 /// Ce qu'un parent sait d'un enfant.
