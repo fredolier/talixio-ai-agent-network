@@ -47,6 +47,10 @@ kind = "amélioration"
 text = "Catalogue des modèles relu : DeepSeek du 14 décembre, Mistral 5 Flash et Nano, Mistral Large 4, prix d'AKI.IO corrigés, modèles en fin de vie signalés."
 
 [[release.changes]]
+kind = "correction"
+text = "`fleet-check` ne signale plus à tort le jeton git d'un projet qui a des règles (`|email=…`, `|max=2`) : il les prenait pour une partie du nom du dépôt."
+
+[[release.changes]]
 kind = "attention"
 text = "Un projet n'est ouvert à ces agents que si tu ajoutes la règle `worker` dans `CODE_PROJECTS` : ses fichiers partent alors chez le fournisseur du modèle. Après la mise à jour, demande au maître « run code-image » : l'image des sessions change."
 

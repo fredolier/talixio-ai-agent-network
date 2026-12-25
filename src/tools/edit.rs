@@ -38,6 +38,11 @@ fn edit_checked(caps: &Capabilities, denied: &[PathBuf], asked: &Path, old: &str
         }
         _ => {}
     }
+    // known before it is made: a short passage found everywhere would grow without end
+    let size = content.len() - lines.len() * old.len() + lines.len().saturating_mul(new.len());
+    if size as u64 > MAX_EDIT {
+        return Err(format!("the file would hold {size} bytes, more than {MAX_EDIT}: nothing was changed"));
+    }
     write_checked(caps, denied, asked, content.replace(old, new).as_bytes())?;
     Ok(format!("{} replaced in {}, line {}", if lines.len() == 1 { "1 passage".to_string() } else { format!("{} passages", lines.len()) }, asked.display(), listed(&lines)))
 }
@@ -85,6 +90,10 @@ mod tests {
         assert!(edit("", "x", false).is_err() && edit("def", "def", false).is_err());
         edit("def ", "async def ", true).unwrap();
         assert_eq!(held().matches("async def ").count(), 2);
+        // a passage found everywhere, replaced by a long one
+        let before = held();
+        assert!(edit("n", &"x".repeat(400_000), true).unwrap_err().contains("nothing was changed"));
+        assert_eq!(held(), before);
     }
 
     #[test]

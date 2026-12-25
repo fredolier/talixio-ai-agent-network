@@ -31,7 +31,7 @@ fn search_checked(caps: &Capabilities, denied: &[PathBuf], asked: &Path, wanted:
     }
     let root = caps.resolve_read(asked, denied)?;
     let lower = wanted.to_lowercase();
-    let (mut found, mut seen, mut waiting) = (Vec::new(), 0, vec![root.clone()]);
+    let (mut found, mut seen, mut read, mut waiting) = (Vec::new(), 0, 0, vec![root.clone()]);
     'walk: while let Some(at) = waiting.pop() {
         let Ok(kind) = at.symlink_metadata().map(|m| m.file_type()) else { continue };
         if kind.is_dir() {
@@ -52,6 +52,7 @@ fn search_checked(caps: &Capabilities, denied: &[PathBuf], asked: &Path, wanted:
         }
         // a directory kept from the agent, a file too large, a binary: passed over
         let Ok(bytes) = read_bytes_checked(caps, denied, &at, MAX_FILE) else { continue };
+        read += 1;
         if bytes.contains(&0) {
             continue;
         }
@@ -64,7 +65,7 @@ fn search_checked(caps: &Capabilities, denied: &[PathBuf], asked: &Path, wanted:
             found.push(format!("{name}:{}: {}", n + 1, crate::clean(line.trim_end(), LINE, false)));
         }
     }
-    Ok(if found.is_empty() { format!("nothing found ({seen} files read)") } else { found.join("\n") })
+    Ok(if found.is_empty() { format!("nothing found ({read} files read)") } else { found.join("\n") })
 }
 
 #[cfg(test)]
@@ -96,7 +97,7 @@ mod tests {
         let sep = std::path::MAIN_SEPARATOR;
         assert_eq!(search(&open, "total", "").unwrap(), format!("src{sep}a.py:2: def Total(x):\nsrc{sep}b.md:1: the total"));
         assert_eq!(search(&open, "total", ".py").unwrap(), format!("src{sep}a.py:2: def Total(x):"));
-        assert!(search(&open, "absent", "").unwrap().contains("nothing found"));
+        assert!(search(&open, "absent", "").unwrap().contains("nothing found (3 files read)"), "the file it may not read is not counted");
         assert!(search(&private, "total", "").is_err() && search(&open.join("kept"), "total", "").is_err());
         assert!(search(&open, " ", "").is_err());
         // bounded
