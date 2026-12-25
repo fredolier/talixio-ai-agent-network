@@ -470,7 +470,8 @@ pub fn over_cap(limits: &Limits, today: Option<&crate::store::SpendLine>) -> Opt
     None
 }
 
-/// Envoi JSON avec nouvelles tentatives sur 429, 5xx et erreurs de connexion.
+/// Envoi JSON avec nouvelles tentatives sur 429, 5xx et erreurs de connexion. A connection kept open that the
+/// provider closes just as it is used again counts among these: seen in the middle of a mission, it cost the agent its turn.
 pub(crate) async fn post_json(
     http: &reqwest::Client,
     url: &str,
@@ -489,23 +490,26 @@ pub(crate) async fn post_json(
                     .get("retry-after")
                     .and_then(|v| v.to_str().ok())
                     .and_then(|v| v.parse::<u64>().ok());
-                let text = resp.text().await.unwrap_or_default();
-                if status.is_success() {
-                    return serde_json::from_str(&text).map_err(|e| anyhow!("réponse illisible du modèle : {e}"));
-                }
+                let text = match resp.text().await {
+                    Ok(text) if status.is_success() => return serde_json::from_str(&text).map_err(|e| anyhow!("réponse illisible du modèle : {e}")),
+                    Ok(text) => text,
+                    Err(_) => String::new(),
+                };
                 let detail = serde_json::from_str::<Value>(&text)
                     .ok()
                     .and_then(|v| v["error"]["message"].as_str().map(str::to_string))
                     .unwrap_or_else(|| text.chars().take(500).collect());
                 let error = anyhow!("erreur du modèle (HTTP {}) : {detail}", status.as_u16());
-                let retryable = status.as_u16() == 429 || status.as_u16() == 408 || status.is_server_error();
+                let retryable = status.as_u16() == 429 || status.as_u16() == 408 || status.is_server_error()
+                    // an answer cut on the way: its status said yes, its text never came
+                    || status.is_success();
                 if !retryable {
                     return Err(error);
                 }
                 (error, retry_after)
             }
             // sans l'adresse appelée : elle peut porter un secret en paramètre
-            Err(e) if e.is_connect() || e.is_timeout() => (anyhow!("modèle injoignable : {}", e.without_url()), None),
+            Err(e) if e.is_connect() || e.is_timeout() || e.is_request() => (anyhow!("modèle injoignable : {}", e.without_url()), None),
             Err(e) => return Err(anyhow!("appel du modèle : {}", e.without_url())),
         };
         if attempt >= ATTEMPTS {
@@ -514,5 +518,28 @@ pub(crate) async fn post_json(
         let delay = retry_after.unwrap_or(1 << attempt).min(30);
         tokio::time::sleep(std::time::Duration::from_secs(delay)).await;
         attempt += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A connection the provider closes without a word, then an answer cut short: the call is made again.
+    #[tokio::test]
+    async fn a_call_lost_on_the_way_is_made_again() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            for answer in ["", "HTTP/1.1 200 OK\r\ncontent-length: 11\r\n\r\n{\"ok\"", "HTTP/1.1 200 OK\r\ncontent-length: 11\r\n\r\n{\"ok\":true}"] {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let _ = socket.read(&mut [0; 4096]).await;
+                let _ = socket.write_all(answer.as_bytes()).await;
+            }
+        });
+        let answer = post_json(&reqwest::Client::new(), &url, &Default::default(), &serde_json::json!({})).await.unwrap();
+        assert_eq!(answer, serde_json::json!({ "ok": true }));
+        server.await.unwrap();
     }
 }

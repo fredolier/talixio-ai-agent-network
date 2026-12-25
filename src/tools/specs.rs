@@ -88,7 +88,7 @@ fn file_tools(node: &Node, caps: &Capabilities, tools: &mut Vec<ToolSpec>) {
     if !caps.fs_write.is_empty() {
         tools.push(spec(
             "write_file",
-            format!("Écrit un fichier texte (remplace son contenu). Dossiers autorisés : {}.", paths(&caps.fs_write)),
+            format!("Writes a text file (replaces its content), and makes the directories missing on the way. Directories allowed: {}.", paths(&caps.fs_write)),
             json!({ "path": { "type": "string", "description": "Chemin absolu." }, "content": { "type": "string" } }),
             &["path", "content"],
         ));
