@@ -1974,7 +1974,7 @@ lance la mise à jour.
 
 ### Quarante-sixième passe (2026-12-25) : un agent qui code lui-même (décision 87)
 
-Passe de l'auteur, à relire par une autre session. Hypothèse : le modèle est trompé par un fichier du projet, ou le code du
+Passe de l'auteur, relue le jour même par une autre session (AE9 à AE14, scripts rejoués). Hypothèse : le modèle est trompé par un fichier du projet, ou le code du
 projet est hostile. Les essais notés « Test » rejouent l'attaque (`tests/code_worker.rs`) et échouent sans la protection.
 
 | # | Gravité | Constat | Traitement |
@@ -1984,8 +1984,14 @@ projet est hostile. Les essais notés « Test » rejouent l'attaque (`tests/code
 | AE3 | Haute | La note `.talixio-take` modifiée enverrait la branche ailleurs. | ✅ Projet relu dans la liste de l'exploitant, branche `fleet/…` seulement, commit de départ vérifié dans le projet, poussée jamais forcée. Test. |
 | AE4 | Moyenne | Les fichiers de CI changés s'exécuteraient avec les secrets du projet. | ✅ Remis en place comme pour une session. Test. |
 | AE5 | Moyenne | Le code d'un client, ou à garder en Europe, partirait chez un fournisseur quelconque. | ✅ Fermé par défaut (règle `worker`) ; `client` et `europe` refusés. Test. |
-| AE6 | Moyenne | Des essais en nombre rempliraient la machine des sessions. | ✅ `CODE_MAX_PARALLEL` à la fois, dix minutes, 4 Gio, 200 Mio de fichiers ; un conteneur resté là est retiré. |
+| AE6 | Moyenne | Des essais en nombre rempliraient la machine des sessions. | ✅ `CODE_MAX_PARALLEL` à la fois, dix minutes, 4 Gio, 200 Mio de fichiers envoyés ; un conteneur resté là est retiré. 📌 Un script peut encore remplir le disque depuis `/work` pendant ses dix minutes (libéré avec le conteneur), comme une session : une machine réservée aux sessions. |
 | AE7 | Basse | `edit_file` et `search_files` diraient ce que l'agent ne peut pas lire. | ✅ Mêmes contrôles que `read_file` et `write_file`, fichier par fichier, sans suivre de lien. Tests. |
+| AE9 | Moyenne | Une note qui nomme un vieux commit (ou un travail en retard) ramènerait des fichiers de CI que le projet a corrigés depuis. | ✅ Les fichiers de CI viennent toujours de la tête du projet. Test. |
+| AE10 | Moyenne | Un script qui écrit sans fin sur sa sortie remplirait le disque (7,8 Go en cinq secondes). | ✅ Seule la fin est gardée, au fil de l'eau. Test. |
+| AE11 | Basse | Un essai trop long était rendu comme un échec du code (137) : root ne peut pas arrêter les processus de l'agent. | ✅ Au-delà du délai, dit « stopped after ». Test, sans `CAP_KILL` comme dans le conteneur. |
+| AE12 | Moyenne | D'un projet à l'autre : un fichier piégé d'un projet public peut persuader le modèle d'en prendre un autre, puis d'envoyer ses fichiers dans une branche du premier ou par le réseau d'un essai. | 📌 Ouvert : la commande ne sait pas quel projet le parent a confié. Dit dans le guide : ne marquer `worker` que des projets qui peuvent se lire entre eux, et donner `CODE_EGRESS_HOSTS`. À fermer quand le parent pourra fixer un argument d'une commande de son enfant. |
+| AE13 | Basse | `edit_file` pouvait demander des dizaines de Gio (un passage court, partout, remplacé par un long) ; `search_files` disait combien de fichiers étaient interdits. | ✅ Taille calculée avant, 1 Mio au plus ; seuls les fichiers lus sont comptés. Tests. |
+| AE14 | Basse | Un fichier écrit dans un sous-module, ou ignoré par le projet, disparaissait sans un mot. | ✅ Sous-module refusé, fichiers ignorés listés. Test. |
 | AE8 | Résiduel | Sans `CODE_EGRESS_HOSTS`, un essai a le réseau ouvert, comme une session : le code du projet peut partir. | 📌 Dit dans le guide. |
 
 ### Quarante-cinquième passe (2026-12-25) : le harnais et le banc (décision 86)

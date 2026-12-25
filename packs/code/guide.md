@@ -149,6 +149,8 @@ the cluster's own loop: no Claude Code, no subscription, and its tokens count in
 
 1. Mark the project `worker` in `CODE_PROJECTS`. **Its files then go to that model's provider**: a project marked
    `client` or `europe` is refused, since a command cannot tell which model reads it.
+   **Mark only projects that may read each other**: the agent can take any of them, and a file planted in one could
+   talk its model into carrying another's code there. Give `CODE_EGRESS_HOSTS` too, without the forge's own address.
 2. Give the secrets to the role `code/worker`: `CODE_SSH_KEY` for `code/code-status`, `code/code-take`,
    `code/code-try` and `code/code-send`, `CODE_GIT_TOKEN` for `code/code-take` and `code/code-send`
    (`fleet-secrets.sh` does it).

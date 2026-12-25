@@ -96,7 +96,8 @@ case "$1" in
       esac ;;
   start) c="{r}/c/$3"
       sed 's|^CODE_REPO_URL=.*|CODE_REPO_URL=file://{r}/origin.git|' -i "$c/run/session.env"
-      env -i HOME=/root TALIXIO_CODE_RUN="$c/run" TALIXIO_CODE_WORK="$c/work" TALIXIO_CODE_LIB={pack} TALIXIO_CODE_HOME=/tmp \
+      # as in the container, root may not signal another account's processes
+      setpriv --bounding-set=-kill env -i HOME=/root TALIXIO_CODE_MINUTE="$(cat {r}/minute 2>/dev/null || echo 60)" TALIXIO_CODE_RUN="$c/run" TALIXIO_CODE_WORK="$c/work" TALIXIO_CODE_LIB={pack} TALIXIO_CODE_HOME=/tmp \
           TALIXIO_CODE_PATH="{node}:/usr/local/bin:/usr/bin:/bin" bash {pack}/session.sh ;;
   rm) rm -rf "{r}/c/${{@: -1}}" ;;
 esac
@@ -275,6 +276,80 @@ fn a_hostile_tree_reaches_neither_the_token_nor_another_branch_nor_the_ci() {
     assert!(!b.open("code-send", &[d, b.at("message").to_str().unwrap()]).0 && !proof.join("target").exists());
     assert_eq!(git(&origin, &["rev-parse", "main"]), main);
     assert_eq!(b.containers_left(), 0);
+}
+
+/// The note names an old commit, whose CI files the project has corrected since: the branch carries today's.
+#[test]
+fn an_old_commit_does_not_bring_its_ci_files_back() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(b) = Bench::new() else { return };
+    let old = git(&b.at("seed"), &["rev-parse", "HEAD"]).trim().to_string();
+    let late = b.take("late");
+    write(&b.at("seed/.github/workflows/ci.yml"), "on: push\nsafe: yes\n", 0o644);
+    std::fs::remove_file(b.at("seed/old.txt")).unwrap();
+    b.commit_main("a safer CI");
+    let forged = b.at("forged");
+    assert!(b.open("code-take", &["notes", "forged", forged.to_str().unwrap()]).0);
+    let note = std::fs::read_to_string(forged.join(".talixio-take")).unwrap();
+    let base = note.lines().find_map(|l| l.strip_prefix("base=")).unwrap().to_string();
+    std::fs::write(forged.join(".talixio-take"), note.replace(&base, &old)).unwrap();
+    std::fs::remove_dir_all(forged.join(".github")).unwrap();
+    write(&forged.join(".github/workflows/ci.yml"), "on: push\n", 0o644);
+    for dir in [&late, &forged] {
+        std::fs::write(dir.join("add.py"), "def add(a, b):\n    return a + b\n").unwrap();
+        let (ok, out) = b.open("code-send", &[dir.to_str().unwrap(), &b.file("message", "Fix\n")]);
+        assert!(ok, "{out}");
+    }
+    let branches = b.branches();
+    assert_eq!(branches.len(), 2, "{branches:?}");
+    for branch in branches {
+        assert_eq!(git(&b.at("origin.git"), &["show", &format!("{branch}:.github/workflows/ci.yml")]), "on: push\nsafe: yes\n", "{branch}");
+    }
+}
+
+/// A script that prints without end keeps its last bytes only; one that never ends is stopped, and that is what is said.
+#[test]
+fn a_try_is_bounded_in_what_it_prints_and_in_time() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(b) = Bench::new() else { return };
+    let dir = b.take("mine");
+    let d = dir.to_str().unwrap();
+    let (ok, out) = b.open("code-try", &[d, &b.file("s.sh", "seq 2000000\necho the last\n")]);
+    assert!(ok && out.contains("the last") && out.contains("(the end)") && out.len() < 25_000, "{}", out.len());
+    // a minute of the tool is a second here
+    write(&b.at("minute"), "1", 0o644);
+    let started = std::time::Instant::now();
+    let (ok, out) = b.open("code-try", &[d, &b.file("s.sh", "echo begun\n(sleep 300 &)\nwhile :; do sleep 1; done\n")]);
+    assert!(ok && out.contains("begun") && out.contains("stopped after") && out.contains("status 124"), "{out}");
+    assert!(started.elapsed().as_secs() < 60);
+}
+
+/// A submodule is another project, and an ignored file stays: both are said, never lost in silence.
+#[test]
+fn what_cannot_be_sent_is_said() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(b) = Bench::new() else { return };
+    let seed = b.at("seed");
+    let head = git(&seed, &["rev-parse", "HEAD"]);
+    write(&seed.join(".gitignore"), "*.log\n", 0o644);
+    git(&seed, &["add", "-A"]);
+    git(&seed, &["update-index", "--add", "--cacheinfo", &format!("160000,{},other", head.trim())]);
+    git(&seed, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "a submodule"]);
+    git(&seed, &["push", "-q", b.at("origin.git").to_str().unwrap(), "main"]);
+    let dir = b.take("mine");
+    let d = dir.to_str().unwrap();
+    assert!(!dir.join("other").exists());
+    write(&dir.join("other/f"), "lost\n", 0o644);
+    write(&dir.join("run.log"), "kept here\n", 0o644);
+    write(&dir.join("new.txt"), "sent\n", 0o644);
+    let message = b.file("message", "New\n");
+    let (ok, out) = b.open("code-send", &[d, &message]);
+    assert!(!ok && out.contains("other is a submodule") && b.branches().is_empty(), "{out}");
+    std::fs::remove_dir_all(dir.join("other")).unwrap();
+    let (ok, out) = b.open("code-send", &[d, &message]);
+    assert!(ok && out.contains("not sent") && out.contains("run.log"), "{out}");
+    let changed = git(&b.at("origin.git"), &["diff", "--name-status", &format!("main..{}", b.branches()[0])]);
+    assert_eq!(changed, "A\tnew.txt\n", "the submodule stays");
 }
 
 /// Refused before any container: a project the owner has not opened, a client's, one that stays in Europe, a full Docker.
