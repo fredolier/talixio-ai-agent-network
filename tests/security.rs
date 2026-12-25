@@ -482,8 +482,10 @@ async fn the_secret_of_a_gated_command_needs_an_approval_the_master_saw() {
             asker.approval_for_child("a-child", ask, "").await
         });
         let id = loop {
-            if let Some(id) = node.approvals.lock().unwrap().keys().next().cloned() {
-                break id;
+            // as a person sees it: once the request is kept, not as soon as it waits
+            let waiting = talixio_agent::approvals::list(&node);
+            if let Some(ask) = waiting["approvals"].as_array().unwrap().iter().find(|a| a["state"] == "pending") {
+                break ask["id"].as_str().unwrap().to_string();
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         };
