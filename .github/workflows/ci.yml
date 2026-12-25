@@ -1,6 +1,6 @@
-# The same tests on the three systems: security must not depend on the machine. In a private repository, minutes
-# are paid (macOS about ten times Linux): a pull request runs Linux only; main, and a run by hand (Actions → tests →
-# Run workflow), run the three systems.
+# The same tests on the three systems: security must not depend on the machine. A pull request runs Linux and Windows, as
+# publish.yml does: what would stop a publication is seen before the merge. macOS machines are often missing at GitHub:
+# they run on main, by hand (Actions → tests → Run workflow), and in release-macos.yml.
 name: tests
 
 on:
@@ -29,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || inputs.without_macos && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
+        os: ${{ fromJSON((github.event_name == 'pull_request' || inputs.without_macos) && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
     steps:
       - uses: actions/checkout@v4
       - name: Outils Rust
