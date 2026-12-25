@@ -154,3 +154,31 @@ async fn a_version_announced_can_be_stopped_by_who_may_approve() {
     assert_eq!(m.view().await["holding"], true);
     assert_eq!(hold(approve).await.unwrap().status(), StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn a_look_now_is_asked_for_by_who_may_approve_and_not_too_often() {
+    let m = Master::start().await;
+    let check = |token: String| async { m.http.post(format!("{}/check", m.base)).bearer_auth(token).send().await.unwrap().status() };
+    let file = m.node.state_dir.join("update-check");
+    let now = talixio_agent::now_ms();
+    // off, being installed, or looked at a minute ago
+    for status in [json!({}), json!({ "mode": "auto", "state": "running" }), json!({ "mode": "auto", "checked_at": now - 60_000 })] {
+        m.status(status);
+        assert_eq!(check(OWNER.into()).await, StatusCode::BAD_REQUEST);
+        assert!(m.view().await["can_check"] != true && !file.exists());
+    }
+    // a moment that has not come does not close it
+    for checked_at in [0, now - 600_000, now + 86_400_000] {
+        m.status(json!({ "mode": "button", "checked_at": checked_at }));
+        assert_eq!(m.view().await["can_check"], true, "{checked_at}");
+    }
+    let message = access::add(&m.node.state_dir, "claude", Scope::Message).unwrap();
+    assert_eq!(check(message).await, StatusCode::FORBIDDEN);
+    assert!(!file.exists());
+    let approve = access::add(&m.node.state_dir, "assistant", Scope::Approve).unwrap();
+    assert_eq!(check(approve.clone()).await, StatusCode::OK);
+    assert_eq!(std::fs::read(&file).unwrap(), b"");
+    let view = m.view().await;
+    assert_eq!((&view["checking"], &view["can_check"], &view["asked"]), (&json!(true), &json!(false), &json!(false)));
+    assert_eq!(check(approve).await, StatusCode::BAD_REQUEST);
+}

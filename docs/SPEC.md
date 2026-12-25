@@ -1859,7 +1859,14 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Limites : le journal d'avant reste sous l'ancien nom ; un paquet d'avant la 0.72.0 posé à la main par-dessus ajouterait
       un second service. Un seul doit décider : `fleet-auto` à `off` quand Talixio Debian tient la version.
     - Revue de sécurité : cinquante-quatrième passe, section 7.
-95. **Une page changée et pas ouverte ramène un tour** (2026-12-25, v0.73.0, paquet `code` v23 ; suite de l'essai du filtre refait
+95. **Chercher une nouvelle version tout de suite** (2026-12-25, v0.73.0). Fred venait de publier, et sa page ne montrait rien pour
+    installer : la machine ne regarde que chaque heure.
+    - `POST /api/update/check` dépose un troisième fichier vide ; root fait la recherche de chaque heure, rien de plus. Au plus toutes
+      les cinq minutes. `GET /api/update` dit si on peut la demander (`can_check`).
+    - L'assistant montre toujours la version, la date de la dernière recherche et le bouton.
+    - Écarté : que l'assistant demande lui-même à GitHub (deux avis possibles sur « la dernière version »).
+    - Revue de sécurité : cinquante-cinquième passe, section 7.
+96. **Une page changée et pas ouverte ramène un tour** (2026-12-25, v0.74.0, paquet `code` v23 ; suite de l'essai du filtre refait
     avec le navigateur de la décision 91).
     - Ce que l'essai a montré : la consigne suffit à DeepSeek et à Mistral (trois passages réussis sur trois), pas à Claude Code,
       qui a rendu la page cassée en disant ne pas l'avoir ouverte. Une consigne se néglige ; un contrôle, non.
@@ -1873,7 +1880,7 @@ Demandé le 2026-11-20. Rien n'est codé.
       l'agent (il faudrait savoir laquelle, et comment la servir).
     - Limites : un projet qui lance son propre navigateur, sans `CHROME_BIN`, est relancé pour rien, une fois ; la description de
       la pull request reste celle du premier tour ; effet pas encore mesuré par un essai.
-    - Revue de sécurité : cinquante-cinquième passe, section 7.
+    - Revue de sécurité : cinquante-sixième passe, section 7.
 
 ## 5. Architecture
 
@@ -2149,16 +2156,26 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 | AH14 | Basse | Une version publiée entre les deux lectures faisait passer une réussite pour un échec. | ✅ La version choisie est celle qui est installée (`--only`). |
 | AH15 | Basse | Un texte du maître dans le journal faisait passer un échec pour « occupé », donc retenté chaque heure. | ✅ Dit par un fichier de root, plus par le journal. Test. |
 
-### Cinquante-cinquième passe (2026-12-25) : le tour ajouté pour une page pas ouverte (décision 95)
+### Cinquante-sixième passe (2026-12-25) : le tour ajouté pour une page pas ouverte (décision 96)
 
 Passe de l'auteur. Hypothèse : le projet, ou ce que Claude Code écrit, est hostile.
 
 | N° | Gravité | Constat | Suite |
 |---|---|---|---|
-| AN1 | Moyenne | Root lit des fichiers écrits par l'agent pour savoir s'ils touchent une page. | ✅ Dans sa propre copie, venue comme un paquet de commits, par `git grep`, qui ne lance aucun programme du projet. Chemins pris au pied de la lettre. |
-| AN2 | Basse | Un nom de fichier choisi pour parler à Claude Code, ou trop de fichiers. | ✅ Dix noms au plus, de 200 caractères, sans caractère de commande ; ils viennent des commits de la session elle-même. |
-| AN3 | Basse | Des tours sans fin, donc une dépense sans fin. | ✅ Un seul par session, dans la limite de temps de la session. Test. |
-| AN4 | Info | L'agent peut écrire lui-même la note du navigateur. | 📌 Elle l'aide, elle ne protège rien : aucun droit n'en dépend. |
+| AO1 | Moyenne | Root lit des fichiers écrits par l'agent pour savoir s'ils touchent une page. | ✅ Dans sa propre copie, venue comme un paquet de commits, par `git grep`, qui ne lance aucun programme du projet. Chemins pris au pied de la lettre. |
+| AO2 | Basse | Un nom de fichier choisi pour parler à Claude Code, ou trop de fichiers. | ✅ Dix noms au plus, de 200 caractères, sans caractère de commande ; ils viennent des commits de la session elle-même. |
+| AO3 | Basse | Des tours sans fin, donc une dépense sans fin. | ✅ Un seul par session, dans la limite de temps de la session. Test. |
+| AO4 | Info | L'agent peut écrire lui-même la note du navigateur. | 📌 Elle l'aide, elle ne protège rien : aucun droit n'en dépend. |
+
+### Cinquante-cinquième passe (2026-12-25) : la recherche à la demande (décision 95)
+
+Passe de l'auteur. Hypothèse : un agent écrit sous le compte du maître, ou un jeton de l'API a fui.
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| AN1 | Basse | La demande servirait à installer plus tôt une version annoncée. | ✅ Même chemin que la recherche de chaque heure : le préavis d'un jour reste. Test. |
+| AN2 | Basse | Demandée sans arrêt, elle épuiserait les démarrages permis par systemd, et le bouton ne répondrait plus pendant une heure. | ✅ Cinq minutes entre deux, et portée `approve`. Test. 📌 Un agent qui dépose lui-même les fichiers le peut déjà : la recherche de chaque heure relance la surveillance. |
+| AN3 | Basse | Une date de recherche dans le futur fermerait le bouton. | ✅ Elle n'est pas crue. Test. |
 
 ### Cinquante-quatrième passe (2026-12-25) : le service renommé et la version demandée (décision 94)
 

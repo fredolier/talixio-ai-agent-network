@@ -17,6 +17,11 @@ use crate::releases::VERSION;
 const WANTED: &str = "update-wanted";
 /// The other request: not the version announced.
 const HOLD: &str = "update-hold";
+/// And the last: only look, now rather than within the hour.
+const CHECK: &str = "update-check";
+/// Not sooner after the last look: systemd allows fifteen starts an hour, the button and the hourly look included
+/// (`talixio-fleet-update.service`), and GitHub sixty questions.
+const CHECK_EVERY_MS: u64 = 5 * 60 * 1000;
 /// The status is a few short fields; anything longer is not ours.
 const STATUS_MAX: u64 = 16 * 1024;
 
@@ -47,6 +52,11 @@ impl Outcome {
 
     fn running(&self) -> bool {
         self.state == "running"
+    }
+
+    /// A moment in the future is not believed: it would close the button for good.
+    fn just_checked(&self, now_ms: u64) -> bool {
+        (self.checked_at..self.checked_at.saturating_add(CHECK_EVERY_MS)).contains(&now_ms)
     }
 }
 
@@ -90,6 +100,8 @@ pub fn view(node: &Node) -> Value {
         "check_error": crate::clean(&s.check_error, 400, false),
         "asked": asked(node, WANTED),
         "holding": asked(node, HOLD),
+        "checking": asked(node, CHECK),
+        "can_check": !s.running() && !asked(node, CHECK) && !s.just_checked(crate::now_ms()),
         "planned_at": if s.planned_at > 0 && s.mode == "auto" && newer(&s.available, VERSION) { json!(s.planned_at) } else { Value::Null },
         "last": if s.state.is_empty() { Value::Null } else {
             json!({ "state": short(&s.state), "from": short(&s.from), "to": short(&s.to), "at": s.at, "detail": crate::clean(&s.detail, 400, false) })
@@ -121,6 +133,20 @@ pub fn hold(node: &Node, who: &str) -> Result<Value, String> {
     drop_request(node, HOLD)?;
     node.emit("input", format!("update {} stopped by {who}", crate::clean(&status.available, 40, false)));
     Ok(json!({ "holding": true }))
+}
+
+/// Asks the machine to look for a new version now. Nothing is installed that the hourly look would not install.
+pub fn check(node: &Node, who: &str) -> Result<Value, String> {
+    let status = Outcome::read(node).ok_or("updates from here are off: on the master, sudo fleet-auto button")?;
+    if status.running() {
+        return Err("an update is already running".into());
+    }
+    if status.just_checked(crate::now_ms()) {
+        return Err("the machine looked less than five minutes ago".into());
+    }
+    drop_request(node, CHECK)?;
+    node.emit("input", format!("look for a new version asked for by {who}"));
+    Ok(json!({ "checking": true }))
 }
 
 /// Created, never opened: a link left there is not followed.
