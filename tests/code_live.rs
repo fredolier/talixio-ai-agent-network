@@ -293,3 +293,19 @@ fn a_companion_stopped_on_the_board_ends_and_keeps_its_work() {
         assert!(s.git(&["log", "--format=%s", "fleet/companion"]).starts_with("add first\n"), "{printed}");
     }
 }
+
+/// Claude Code drops the prompt when a hook ends with status 2, which is what `sh` gives when it cannot open a file: in the
+/// sign-in session of fleet-live-login.sh, which has no `live` folder, what the person wrote was never read.
+#[test]
+fn a_hook_of_a_live_session_never_holds_a_message_back() {
+    let settings = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/live-settings.json")).unwrap();
+    let settings: serde_json::Value = serde_json::from_str(&settings).unwrap();
+    let home = tempfile::tempdir().unwrap();
+    for (event, groups) in settings["hooks"].as_object().unwrap() {
+        for hook in groups.as_array().unwrap().iter().flat_map(|g| g["hooks"].as_array().unwrap()) {
+            let status = Command::new("sh").arg("-c").arg(hook["command"].as_str().unwrap()).env("HOME", home.path())
+                .stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().unwrap();
+            assert!(status.success(), "{event}: {status}");
+        }
+    }
+}
