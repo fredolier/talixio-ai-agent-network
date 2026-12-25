@@ -259,7 +259,7 @@ On the master's interface, **Secrets**, for `code/code-start` (and the ssh ones 
 | `CODE_MAX_MINUTES` | `120` |
 | `CODE_BOARD_URL`, `CODE_BOARD_TOKEN` | optional: the assistant's address and a board token, so each session shows on the assistant's agent board and burndown, with what it cost (step 6) |
 | `CODE_OPEN_PR` | optional: `draft` or `ready`, so each session opens its branch's pull request on GitHub after the push (the git token then needs "pull requests: write"). Merging stays yours |
-| `CODE_EGRESS_HOSTS` | optional, recommended: the only hosts a session may reach, e.g. `registry.npmjs.org,.pypi.org,files.pythonhosted.org,crates.io,static.crates.io` (`api.anthropic.com` is always added). Without it, a session's network is open |
+| `CODE_EGRESS_HOSTS` | optional, recommended: the only hosts a session may reach, e.g. `registry.npmjs.org,.pypi.org,files.pythonhosted.org,index.crates.io,static.crates.io` (`api.anthropic.com` is always added). Without it, a session's network is open |
 
 Give them to the role `code/lead`. Then ask the master once: *"run code-image"* (builds the
 sessions' image on that Docker, a few minutes).

@@ -6,6 +6,8 @@
 # remembers (its conversation, its notes) is in another volume, one per session name: no session reads another one's.
 SIGN_IN=talixio-code-login
 SIGN_IN_AT=/home/agent/.signin
+ACCOUNT=talixio-code-account   # a volume no session ever mounts: its label says whose sign-in the person made
+ACCOUNT_FORM='^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
 MEMORY_AT=/home/agent/.claude
 COMPANION=companion   # the name whose memory is where the first companions had it, with their sign-in
 
@@ -34,6 +36,22 @@ open_place() {
     [ -z "$known" ] || docker rm --force $known >/dev/null 2>&1 || true
 }
 
+# known_account: whose sign-in it must be, noted when the person made it. Every live session can write in the sign-in's volume:
+# a misled one could leave another account's there, and the next sessions would open in its owner's app. Sets $account.
+known_account() {
+    account="$(docker volume inspect --format '{{index .Labels "talixio.code-account"}}' "$ACCOUNT" 2>/dev/null)" || account=""
+    [[ "$account" =~ $ACCOUNT_FORM ]] || die "whose Claude sign-in $where holds is not known: the owner runs fleet-live-login.sh there, which asks them"
+}
+
+# note_account: notes whose sign-in was just moved: until then, only the sessions of its one project could write to it
+note_account() {
+    account="$(docker run --rm --cap-drop=ALL --security-opt=no-new-privileges --user 65532:65532 --pull=never --tmpfs=/tmp --env HOME=/home/agent \
+        --mount "type=volume,src=$SIGN_IN,dst=$SIGN_IN_AT" --entrypoint sh "$image" /usr/local/lib/talixio/account.sh "$SIGN_IN_AT/claude" 2>/dev/null </dev/null)" || account=""
+    [[ "$account" =~ $ACCOUNT_FORM ]] || return 0   # known_account says what to do
+    docker volume rm "$ACCOUNT" >/dev/null 2>&1 || true
+    docker volume create --label "talixio.code-account=$account" "$ACCOUNT" >/dev/null 2>&1 || true
+}
+
 # share_sign_in: the sign-in is there, or one made for a single project before 0.71.0 becomes everybody's. Moved, never
 # copied: two copies would each renew it, and end the other's. Under the lock of code-start.
 share_sign_in() {
@@ -51,6 +69,7 @@ share_sign_in() {
                 umask 077; cd "$1" && [ -f .credentials.json ] && [ ! -L .credentials.json ] && mkdir "$2/new" || exit 1
                 for f in .credentials.json .claude.json settings.json; do [ ! -f "$f" ] || [ -L "$f" ] || cp "$f" "$2/new/$f" || exit 1; done
                 mv "$2/new" "$2/claude" && rm .credentials.json' _ "$MEMORY_AT" "$SIGN_IN_AT" >/dev/null 2>&1 </dev/null; then
+            note_account
             echo "The Claude sign-in made for one project now serves every project."
             return 0
         fi

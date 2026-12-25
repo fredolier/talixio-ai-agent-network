@@ -32,7 +32,7 @@ result() {
     [ -n "${2:-}" ] && echo "$2"
 }
 
-url=""; branch=""; minutes=120; gittoken=""; claudetoken=""; session=""; project=""; boardurl=""; boardtoken=""; continue=0; egress=""; openpr=""; forge="github"; gitemail="fleet@talixio.invalid"; live=""; companion=""; from=""; ask=0; ci=0; worker=""; wanted=""
+url=""; branch=""; minutes=120; gittoken=""; claudetoken=""; session=""; project=""; boardurl=""; boardtoken=""; continue=0; egress=""; openpr=""; forge="github"; gitemail="fleet@talixio.invalid"; live=""; account=""; companion=""; from=""; ask=0; ci=0; worker=""; wanted=""
 while IFS='=' read -r key value; do
     case "$key" in
         CODE_REPO_URL) url="$value" ;;
@@ -48,6 +48,7 @@ while IFS='=' read -r key value; do
         CODE_EGRESS_HOSTS) egress="$value" ;;
         CODE_OPEN_PR) [[ "$value" =~ ^(draft|ready)$ ]] && openpr="$value" ;;
         CODE_LIVE) [[ "$value" =~ ^[0-9]{1,3}$ ]] && live="$value" ;;   # a live session: its idle minutes
+        CODE_ACCOUNT) account="$value" ;;   # whose sign-in a live session may run on
         CODE_COMPANION) [ "$value" = 1 ] && companion=1 ;;   # that session stays open and keeps its memory
         CODE_FROM) [[ "$value" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] && from="$value" ;;   # the branch the work starts from
         CODE_ASK) [[ "$value" =~ ^[0-9]{1,3}$ ]] && ask="$value" ;;     # minutes a question to the person may wait
