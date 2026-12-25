@@ -122,7 +122,7 @@ fn graphic(text: &str, max: usize) -> bool {
 }
 
 /// Le nom exact d'un modèle chez son fournisseur : rien qui puisse sortir d'une adresse ou d'un en-tête.
-fn model_name(text: &str) -> bool {
+pub(crate) fn model_name(text: &str) -> bool {
     text.len() <= 200
         && text.starts_with(|c: char| c.is_ascii_alphanumeric())
         && text.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'/' | b'@' | b'-'))

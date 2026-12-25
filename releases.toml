@@ -7,6 +7,28 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.65.0"
+date = "2026-12-25"
+title = "Un modèle qui s'arrête est remplacé avant de te bloquer"
+summary = "La flotte lit chaque jour l'inventaire des modèles : quand un fournisseur arrête un modèle que tes agents utilisent, elle passe à un équivalent, ou te demande par quoi le remplacer."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Un modèle utilisé qui s'arrête est remplacé tout seul deux semaines avant, si son fournisseur a un équivalent au même endroit et à un prix proche. Sinon un accord t'est demandé, avec une suggestion. Les agents en cours continuent."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Page « Modèles » : les modèles qui s'arrêtent, leur date de fin, un autre choix, et le retour à l'ancien."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Les prix et les dates de fin affichés viennent de l'inventaire quand il est réglé."
+
+[[release.changes]]
+kind = "attention"
+text = "Pour l'activer, ajoute la section `[inventory]` à la configuration du maître (exemple dans `talixio.example.toml`) : l'adresse de Cloud Inventory et une clé en lecture seule. Sans elle, la flotte te demande toujours, d'après les dates de son catalogue ; sans réponse, elle ne prend sa suggestion, une fois le modèle arrêté, que si elle reste au même endroit et ne coûte pas plus d'un quart de plus. Sinon elle ne change rien, te prévient, et ce qui utilise ce modèle s'arrête."
+
+[[release]]
 version = "0.64.0"
 date = "2026-12-25"
 title = "Tes agents peuvent coder avec le modèle de ton choix"

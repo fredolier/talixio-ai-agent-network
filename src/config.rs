@@ -45,6 +45,8 @@ pub struct RootConfig {
     /// Un catalogue de fournisseurs et de modèles à la place de celui de l'exécutable. Il fixe
     /// les adresses où vont les clés saisies dans l'interface : à protéger comme ce fichier-ci.
     pub catalog_file: Option<PathBuf>,
+    /// Where to learn which models stop and what replaces them (`succession.rs`). Absent: the catalogue's dates.
+    pub inventory: Option<crate::succession::InventoryConfig>,
     /// La commande `claude` (Claude Code), pour les modèles servis par l'abonnement du compte
     /// du maître. Par défaut : `claude`, cherché dans `PATH`.
     pub claude_program: Option<PathBuf>,
@@ -469,6 +471,9 @@ impl RootConfig {
         }
         if let Some((name, _)) = cfg.targets.iter().find(|(_, t)| !t.packs.is_empty() && (t.kind != "docker" || t.packs.iter().any(|p| !crate::policy::valid_target_name(p)))) {
             bail!("[targets.{name}] packs: names of installed packs, for a docker target only");
+        }
+        if let Some(inventory) = &cfg.inventory {
+            inventory.validate()?;
         }
         crate::model::cli::check_limits(cfg.claude_max_parallel, cfg.claude_max_per_day).map_err(anyhow::Error::msg)?;
         if cfg.shelf_dir.as_ref().is_some_and(|dir| !dir.is_absolute()) {

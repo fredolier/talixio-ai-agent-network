@@ -17,6 +17,8 @@ use tokio::sync::oneshot;
 
 use crate::node::Node;
 
+/// How the answer to a run a person refused begins.
+pub const REFUSED: &str = "a person refused this run";
 /// How long a run waits for a person's answer.
 pub const TIMEOUT: Duration = Duration::from_secs(3600);
 /// Requests waiting at once, at most, in the whole tree.
@@ -167,7 +169,7 @@ pub fn answer(node: &Node, id: &str, body: &Value, by: &str) -> Result<Value, St
     let _ = waiter.send(if approve {
         Ok(())
     } else {
-        Err(format!("a person refused this run{}", note.map(|n| format!(": {n}")).unwrap_or_default()))
+        Err(format!("{REFUSED}{}", note.map(|n| format!(": {n}")).unwrap_or_default()))
     });
     Ok(view(node, &request))
 }

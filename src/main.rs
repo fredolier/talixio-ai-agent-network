@@ -750,6 +750,8 @@ async fn run_root(config: &Path) -> Result<()> {
         max_per_day: cfg.claude_max_per_day,
     });
     let providers = Providers::from_config(&cfg.models)?;
+    // before anything can call: a model already replaced stays replaced
+    talixio_agent::succession::install(&providers, &cfg.state_dir)?;
     providers.set_routes(&cfg.routes)?;
     let token = api_token(&cfg.state_dir)?;
     let (node, inbox) = Node::new_root(&cfg, providers).map_err(anyhow::Error::msg)?;
@@ -774,6 +776,7 @@ async fn run_root(config: &Path) -> Result<()> {
     tokio::spawn(print_activity(node.clone()));
     tokio::spawn(agent::run_agent(node.clone(), inbox));
     tokio::spawn(talixio_agent::schedule::run(node.clone()));
+    tokio::spawn(talixio_agent::succession::run(node.clone(), cfg.inventory.clone()));
     // les agents permanents reviennent, avec leur mémoire et des droits revérifiés
     tokio::spawn({
         let node = node.clone();

@@ -192,6 +192,22 @@ export interface CatalogProvider {
   keyless?: boolean
 }
 
+/** A model in use that stops, or that was replaced. */
+export interface SuccessionItem {
+  provider: string
+  model: string
+  /** `YYYY-MM-DD`, when it is known. */
+  ends: string | null
+  suggested: string | null
+  /** The master replaces it by itself, from that day. */
+  auto: boolean
+  from: string | null
+  choices: { model: string; price: { input: number; output: number } | null }[]
+  /** What was decided; `to` null: the person keeps it. */
+  decided: { to: string | null; at: number; by: 'auto' | 'stopped' | 'person' } | null
+  aliases: string[]
+}
+
 export interface CatalogModel {
   name: string
   id: string
@@ -206,6 +222,8 @@ export interface CatalogModel {
   currency: string | null
   estimated: boolean
   deprecated: boolean
+  /** The day the provider stops it, `YYYY-MM-DD`. */
+  ends?: string | null
   /** Announced, not offered yet. */
   soon: boolean
   /** The aliases under which the master has enabled it. */
@@ -227,6 +245,8 @@ export interface ModelsData {
   catalog: CatalogModel[]
   /** The aliases enabled from the interface: only these can be disabled from here. */
   activated?: string[]
+  /** The models in use that stop; `error`: the inventory could not be read last time. */
+  succession?: { read_at: number; error: string; items: SuccessionItem[] } | null
 }
 
 /** A scheduled task: an instruction the master receives on its own, at a fixed time. */
