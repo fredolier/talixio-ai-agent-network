@@ -17,7 +17,7 @@ HTML
 cat > "$dir/try.sh" <<'SH'
 php -r 'foreach (["curl", "gd", "mbstring", "pdo_sqlite", "sqlite3", "dom", "zip"] as $e) if (!extension_loaded($e)) { echo "PHP lacks $e\n"; exit(1); } echo "php ok\n";'
 psql "$(postgres-start page_test)" -Atc "SELECT 'database ' || current_database()"
-# its ready-made file is on GitHub, out of reach: it is built here (not in /tmp, where nothing runs)
+# its ready-made file is on GitHub, out of reach: it is built here
 ( mkdir "$HOME/native" && cd "$HOME/native" && npm init -y && npm install --no-audit --no-fund bcrypt@5.1.1 ) > /tmp/native.log 2>&1 || tail -n 20 /tmp/native.log
 ( cd "$HOME/native" && node -e "console.log('native module:', require('bcrypt').compareSync('a', require('bcrypt').hashSync('a', 4)))" )
 php -S 127.0.0.1:8000 >/dev/null 2>&1 &
@@ -43,10 +43,13 @@ const { chromium } = require('playwright');
 })();
 JS
 node /tmp/page.cjs
+# Claude Code writes its scripts under /tmp and starts them
+printf '#!/bin/sh\necho "script of tmp started"\n' > /tmp/own.sh; chmod +x /tmp/own.sh; /tmp/own.sh
+[ -e "$HOME/.page-opened" ] && echo 'browser noted'
 SH
 said="$(env -i PATH="$PATH" TMPDIR="$dir" TALIXIO_AGENT=/opt/talixio/talixio-agent CODE_SSH_KEY=this-machine \
     CODE_PROJECTS='page=https://forge.invalid/page|worker' CODE_EGRESS_HOSTS=registry.npmjs.org bash "$try" "$dir/repo" "$dir/try.sh" 2>&1)" || { echo "$said"; exit 1; }
 echo "$said"
-for line in 'php ok' 'database page_test' 'native module: true' 'page error: missing is not defined' 'output: 1' 'picture: true' 'outside: refused' 'past the proxy: refused' 'ended with status 0'; do
+for line in 'script of tmp started' 'browser noted' 'php ok' 'database page_test' 'native module: true' 'page error: missing is not defined' 'output: 1' 'picture: true' 'outside: refused' 'past the proxy: refused' 'ended with status 0'; do
     grep -qF "$line" <<< "$said" || { echo "page-try: \"$line\" is missing" >&2; exit 1; }
 done

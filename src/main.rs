@@ -758,10 +758,13 @@ async fn run_root(config: &Path) -> Result<()> {
     let (node, inbox) = Node::new_root(&cfg, providers).map_err(anyhow::Error::msg)?;
     talixio_agent::connect::restore(&node, &restored);
     let identity = match &cfg.tls {
-        Some(files) => tls::from_files(&files.cert_file, &files.key_file)?,
+        Some(files) => {
+            let identity = tls::from_files(&files.cert_file, &files.key_file)?;
+            tls::write_fingerprint(&cfg.state_dir, &identity)?;
+            identity
+        }
         None => tls::load_or_create(&cfg.state_dir)?,
     };
-    std::fs::write(cfg.state_dir.join("tls-fingerprint"), &identity.fingerprint)?;
     let fingerprint = identity.fingerprint.clone();
     let addr = api::start_listener(node.clone(), cfg.listen, Some(token), identity).await?;
     talixio_agent::model::cli::set_callback(addr, &fingerprint);

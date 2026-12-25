@@ -225,7 +225,15 @@ max_depth = 1
     })
     .await;
 
-    let tree = api.get("/api/tree").await;
+    // its report reaches the master a moment before the child itself is idle again
+    let mut tree = api.get("/api/tree").await;
+    for _ in 0..50 {
+        if tree["children"][0]["status"] == "idle" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        tree = api.get("/api/tree").await;
+    }
     let child = &tree["children"][0];
     assert_eq!(child["name"], "lecteur");
     assert_eq!(child["role"], "lecteur");

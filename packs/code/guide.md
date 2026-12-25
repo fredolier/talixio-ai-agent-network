@@ -34,6 +34,8 @@ with the model you give it, without Claude Code ("An agent that codes itself", b
   what holds it. Chromium calls its maker when it starts: with the list, that shows as refused. The image takes about 1.6 GB on the sessions machine.
 - `postgres-start <database>…` starts a PostgreSQL 15 inside the container, without a password, that nothing outside reaches, and
   prints its address: for a project whose tests need a database. It is empty at each new container: the project's migrations fill it.
+- A session that changed a page and never started the browser is sent back once to open it, after its work was pushed. It
+  costs one more turn; not in a live session.
 - Claude Code runs at a pinned version (the pack's Dockerfile), with managed settings it cannot
   change (no `git push`, no remote changes, no reading of the session's private files).
 

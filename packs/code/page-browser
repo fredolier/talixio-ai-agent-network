@@ -1,0 +1,5 @@
+#!/bin/sh
+# The browser the image gives to whoever codes (CHROME_BIN): Chromium, and a note that it was started, which the session
+# script looks for when a page was changed (session.sh, page_unseen). The note is a hint to help the agent, not a control.
+: > "$HOME/.page-opened" 2>/dev/null
+exec /usr/bin/chromium "$@"

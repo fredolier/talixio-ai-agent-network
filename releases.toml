@@ -21,8 +21,26 @@ kind = "sécurité"
 text = "Un dépôt marqué `client` ou `europe` dans les réglages du maître ne s'ouvre pas de cette façon, même si la ligne est écrite après. La mémoire d'une session ne passe plus à un autre dépôt du même nom. Seul un jeton « approve » décide ; un agent ne le peut pas et ne voit pas les dépôts non ouverts."
 
 [[release.changes]]
+kind = "correction"
+text = "Un script que Claude Code écrit dans son dossier temporaire démarre : il échouait avec « Permission denied »."
+
+[[release.changes]]
 kind = "attention"
 text = "Un jeton GitLab personnel donné pour un seul projet montre tous les dépôts de son compte : en ouvrir un l'emploie aussi pour lui. L'image des sessions est reconstruite à la mise à jour."
+
+[[release]]
+version = "0.74.0"
+date = "2026-12-25"
+title = "Claude Code ouvre vraiment la page qu'il a changée"
+summary = "Une session de code qui change une page sans l'ouvrir dans le navigateur repart pour un tour, avant de rendre son travail."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Quand une session Claude Code a changé une page sans démarrer le navigateur, elle est relancée une fois pour l'ouvrir, s'en servir et corriger. Son premier travail est déjà poussé. Ne vaut pas pour une session où une personne lui parle."
+
+[[release.changes]]
+kind = "correction"
+text = "Un essai de page dont le script échouait pouvait attendre dix minutes pour rien : les consignes demandent de le borner à deux minutes."
 
 [[release]]
 version = "0.73.0"
