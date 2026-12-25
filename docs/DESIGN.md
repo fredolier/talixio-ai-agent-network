@@ -840,6 +840,13 @@ state; the new version put in place by `fleet-master.sh`; secrets confirmed; the
 with its result before. Any failure, or a check that passed before and no longer does, puts everything back and makes apt
 fail. The preinst refuses while a mission runs, so an ordinary `apt upgrade` never cuts one.
 
+**One name, one version** (Decision 93, 0.70.0). The system service is `talixio-fleet.service`:
+`talixio-agent.service` is also the unit of Talixio Backup's agent, which ours hid. `service install` writes the new unit, then stops
+and removes the former one, only if it is ours (its command line says so); a user's own service keeps its name. Going back to an
+older version puts its unit back under the new name, never two. A tool that decides the version of a machine calls
+`fleet-update --to <version> --sha256 <sum> --when-idle`: same transaction, a checksum kept outside GitHub, exit code 75 when
+something is at work.
+
 **Updates without a terminal** (Decision 89, 0.66.0). Off until the person runs `fleet-auto button` or `fleet-auto auto` as root.
 The master still cannot install anything: `POST /api/update` drops an empty file in its state directory, which a systemd path
 unit watches as root. `fleet-auto.sh` then runs `fleet-update.sh`: the latest published release, checksum verified, same
@@ -965,6 +972,7 @@ asking for an update need `approve`; everything else needs `admin`.
 | 89 | The machine updates the master when asked through the API, or by itself when nothing runs; off by default. | The person no longer opens a terminal for each version, and the master still has no right to install: it can only ask for the latest published release. |
 | 91 | Whoever codes has a browser and is told to use it; an agent is told before its token budget ends. | On real tasks, changes that broke a page passed every test their author could run, and finished work was lost with the budget. |
 | 92 | A project may have a companion: one live session that stays open, keeps its conversation and notes, and is reached from the Claude app and from the assistant alike. | The person works on a project over days, by either way; a session that forgets everything each evening would not replace the one they keep open themselves. |
+| 93 | The master's service is `talixio-fleet`, and `fleet-update` can be told which version, with which checksum. | It shared its name with another Talixio program's service, so one machine could not have both. A tool that manages a fleet of machines must be the only one to decide, and keep the way back and the wait for work in progress. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews
@@ -1018,6 +1026,7 @@ reviewer's.
 | 50 | The day's notice of automatic updates: `POST /api/update/hold`, the announced checksum (by the author, then reviewed by another session) | 9: 1 high, 5 medium, 3 low | fixed and tested: the date GitHub gives is not believed; a file replaced after the announcement, or between the look and the download, is not installed; the stop is taken before anything that may fail, and wins over a request made at the same time. Residual: a notice nobody reads; a stolen GitHub account together with an agent that writes as the master's account, which can press the button |
 | 51 | The browser in the code image, and the end of a budget (by the author, then reviewed by another session) | 9: 3 medium, 5 low, 1 info | 8 fixed or bounded (the browser has the rights and the network of the account that already runs the project's code; the notice carries the agent's own mark, now taken out of whatever a tool returns; it comes while the last calls still fit); 1 noted (more packages to follow in the image) |
 | 52 | Companions, replies typed into a live session, one git token per project or forge (by the author) | 8: 2 high, 4 medium, 2 low | 6 fixed by design and tested; 2 residual, stated in the pack's guide (notes a misled session wrote are read by the next one; the person's full sign-in stays in an open container for days) |
+| 53 | The service renamed on an installed master, and `fleet-update --to`, `--sha256`, `--when-idle` (by the author) | 6: 1 high, 2 medium, 3 low | 5 fixed and tested (another program's unit is never stopped, removed or overwritten; never two masters, whenever the update stops; only the checksum asked for is installed; an older version is not installed this way); 1 noted (a package older than 0.70.0 installed by hand over this one adds a second service) |
 
 Findings knowingly left open:
 

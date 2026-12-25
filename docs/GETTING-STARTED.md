@@ -48,6 +48,30 @@ day's notice of `auto` is there for you to see a version you did not publish, an
 assistant). A file replaced after the announcement starts the day again. Where the repository is private, put
 `TALIXIO_GITHUB_TOKEN=…` in `/root/fleet-setup/update.env` (root only). Log: `/root/fleet-setup/auto.log`.
 
+### When another tool decides the version
+
+A tool that keeps several machines at the versions it has written down (Talixio Debian, Ansible) asks for one version instead
+of « the latest »; leave `fleet-auto` at `off` then, so that one of the two decides:
+
+```bash
+sudo fleet-update --to 0.70.0 --sha256 <the package's checksum> --when-idle
+```
+
+- `--to` installs that version and no other, with the copy, the checks and the way back described above. It never goes to an
+  older version than the installed one: that is `--rollback`. With `--check`, it only says what would be done.
+- `--sha256` refuses any other file, so the checksum the tool keeps counts, not the one GitHub gives.
+- `--when-idle` also waits for the agents at work, not only for the missions.
+- Exit code 0: that version is installed. 75: something is at work, nothing was changed, ask again later. Anything else: it
+  failed, and the message says what is in place.
+
+### The service is named talixio-fleet since 0.70.0
+
+It was `talixio-agent`, the name of Talixio Backup's own agent, so the two could not be on the same machine. The update renames
+it by itself. Commands change (`systemctl status talixio-fleet`, `journalctl -u talixio-fleet`), and lines logged before the
+update stay under `journalctl -u talixio-agent`. The account, the folders and the program keep their names. After
+`fleet-update --rollback` the service keeps the new name. Do not install a package older than 0.70.0 over it with apt: it would
+add a second service.
+
 ## The quick path: four scripts
 
 `scripts/setup/` does steps 1 to 5 below for a Debian or Ubuntu master and sessions' machine, and
@@ -55,7 +79,7 @@ checks the result. Each script is safe to run again.
 
 | Where | Command | What it does |
 |---|---|---|
-| master (root) | `bash fleet-master.sh` | installs the package `talixio-fleet`, 0.58.0 or newer (`--from-source` builds the program from the branch instead), writes and checks a configuration, installs the service and the packs `code`, `assistant`, `watch`, `oversight`, `publish`, `infra`, `prospect`, `staffing`, makes the sessions' ssh key and the assistant's token, and prints what to copy |
+| master (root) | `bash fleet-master.sh` | installs the package `talixio-fleet`, 0.70.0 or newer (`--from-source` builds the program from the branch instead), writes and checks a configuration, installs the service and the packs `code`, `assistant`, `watch`, `oversight`, `publish`, `infra`, `prospect`, `staffing`, makes the sessions' ssh key and the assistant's token, and prints what to copy |
 | sessions' machine (root) | `bash fleet-sessions-host.sh '<key>'` | Docker, an account `fleet` that may use it, the master's key (`--from <address>` to accept it from one address only), ssh by key only, a first container; prints `CODE_SSH_HOST`, `CODE_SSH_HOSTKEY` and how many sessions fit |
 | sessions' machine (root) | `bash fleet-measure.sh [minutes]` | while sessions work: what each weighs (CPU, memory) and the machine, every 10 s, then the `CODE_MAX_PARALLEL` it holds; reads only |
 | sessions' machine (root) | `bash fleet-sessions-host.sh --revoke` | withdraws the master's key and stops the sessions running there (run the script again with a key to let it back) |
@@ -158,10 +182,10 @@ address on your network). Then:
 sudo ~/.local/bin/talixio-agent service install --config talixio.toml
 sudo talixio-agent pack install code
 sudo talixio-agent pack install inventory   # optional: choose hosting from Talixio Inventory
-sudo systemctl restart talixio-agent
+sudo systemctl restart talixio-fleet
 ```
 
-Check: `sudo systemctl status talixio-agent` is active, and the log prints the certificate's
+Check: `sudo systemctl status talixio-fleet` is active, and the log prints the certificate's
 fingerprint.
 
 ## 2. Two values to copy from the master

@@ -15,7 +15,7 @@
 # A private repository: TALIXIO_GITHUB_TOKEN=github_pat_… (read only), see below.
 set -euo pipefail
 
-NEED="0.58.0"                       # the first version published as a Debian package, with every pack this setup installs; an older master is updated
+NEED="0.70.0"                       # the first version whose service is named talixio-fleet; an older master is updated
 REPO="${TALIXIO_REPO:-fredolier/talixio-ai-agent-network}"   # owner/name
 # A private repository: TALIXIO_GITHUB_TOKEN, a fine-grained token with Contents: Read on it alone (fleet-install.sh
 # passes it on standard input). It goes to api.github.com and to git over https, from a file or the environment, never
@@ -27,6 +27,7 @@ EXE=/opt/talixio/talixio-agent
 CONFIG=/etc/talixio/talixio.toml
 STATE=/var/lib/talixio/.talixio
 ACCOUNT=talixio-agent
+SERVICE=talixio-fleet   # talixio-agent before 0.70.0: `service install` takes the former one over
 PORT=7700
 
 from_source=0
@@ -50,7 +51,8 @@ command -v systemctl >/dev/null || die "systemd is needed (the master runs as a 
 command -v apt-get >/dev/null || die "this script uses apt-get (Debian or Ubuntu)"
 mem_mb=$(awk '/MemTotal/ { print int($2 / 1024) }' /proc/meminfo)
 [ "$mem_mb" -ge 900 ] || die "at least 1 GB of memory is needed (found ${mem_mb} MB)"
-if ss -ltn 2>/dev/null | awk '{ print $4 }' | grep -q ":$PORT\$" && ! systemctl is-active -q "$ACCOUNT" 2>/dev/null; then
+if ss -ltn 2>/dev/null | awk '{ print $4 }' | grep -q ":$PORT\$" && ! systemctl is-active -q "$SERVICE" 2>/dev/null \
+    && ! grep -qs '" root --config "' /etc/systemd/system/talixio-agent.service; then
     die "port $PORT is already taken by another program"
 fi
 for d in / /opt; do   # the service refuses to install under a folder another account can change: say it now, not 15 minutes later
@@ -159,12 +161,16 @@ TOML
 fi
 
 say "Service"
-if systemctl is-enabled -q "$ACCOUNT" 2>/dev/null && [ "$bin" = "$EXE" ]; then
+if systemctl is-enabled -q "$SERVICE" 2>/dev/null && [ "$bin" = "$EXE" ]; then
     echo "ok: already installed"
 else
     # systemd refuses a sixth start within ten seconds: starts made before this script do not count
-    systemctl reset-failed "$ACCOUNT" 2>/dev/null || true
+    systemctl reset-failed "$SERVICE" 2>/dev/null || true
     "$bin" service install --config "$cfg"
+    # an older master had the name of Talixio Backup's agent, and hid its service
+    if systemctl cat talixio-agent.service >/dev/null 2>&1 && ! systemctl is-enabled -q talixio-agent.service 2>/dev/null; then
+        echo "another program's service talixio-agent is on this machine and does not start with it: sudo systemctl enable --now talixio-agent"
+    fi
 fi
 # the folder where the team writes its work (a code session's brief is a file there; a child gets it only if
 # given). Made once the service has made the account and its home, then granted, in a configuration kept too
@@ -188,13 +194,13 @@ for p in "${PACKS[@]}"; do
 done
 "$EXE" pack verify >/dev/null
 echo "packs: ${PACKS[*]}"
-systemctl reset-failed "$ACCOUNT" 2>/dev/null || true
-systemctl restart "$ACCOUNT"
+systemctl reset-failed "$SERVICE" 2>/dev/null || true
+systemctl restart "$SERVICE"
 for _ in $(seq 1 30); do
     curl -fsk "https://127.0.0.1:$PORT/api/health" >/dev/null 2>&1 && break
     sleep 2
 done
-curl -fsk "https://127.0.0.1:$PORT/api/health" >/dev/null || die "the master does not answer on port $PORT: journalctl -u $ACCOUNT -n 50"
+curl -fsk "https://127.0.0.1:$PORT/api/health" >/dev/null || die "the master does not answer on port $PORT: journalctl -u $SERVICE -n 50"
 echo "ok: the master answers on port $PORT"
 
 say "Key for the code sessions' machine"

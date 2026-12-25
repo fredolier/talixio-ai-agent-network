@@ -8,6 +8,12 @@
 use std::path::{Path, PathBuf};
 
 pub const NAME: &str = "talixio-agent";
+/// The system's service. `NAME` until 0.70.0: the name of Talixio Backup's own agent too, whose
+/// unit ours hid. An older one is taken over at the next installation (`Plan::replaces`).
+pub const MASTER: &str = "talixio-fleet";
+const SYSTEM_UNITS: &str = "/etc/systemd/system";
+/// What only our units have: a unit of the same name written by another program is left alone.
+const OURS: &str = "\" root --config \"";
 const LABEL: &str = "com.talixio.agent";
 const TASK: &str = "TalixioAgent";
 
@@ -48,6 +54,8 @@ pub struct Spec {
     pub uid: u32,
     /// Unité du système sous le compte dédié : les emplacements du système, à root, en lecture seule.
     pub dedicated: bool,
+    /// System unit still under its former name (`former_name_here`): for `uninstall` and `status`.
+    pub former: bool,
 }
 
 /// Ce que l'installation fait : un fichier à écrire (s'il y en a un), des commandes à lancer.
@@ -60,6 +68,8 @@ pub struct Plan {
     pub notes: Vec<String>,
     /// Compte dédié : ce qui est mis en place avant d'écrire le service.
     pub setup: Vec<String>,
+    /// The unit of the same master under its former name: stopped and removed, if it is there and ours.
+    pub replaces: Option<PathBuf>,
 }
 
 fn words(text: &[&str]) -> Vec<String> {
@@ -84,10 +94,26 @@ fn user_name(name: &str) -> bool {
     first && name.len() <= 32 && name != "root" && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
 }
 
+fn unit_name(spec: &Spec) -> &'static str {
+    if spec.kind == Kind::SystemdSystem && !spec.former { MASTER } else { NAME }
+}
+
+/// Is this unit one that `service install` wrote? Absent or unreadable: no.
+fn ours(unit: &Path) -> bool {
+    std::fs::read_to_string(unit).is_ok_and(|text| text.contains(OURS))
+}
+
+/// Is the system's service still under its former name? With neither name here, no: the former one may then be the service
+/// another program brought in `/usr/lib/systemd`, not to be stopped.
+pub fn former_name_here() -> bool {
+    let unit = |name: &str| Path::new(SYSTEM_UNITS).join(format!("{name}.service"));
+    !unit(MASTER).exists() && ours(&unit(NAME))
+}
+
 fn unit_path(spec: &Spec) -> PathBuf {
     match spec.kind {
         Kind::SystemdUser => spec.home.join(".config/systemd/user").join(format!("{NAME}.service")),
-        Kind::SystemdSystem => PathBuf::from(format!("/etc/systemd/system/{NAME}.service")),
+        Kind::SystemdSystem => Path::new(SYSTEM_UNITS).join(format!("{}.service", unit_name(spec))),
         Kind::Launchd => spec.home.join("Library/LaunchAgents").join(format!("{LABEL}.plist")),
         Kind::WindowsTask => PathBuf::new(),
     }
@@ -122,6 +148,7 @@ pub fn install_plan(spec: &Spec) -> Result<Plan, String> {
                      ProtectKernelLogs=yes\nProtectControlGroups=yes\nProtectClock=yes\nProtectHostname=yes\nRestrictSUIDSGID=yes\n\
                      LockPersonality=yes\nRestrictRealtime=yes\n"
                 ));
+                plan.replaces = Some(Path::new(SYSTEM_UNITS).join(format!("{NAME}.service")));
                 if spec.dedicated {
                     // ce qui est à root reste hors d'écriture même si un droit de fichier venait à changer
                     unit.push_str(&format!("ProtectSystem=full\nReadOnlyPaths={SYSTEM_DIR} {SYSTEM_CONFIG_DIR}\n"));
@@ -132,7 +159,7 @@ pub fn install_plan(spec: &Spec) -> Result<Plan, String> {
                         format!("{SYSTEM_CONFIG} : la configuration (à root, lisible par le compte), avec packs_dir = \"{SYSTEM_PACKS}\" ; l'ancienne est gardée en talixio.toml.ancien"),
                         format!("{SYSTEM_STATE} : dossier d'état et de travail, le seul qui appartienne au compte"),
                     ];
-                    plan.notes.push(format!("Modifier la configuration : sudo, puis `sudo systemctl restart {NAME}`. Les chemins relatifs de la configuration partent de {SYSTEM_STATE}."));
+                    plan.notes.push(format!("Modifier la configuration : sudo, puis `sudo systemctl restart {MASTER}`. Les chemins relatifs de la configuration partent de {SYSTEM_STATE}."));
                     plan.notes.push(format!("N'ajoutez pas le compte {ACCOUNT} à un groupe (docker, sudo…) : le groupe docker vaut root, et le maître pourrait alors tout modifier. Les cibles `docker` ne sont donc pas pour ce mode."));
                     plan.notes.push(format!("Le maître ne peut modifier ni son exécutable, ni sa configuration, ni ses paquets. Les clés saisies dans l'interface restent dans son dossier d'état ({SYSTEM_STATE})."));
                 }
@@ -148,13 +175,14 @@ pub fn install_plan(spec: &Spec) -> Result<Plan, String> {
             plan.file = Some((unit_path(spec), unit));
             let scope: &[&str] = if system { &[] } else { &["--user"] };
             let systemctl = |rest: &[&str]| words(&[&["systemctl"], scope, rest].concat());
-            plan.commands = vec![systemctl(&["daemon-reload"]), systemctl(&["enable", "--now", &format!("{NAME}.service")])];
+            let name = unit_name(spec);
+            plan.commands = vec![systemctl(&["daemon-reload"]), systemctl(&["enable", "--now", &format!("{name}.service")])];
             if !system {
                 // sans cela, une unité du compte ne démarre qu'à l'ouverture d'une session
                 plan.optional = vec![words(&["loginctl", "enable-linger"])];
                 plan.notes.push("Pour démarrer avec la machine sans session ouverte, le compte doit pouvoir « s'attarder » (`loginctl enable-linger`) : tenté ci-dessus ; en cas de refus, un administrateur le fait une fois.".into());
             }
-            plan.notes.push(format!("Journal du service : journalctl {}-u {NAME}", if system { "" } else { "--user " }));
+            plan.notes.push(format!("Journal du service : journalctl {}-u {name}", if system { "" } else { "--user " }));
         }
         Kind::Launchd => {
             let log = plain(&spec.home.join("Library/Logs").join(format!("{NAME}.log")), "journal")?;
@@ -202,7 +230,7 @@ pub fn uninstall_plan(spec: &Spec) -> Plan {
         Kind::SystemdUser | Kind::SystemdSystem => {
             let scope: &[&str] = if spec.kind == Kind::SystemdSystem { &[] } else { &["--user"] };
             let systemctl = |rest: &[&str]| words(&[&["systemctl"], scope, rest].concat());
-            plan.optional = vec![systemctl(&["disable", "--now", &format!("{NAME}.service")])];
+            plan.optional = vec![systemctl(&["disable", "--now", &format!("{}.service", unit_name(spec))])];
             plan.file = Some((unit_path(spec), String::new()));
             plan.commands = vec![systemctl(&["daemon-reload"])];
         }
@@ -219,7 +247,7 @@ pub fn uninstall_plan(spec: &Spec) -> Plan {
 pub fn status_command(spec: &Spec) -> Vec<String> {
     match spec.kind {
         Kind::SystemdUser => words(&["systemctl", "--user", "status", "--no-pager", &format!("{NAME}.service")]),
-        Kind::SystemdSystem => words(&["systemctl", "status", "--no-pager", &format!("{NAME}.service")]),
+        Kind::SystemdSystem => words(&["systemctl", "status", "--no-pager", &format!("{}.service", unit_name(spec))]),
         Kind::Launchd => words(&["launchctl", "print", &format!("gui/{}/{LABEL}", spec.uid)]),
         Kind::WindowsTask => words(&["schtasks", "/Query", "/TN", TASK, "/V", "/FO", "LIST"]),
     }
@@ -253,6 +281,9 @@ pub fn describe(plan: &Plan, removing: bool) -> String {
         } else {
             out.push_str(&format!("Fichier écrit : {}\n\n{content}\n", path.display()));
         }
+    }
+    if let Some(old) = plan.replaces.as_ref().filter(|old| ours(old)) {
+        out.push_str(&format!("Former name of this service, stopped and removed: {}\n", old.display()));
     }
     for command in plan.optional.iter().chain(&plan.commands) {
         out.push_str(&format!("Commande : {}\n", command.join(" ")));
@@ -297,6 +328,11 @@ pub fn apply(plan: &Plan, removing: bool) -> Result<Vec<String>, String> {
         let (before, after): (Vec<_>, Vec<_>) = plan.optional.iter().partition(|c| c.iter().any(|w| w == "bootout"));
         for command in before {
             let _ = run(command);
+        }
+        // once the new unit is written: a machine that restarts here has one of the two
+        if let Some(old) = plan.replaces.as_ref().filter(|old| ours(old)) {
+            run(&words(&["systemctl", "disable", "--now", &format!("{NAME}.service")]))?;
+            std::fs::remove_file(old).map_err(|e| format!("{} : {e}", old.display()))?;
         }
         for command in &plan.commands {
             run(command)?;
@@ -582,6 +618,7 @@ mod tests {
             user: None,
             uid: 501,
             dedicated: false,
+            former: false,
         }
     }
 
@@ -609,7 +646,7 @@ mod tests {
         }
         let plan = install_plan(&Spec { user: Some("talixio".into()), ..spec(Kind::SystemdSystem) }).unwrap();
         let (path, unit) = plan.file.unwrap();
-        assert_eq!(path, PathBuf::from("/etc/systemd/system/talixio-agent.service"));
+        assert_eq!(path, PathBuf::from("/etc/systemd/system/talixio-fleet.service"));
         assert!(unit.contains("\nUser=talixio\n") && unit.contains("WantedBy=multi-user.target\n"));
         // le compte est dit avant toute ligne portant un chemin : aucun chemin ne peut l'avaler
         assert!(unit.find("User=talixio").unwrap() < unit.find("ExecStart=").unwrap());
@@ -686,14 +723,33 @@ mod tests {
             ..spec(Kind::SystemdSystem)
         };
         let plan = install_plan(&asked).unwrap();
-        let (_, unit) = plan.file.clone().unwrap();
+        let (path, unit) = plan.file.clone().unwrap();
+        // not the name of Talixio Backup's agent, and the unit of before 0.70.0 goes
+        assert_eq!((path, plan.replaces.clone()), (PathBuf::from("/etc/systemd/system/talixio-fleet.service"), Some(PathBuf::from("/etc/systemd/system/talixio-agent.service"))));
+        assert_eq!(plan.commands[1], words(&["systemctl", "enable", "--now", "talixio-fleet.service"]));
+        assert_eq!(uninstall_plan(&asked).optional, vec![words(&["systemctl", "disable", "--now", "talixio-fleet.service"])]);
+        assert_eq!(status_command(&asked).last().unwrap(), "talixio-fleet.service");
+        let before = Spec { former: true, ..asked.clone() };
+        assert_eq!(uninstall_plan(&before).file.unwrap().0, PathBuf::from("/etc/systemd/system/talixio-agent.service"));
+        assert_eq!(status_command(&before).last().unwrap(), "talixio-agent.service");
         assert!(unit.contains("\nUser=talixio-agent\n") && unit.contains("\nReadOnlyPaths=/opt/talixio /etc/talixio\n") && unit.contains("\nProtectSystem=full\n"));
         assert!(unit.contains("ExecStart=\"/opt/talixio/talixio-agent\" root --config \"/etc/talixio/talixio.toml\"\n") && unit.contains("WorkingDirectory=/var/lib/talixio\n"));
         assert_eq!(plan.setup.len(), 5);
         assert!(describe(&plan, false).starts_with("Mise en place : compte « talixio-agent »"));
         // sans compte dédié, rien de tout cela
         let plain = install_plan(&Spec { user: Some("ada".into()), ..spec(Kind::SystemdSystem) }).unwrap();
-        assert!(plain.setup.is_empty() && !plain.file.unwrap().1.contains("ReadOnlyPaths"));
+        assert!(plain.setup.is_empty() && plain.replaces == plan.replaces && !plain.file.unwrap().1.contains("ReadOnlyPaths"));
+    }
+
+    #[test]
+    fn a_unit_of_the_same_name_is_ours_only_if_we_wrote_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let unit = dir.path().join("talixio-agent.service");
+        assert!(!ours(&unit));
+        std::fs::write(&unit, "[Service]\nExecStart=/usr/bin/talixio-agent run --config /etc/talixio/agent.toml\n").unwrap();
+        assert!(!ours(&unit), "the backup agent's");
+        std::fs::write(&unit, "[Service]\nExecStart=\"/opt/talixio/talixio-agent\" root --config \"/etc/talixio/talixio.toml\"\n").unwrap();
+        assert!(ours(&unit));
     }
 
     #[test]

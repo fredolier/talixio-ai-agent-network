@@ -464,7 +464,7 @@ pub fn run(source: &dyn Source, dir: Option<PathBuf>) -> Result<()> {
     }
     drop(screen);
     if changed {
-        println!("Les paquets installés ont changé : relancez le maître pour qu'il les prenne (./tools.sh run, ou sudo systemctl restart talixio-agent).");
+        println!("Les paquets installés ont changé : relancez le maître pour qu'il les prenne (./tools.sh run, ou sudo systemctl restart talixio-fleet).");
     }
     Ok(())
 }
