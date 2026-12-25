@@ -244,7 +244,10 @@ apply() {
         api fine > "$SETUP/update-secrets"
         bash "$NEW/fleet-check.sh" > "$SETUP/check-before" 2>&1 || true
         refuse_if_busy   # asked last, right before the service stops
-        [ "${FLEET_UNATTENDED:-}" != auto ] || refuse_if_working
+        if [ "${FLEET_UNATTENDED:-}" = auto ]; then
+            refuse_if_working
+            ! briefly test -e "$STATE/update-hold" || die "stopped from the assistant: nothing was changed"
+        fi
     elif [ -n "${FLEET_UNATTENDED:-}" ]; then
         die "the master stopped answering: nothing was changed"
     else
@@ -354,12 +357,15 @@ PY
 }
 
 package_name() { echo "talixio-fleet_$1_$(dpkg --print-architecture).deb"; }
-published_sum() {   # published_sum <folder of SHA256SUMS> <version>
-    awk -v n="$(package_name "$2")" '$2 == n && length($1) == 64 && !done { print $1; done = 1 } END { exit !done }' "$1/SHA256SUMS"
+published_sum() {   # published_sum <folder of SHA256SUMS> <version>: one line for that name, or nothing at all
+    local line
+    line="$(awk -v n="$(package_name "$2")" '$2 == n' "$1/SHA256SUMS")"
+    [[ "$line" =~ ^([0-9a-f]{64})[[:space:]] ]] && [[ "$line" != *$'\n'* ]] || return 1
+    echo "${BASH_REMATCH[1]}"
 }
 
 main() {
-    local mode=update yes=0 only="" want have="" deb dir age
+    local mode=update yes=0 only="" want have="" deb dir sum age
     case "${1:-}" in   # called by the package, or by the lines above: never by hand
         --apply) apply "$2"; exit 0 ;;
         --ready) if [ -x "$EXE" ] && FLEET_WAIT=1 healthy; then refuse_if_busy; [ "${FLEET_UNATTENDED:-}" != auto ] || refuse_if_working; fi; exit 0 ;;
@@ -425,8 +431,9 @@ main() {
     # shellcheck disable=SC2064
     trap "rm -rf '$dir'" EXIT
     release get "$want" "$deb" "$dir" && release get "$want" SHA256SUMS "$dir" || die "the package was not downloaded: nothing was changed"
-    ( cd "$dir" && awk -v n="$deb" '$2 == n' SHA256SUMS > one && [ -s one ] && sha256sum -c --quiet one ) || die "unexpected checksum for $deb: nothing was changed"
-    if [ -n "${FLEET_ANNOUNCED_SUM:-}" ] && [ "$(published_sum "$dir" "$want")" != "$FLEET_ANNOUNCED_SUM" ]; then
+    sum="$(sha256sum "$dir/$deb" | cut -d' ' -f1)"
+    [ -n "$sum" ] && [ "$sum" = "$(published_sum "$dir" "$want")" ] || die "unexpected checksum for $deb: nothing was changed"
+    if [ -n "${FLEET_ANNOUNCED_SUM:-}" ] && [ "$sum" != "$FLEET_ANNOUNCED_SUM" ]; then
         die "the package of $want is not the one that was announced: nothing was changed"
     fi
     chmod 755 "$dir"

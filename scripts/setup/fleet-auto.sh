@@ -104,8 +104,8 @@ turn() {   # turn <button|auto|off>
     take_request "$HOLD" || true
     [ -z "$BLOCKED" ] || die "$BLOCKED"
     echo "$1" > "$MODE"
-    [ "$1" = auto ] || rm -f "$SEEN"
-    status mode="$1" planned_at=0
+    status mode="$1"
+    forget
     # shellcheck disable=SC2086
     systemctl enable --now $UNITS
     systemctl start --no-block talixio-fleet-update.service
@@ -113,16 +113,23 @@ turn() {   # turn <button|auto|off>
     else echo "ok: a new version is installed when the assistant's button is pressed (My agent team)"; fi
 }
 
+# The announcement kept by root and the moment the person reads go together: a version that is no longer shown as coming is announced
+# again, a full day, if it comes back (review of PR 51: seen for an hour, withdrawn, back a day later, it was installed at once).
+forget() {
+    rm -f "$SEEN"
+    status planned_at=0
+}
+
 # announced <version>: true once it was announced long enough ago. The first time, and when its file is no longer the one announced,
 # the wait starts. The moment is this machine's: the date GitHub gives is not believed.
 announced() {
     local sum version="" known="" since="" now
     if ! sum="$(fleet_update --only "$1" --sum 2>"$LOG")"; then
-        status check_error="the checksum of $1 could not be read" planned_at=0
+        status check_error="the checksum of $1 could not be read"   # still shown as coming, and still stoppable
         return 1
     fi
     now="$(date +%s)"
-    read -r version known since < "$SEEN" 2>/dev/null || true
+    [ ! -s "$SEEN" ] || read -r version known since < "$SEEN" || true
     if [ "$version" = "$1" ] && [ "$known" != "$sum" ]; then
         status state=failed from="$(installed)" to="$1" at=@now detail="the published file of $1 changed after it was announced: the wait starts again. Did you publish it?"
     fi
@@ -134,20 +141,23 @@ announced() {
     [ "$now" -ge $((since + NOTICE_S)) ]
 }
 
-# Put aside before anything that may fail: the version that was announced, read where only root writes.
+# Put aside before anything that may fail: the version that was announced. Nothing announced, or too late: nothing to put aside.
 hold() {
-    local version
-    version="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("available", ""))' "$STATUS" 2>/dev/null || true)"
-    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 0
+    local version="" have
+    have="$(installed)"
+    [ ! -s "$SEEN" ] || read -r version _ < "$SEEN" || true
+    [ -n "$version" ] && newer "$version" "$have" || return 0
     echo "$version" > "$REFUSED"
-    status state=held from="$(installed)" to="$version" at=@now detail= planned_at=0
+    status state=held from="$have" to="$version" at=@now detail=
+    forget
 }
 
 run() {   # by systemd: something was asked, or it is time to look
     local mode asked="" held="" have want
     # first, whatever comes next: left there, systemd would start this again at once
     if take_request "$WANTED"; then asked=1; fi
-    if take_request "$HOLD"; then held=1; fi
+    # a stop counts even when it cannot be erased
+    if as_account test -e "$HOLD" || as_account test -L "$HOLD"; then held=1; take_request "$HOLD" || true; fi
     mode="$(cat "$MODE" 2>/dev/null || true)"
     [ "$mode" = button ] || [ "$mode" = auto ] || exit 0
     # a burst of requests stops the watch (the service's start limit): the hourly look starts it again
@@ -172,12 +182,12 @@ run() {   # by systemd: something was asked, or it is time to look
     fi
     status available="$want" checked_at=@now check_error="$BLOCKED"
     if ! newer "$want" "$have"; then
-        status planned_at=0
+        forget
         [ -z "$asked" ] || status state=current from="$have" to="$have" at=@now detail=
         exit 0
     fi
     if [ -z "$asked" ]; then
-        if [ "$mode" != auto ] || [ "$want" = "$(cat "$REFUSED" 2>/dev/null || true)" ]; then status planned_at=0; exit 0; fi
+        if [ "$mode" != auto ] || [ "$want" = "$(cat "$REFUSED" 2>/dev/null || true)" ]; then forget; exit 0; fi
         announced "$want" || exit 0
     fi
     # an update without comparing before and after is a person's decision
@@ -198,8 +208,8 @@ run() {   # by systemd: something was asked, or it is time to look
 
     status state=running from="$have" to="$want" at=@now detail=
     if fleet_update --only "$want" > "$LOG" 2>&1 && [ "$(installed)" = "$want" ]; then
-        rm -f "$SEEN"
-        status state=updated at=@now detail= planned_at=0
+        status state=updated at=@now detail=
+        forget
         exit 0
     fi
     # what stopped before the master did (network, apt, a master that says nothing) may pass: looked at again in an hour

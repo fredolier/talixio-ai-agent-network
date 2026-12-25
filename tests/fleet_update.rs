@@ -527,6 +527,75 @@ fn a_file_replaced_after_the_announcement_is_not_installed() {
     assert!(s["planned_at"].as_u64().unwrap() > 86400 * 1000 * 1000 && w.read("setup/update-announced").contains(other) && w.installed("1.0.0"), "{s}");
 }
 
+/// Replays the review of PR 51: seen for an hour, withdrawn, back a day later.
+#[test]
+fn a_version_withdrawn_then_back_is_announced_again() {
+    let w = World::new();
+    write(&w.path("notice"), "86400", 0o644);
+    w.auto("auto");
+    w.turn();
+    let long_ago = || write(&w.path("setup/update-announced"), &format!("2.0.0 {PACKAGE_SHA256} 1000\n"), 0o600);
+    long_ago();
+    write(&w.path("published"), "1.0.0\n", 0o644);
+    assert_eq!(w.turn()["planned_at"], 0);
+    write(&w.path("published"), "2.0.0\n", 0o644);
+    assert!(w.turn()["planned_at"].as_u64().unwrap() > 86400 * 1000 * 1000 && w.installed("1.0.0"));
+    // its checksums cannot be read: it stays announced, and can be stopped
+    let sums = w.read("assets/SHA256SUMS");
+    std::fs::remove_file(w.path("assets/SHA256SUMS")).unwrap();
+    let s = w.turn();
+    assert!(s["planned_at"].as_u64().unwrap() > 0 && s["check_error"] != "", "{s}");
+    write(&w.path("home/.talixio/update-hold"), "", 0o600);
+    assert_eq!(w.turn()["state"], "held");
+    // published again with another package, the button takes it: the person asks for it
+    write(&w.path("assets/SHA256SUMS"), &sums, 0o644);
+    w.ask();
+    assert_eq!(w.turn()["state"], "updated");
+}
+
+/// Replays the review of PR 51: a first line that `sha256sum -c` skips, and that was the one announced.
+#[test]
+fn two_lines_for_the_package_are_not_a_checksum() {
+    let w = World::new();
+    let name = "talixio-fleet_2.0.0_amd64.deb";
+    for first in ["z".repeat(64), "0".repeat(64)] {
+        write(&w.path("assets/SHA256SUMS"), &format!("{first}  {name}\n{PACKAGE_SHA256}  {name}\n"), 0o644);
+        assert!(!w.update(&["--only", "2.0.0", "--sum"]).0.status.success());
+        let (out, text) = w.update(&[]);
+        assert!(!out.status.success() && text.contains("unexpected checksum") && w.installed("1.0.0"), "{text}");
+    }
+}
+
+/// The stop wins until the master is stopped, whether or not it can be erased; after that it is too late, and nothing pretends otherwise.
+#[test]
+fn a_stop_counts_until_the_last_moment() {
+    let w = World::new();
+    write(&w.path("notice"), "86400", 0o644);
+    w.auto("auto");
+    w.turn();
+    write(&w.path("notice"), "0", 0o644);
+    write(&w.path("bin/rm"), "#!/bin/sh\ncase \"$*\" in *update-hold*) exit 1 ;; esac\nexec /bin/rm \"$@\"\n", 0o755);
+    write(&w.path("home/.talixio/update-hold"), "", 0o600);
+    w.script("fleet-auto.sh", &["run"]);
+    assert!(w.installed("1.0.0") && w.read("status/update.json").contains("\"held\""), "{}", w.read("status/update.json"));
+    // while the package is on its way
+    let w = World::new();
+    w.auto("auto");
+    let apt = w.read("bin/apt-get");
+    write(&w.path("bin/apt-get"), &apt.replacen("#!/bin/sh\n", &format!("#!/bin/sh\ntouch '{}'\n", w.path("home/.talixio/update-hold").display()), 1), 0o755);
+    w.script("fleet-auto.sh", &["run"]);
+    assert!(w.installed("1.0.0") && w.path("up").exists() && !w.path("setup/update-begun").exists());
+    assert_eq!(w.turn()["state"], "held");
+    // once installed
+    write(&w.path("bin/apt-get"), &apt, 0o755);
+    w.ask();
+    assert_eq!(w.turn()["state"], "updated");
+    std::fs::remove_file(w.path("setup/update-refused")).unwrap();
+    write(&w.path("home/.talixio/update-hold"), "", 0o600);
+    let s = w.turn();
+    assert!(s["state"] == "updated" && w.read("setup/update-refused").trim() != "2.0.0", "{s}");
+}
+
 /// The published file and its checksum replaced between the look and the download.
 #[test]
 fn what_is_installed_is_what_was_announced() {

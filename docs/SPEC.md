@@ -1787,7 +1787,8 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Écartées : la signature avec une clé rangée chez GitHub (elle tombe avec le compte) ; avec une clé sur le PC de la
       personne (un accord à chaque version, donc pas mieux que le bouton). À revoir le jour où d'autres que Fred installent
       ces versions.
-    - Limite : le délai ne protège que si l'annonce est lue ; l'assistant doit donc la notifier.
+    - Limites : le délai ne protège que si l'annonce est lue ; l'assistant doit donc la notifier. Un compte GitHub volé et un agent
+      retourné contre le maître, ensemble, le contournent (AI9).
     - Revue de sécurité : cinquantième passe, section 7.
 
 ## 5. Architecture
@@ -2066,7 +2067,7 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 
 ### Cinquantième passe (2026-12-25) : le préavis des mises à jour automatiques (v0.67.0)
 
-Passe de l'auteur. Hypothèse : le compte GitHub est volé, ou un agent dépose des fichiers dans le dossier du maître.
+Passe de l'auteur, relue le jour même par une autre session (AI5 à AI9, attaques rejouées). Hypothèse : le compte GitHub est volé, ou un agent dépose des fichiers dans le dossier du maître.
 
 | N° | Gravité | Constat | Suite |
 |---|---|---|---|
@@ -2074,6 +2075,11 @@ Passe de l'auteur. Hypothèse : le compte GitHub est volé, ou un agent dépose 
 | AI2 | Moyenne | Une date de publication choisie par le voleur raccourcirait le délai. | ✅ Le délai part du premier regard de cette machine ; une date dans le futur est ignorée. Test. |
 | AI3 | Basse | Un arrêt demandé pendant que GitHub ne répond pas serait perdu, ou couvert par une demande déposée au même moment. | ✅ L'arrêt est noté avant tout ce qui peut échouer, et il l'emporte. Test. |
 | AI4 | Basse | Un agent qui dépose l'arrêt retarderait les mises à jour. | 📌 Visible dans l'assistant (« held »), et le bouton installe quand même. |
+| AI5 | Moyenne | Une version vue une heure, retirée, puis remise le lendemain s'installait aussitôt : son annonce restait. | ✅ L'annonce gardée par root et celle que la personne voit s'effacent ensemble. Empreinte illisible : la version reste annoncée et peut être arrêtée. Test. |
+| AI6 | Moyenne | Deux lignes pour le même paquet dans `SHA256SUMS` : l'une annoncée, l'autre vérifiée. | ✅ Une seule ligne, de 64 chiffres hexadécimaux, comparée à l'empreinte du fichier téléchargé. Test. |
+| AI7 | Moyenne | Un arrêt impossible à effacer était ignoré, et un arrêt posé pendant le téléchargement arrivait trop tard. | ✅ Il compte même s'il reste là, et il est relu juste avant l'arrêt du maître. Trop tard, il ne dit plus « mis de côté ». Test. |
+| AI8 | Basse | Une version arrêtée puis republiée ne s'installait plus, même du bouton. | ✅ L'annonce est oubliée à l'arrêt. Test. |
+| AI9 | Haute | Les deux hypothèses réunies annulent le préavis : une version du voleur, et un agent qui écrit sous le compte du maître dépose la demande du bouton. La version s'installe tout de suite, en root. | 📌 Prix du bouton, dans les deux modes. Seule une signature hors de GitHub y répondrait. À dire à la personne avant qu'elle l'allume. |
 
 ### Quarante-huitième passe (2026-12-25) : ce que les premiers essais ont montré (décision 87, v0.65.2)
 
