@@ -6,6 +6,10 @@
 #   sudo fleet-update --check         says whether there is a newer version, changes nothing
 #   sudo fleet-update --rollback      back to the version before the last update, by hand
 #   sudo fleet-update --force         even while missions are running (they would be cut)
+#   sudo fleet-update --to 0.72.0 [--sha256 <the package's>] [--when-idle]
+#                                     that version and no other, for a tool that decides which one this machine has: with
+#                                     --sha256, no other file is installed; with --when-idle, nothing starts while an agent is
+#                                     at work. Exit code 75: something is at work, nothing was changed, ask again later.
 #   sudo fleet-auto button|auto|off   updates without this terminal, off until asked for: fleet-auto.sh
 #
 # On a machine that has no package yet, a new one or one set up by fleet-master.sh before 0.58.0:
@@ -18,7 +22,8 @@
 # everything is put back and apt reports the failure. Nothing starts while a mission is running. The work goes on if the
 # connection drops: its log is /root/fleet-setup/update.log.
 # FLEET_UNATTENDED=button|auto (fleet-auto.sh, through apt): nobody is looking, so never without the checks of before and after,
-# and with « auto » never while an agent is at work. FLEET_ANNOUNCED_SUM: the checksum it announced, the only one it accepts.
+# and with « auto » never while an agent is at work. FLEET_ANNOUNCED_SUM: the checksum it announced, the only one it accepts
+# (--sha256 sets it too).
 # A private repository: TALIXIO_GITHUB_TOKEN (Contents: Read), with sudo --preserve-env.
 set -euo pipefail
 
@@ -27,9 +32,9 @@ SETUP="${FLEET_SETUP:-/root/fleet-setup}"
 APP="${FLEET_APP:-/opt/talixio}"
 CONFIG="${FLEET_CONFIG:-/etc/talixio/talixio.toml}"   # /etc/talixio is shared with other Talixio programs: this file only
 HOME_DIR="${FLEET_HOME:-/var/lib/talixio}"
-UNIT="${FLEET_UNIT:-/etc/systemd/system/talixio-agent.service}"
+UNITS="${FLEET_UNITS:-/etc/systemd/system}"
 URL="${FLEET_URL:-https://127.0.0.1:7700}"
-SERVICE=talixio-agent
+FORMER=talixio-agent   # its service before 0.72.0, also the name of Talixio Backup's agent
 ACCOUNT=talixio-agent
 EXE="$APP/talixio-agent"
 STATE="$HOME_DIR/.talixio"
@@ -48,6 +53,20 @@ version_of() { "$1" --version 2>/dev/null | awk '{ print $2 }' || true; }
 as_account() { if id "$ACCOUNT" >/dev/null 2>&1; then runuser -u "$ACCOUNT" -- "$@"; else "$@"; fi; }
 # for a read: the clock is root's, since that account can freeze its own programs
 briefly() { if id "$ACCOUNT" >/dev/null 2>&1; then timeout -k 5 10 runuser -u "$ACCOUNT" -- "$@"; else timeout -k 5 10 "$@"; fi; }
+# The master's service here: named talixio-fleet since 0.72.0, talixio-agent before.
+# A unit of the former name that another program wrote is not ours.
+former_is_ours() { grep -qs '" root --config "' "$UNITS/$FORMER.service"; }
+service() {
+    if [ ! -e "$UNITS/talixio-fleet.service" ] && former_is_ours; then echo "$FORMER"; else echo talixio-fleet; fi
+}
+# Both names when an update or an older package left the two: none goes on writing in the state that is copied or put back.
+stop_service() {
+    if [ "$(service)" != "$FORMER" ] && former_is_ours; then
+        systemctl daemon-reload || true   # the new name may be written and not yet known
+        systemctl stop "$FORMER" || return 1
+    fi
+    systemctl stop "$(service)"
+}
 healthy() {
     local _
     for _ in $(seq "${FLEET_WAIT:-30}"); do
@@ -121,7 +140,7 @@ save() {
     cp -a "$EXE" "$PREV.new/talixio-agent"
     cp -a "$APP/packs" "$PREV.new/packs"
     cp -a "$CONFIG" "$PREV.new/talixio.toml"
-    if [ -f "$UNIT" ]; then cp -a "$UNIT" "$PREV.new/unit"; fi
+    if [ -f "$UNITS/$(service).service" ]; then cp -a "$UNITS/$(service).service" "$PREV.new/unit"; fi
     # an archive: it keeps a link as a link, and is given back by the master's account, never by root in its folder
     tar -C "$HOME_DIR" -cf "$PREV.new/state.tar" .talixio
     version_of "$EXE" > "$PREV.new/version"
@@ -131,8 +150,25 @@ save() {
 
 # systemd refuses a sixth start within ten seconds, and a version put back at that moment would stay down
 start_service() {
-    systemctl reset-failed "$SERVICE" 2>/dev/null || true
-    systemctl start "$SERVICE"
+    systemctl reset-failed "$(service)" 2>/dev/null || true
+    systemctl start "$(service)"
+}
+
+# Its definition as it was. The name stays the new one once the new version has taken it: going back to it would hide again the
+# service of another program, and these scripts know both.
+restore_unit() {
+    [ -f "$PREV/unit" ] || return 0
+    if [ -e "$UNITS/talixio-fleet.service" ] && former_is_ours; then   # stopped between the two: never two masters
+        systemctl disable --now "$FORMER" || true
+        rm -f "$UNITS/$FORMER.service"
+        # what the person set beside it (systemctl edit) follows, and is not left to another program's service
+        if [ -d "$UNITS/$FORMER.service.d" ] && [ ! -e "$UNITS/talixio-fleet.service.d" ]; then
+            mv "$UNITS/$FORMER.service.d" "$UNITS/talixio-fleet.service.d"
+        fi
+    fi
+    cp -a "$PREV/unit" "$UNITS/$(service).service" || return 1
+    systemctl daemon-reload || true
+    systemctl enable "$(service)" || return 1
 }
 
 put_back() {   # put_back <saved> <place>
@@ -145,9 +181,9 @@ put_back() {   # put_back <saved> <place>
 
 restore() {
     [ -s "$PREV/version" ] && [ -s "$PREV/state.tar" ] && [ -x "$PREV/talixio-agent" ] && [ -d "$PREV/packs" ] || { echo "no complete copy in $PREV" >&2; return 1; }
-    systemctl stop "$SERVICE" || true
+    stop_service || true
     put_back "$PREV/talixio-agent" "$EXE" && put_back "$PREV/packs" "$APP/packs" && put_back "$PREV/talixio.toml" "$CONFIG" || return 1
-    if [ -f "$PREV/unit" ]; then cp -a "$PREV/unit" "$UNIT" || return 1; fi
+    restore_unit || return 1
     # shellcheck disable=SC2016
     as_account sh -c 'cd "$1" && rm -rf .talixio.back && mkdir -m 700 .talixio.back && tar -C .talixio.back -xf - \
         && rm -rf .talixio.failed && { [ ! -e .talixio ] || mv .talixio .talixio.failed; } \
@@ -165,7 +201,7 @@ go_back() {   # go_back [blind]: blind when the master did not answer before the
     fi
     cat >&2 <<TXT
 STOP: the version before could not be put back entirely. The copy is intact in $PREV.
-  Try again:  sudo fleet-update --rollback --yes      Look:  journalctl -u $SERVICE -n 50
+  Try again:  sudo fleet-update --rollback --yes      Look:  journalctl -u $(service) -n 50
 TXT
     return 1
 }
@@ -256,7 +292,7 @@ apply() {
     fi
 
     touch "$SETUP/update-begun"   # for fleet-auto.sh: from here a failure is the version's
-    systemctl stop "$SERVICE"
+    stop_service
     # from here the service is stopped: whatever happens, it starts again
     set +e
     ( set -e; save )
@@ -275,7 +311,7 @@ apply() {
     set -e
     if [ $rc -ne 0 ]; then
         say "The update to $want failed"
-        journalctl -u "$SERVICE" -n 25 --no-pager 2>/dev/null | cut -c1-300 || true
+        journalctl -u "$(service)" -n 25 --no-pager 2>/dev/null | cut -c1-300 || true
         go_back "$blind" || exit 3
         printf '\nNOT UPDATED: the master is on version %s, as before. What went wrong is above, and in %s\n' "$was" "$LOG"
         echo "Once it is solved: sudo dpkg --configure -a (or install a newer version)"
@@ -286,6 +322,7 @@ apply() {
     if [ -n "$blind" ]; then echo "Not checked: see above."
     elif grep -q '^FAIL ' "$SETUP/check-after"; then echo "What the checks report was already so before the update."
     else echo "All good."; fi
+    [ -n "$blind" ] || grep '^note ' "$SETUP/check-after" || true
     echo "To go back: sudo fleet-update --rollback"
 }
 
@@ -374,13 +411,17 @@ main() {
         case "$1" in
             --check) mode=check ;;
             --latest) mode=latest ;;   # the published version alone, for fleet-auto.sh
-            --sum) mode=sum ;;         # with --only: the published checksum of that version's package, for fleet-auto.sh
-            --only) only="${2:-}"; [ $# -lt 2 ] || shift ;;   # the version --latest just gave, whatever is published since
+            --sum) mode=sum ;;         # with --to: the published checksum of that version's package, for fleet-auto.sh
+            --to) only="${2:-}"; [ -n "$only" ] || die "--to: which version?"; shift ;;
+            --sha256)
+                [[ "${2:-}" =~ ^[0-9a-f]{64}$ ]] || die "--sha256: 64 hexadecimal digits, in lower case"
+                FLEET_ANNOUNCED_SUM="$2"; shift ;;
+            --when-idle) export FLEET_UNATTENDED=auto ;;
             --rollback) mode=rollback ;;
             --from-package) mode=package ;;
             --force) export FLEET_FORCE=1 ;;
             --yes) yes=1 ;;
-            -h|--help) echo "sudo fleet-update [--check | --rollback [--yes] | --force]"; exit 0 ;;
+            -h|--help) echo "sudo fleet-update [--check | --rollback [--yes] | --force | --to <version> [--sha256 <sum>] [--when-idle]]"; exit 0 ;;
             *) echo "unknown option: $1" >&2; exit 2 ;;
         esac
         shift
@@ -407,6 +448,8 @@ main() {
         exit 0
     fi
 
+    # a file is the one of a version, never of « the latest »
+    [ -z "${FLEET_ANNOUNCED_SUM:-}" ] || [ -n "$only" ] || die "--sha256 goes with --to"
     want="${only:-$(release latest)}" || die "the latest release of $REPO cannot be read"
     [[ "$want" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "unreadable version: ${want:-none}"
     if [ "$mode" = latest ]; then echo "$want"; exit 0; fi
@@ -418,12 +461,15 @@ main() {
         published_sum "$dir" "$want" || die "release $want has no checksum for this machine's package"
         exit 0
     fi
+    if [ -n "$only" ] && [ -n "$have" ] && [ "$have" != "$want" ] && newer_or_same "$have" "$want"; then
+        die "version $have is installed, newer than $want: nothing was changed. To go back to $(cat "$PREV/version" 2>/dev/null || echo "the version before"): sudo fleet-update --rollback"
+    fi
     if [ -n "$have" ] && newer_or_same "$have" "$want"; then
-        echo "ok: version $have is installed, the latest published is $want: nothing to do"
+        echo "ok: version $have is installed, $([ -n "$only" ] && echo "the one asked for" || echo "the latest published is $want"): nothing to do"
         exit 0
     fi
-    echo "installed: ${have:-none}, published: $want"
-    if [ "$mode" = check ]; then echo "to install it: sudo fleet-update"; exit 0; fi
+    echo "installed: ${have:-none}, $([ -n "$only" ] && echo "asked for" || echo published): $want"
+    if [ "$mode" = check ]; then echo "to install it: sudo fleet-update${only:+ --to $only}"; exit 0; fi
 
     command -v apt-get >/dev/null || die "Debian or Ubuntu only"
     deb="$(package_name "$want")"
@@ -441,9 +487,12 @@ main() {
     unset TALIXIO_GITHUB_TOKEN
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq < /dev/null || true
+    rm -f "$BUSY"
     # another apt at work (unattended-upgrades) is waited for
     # --reinstall: after going back, dpkg still holds the version that is wanted again
-    apt-get -o DPkg::Lock::Timeout=300 install -y --reinstall "$dir/$deb" < /dev/null || die "apt did not finish: what happened is above"
+    apt-get -o DPkg::Lock::Timeout=300 install -y --reinstall "$dir/$deb" < /dev/null && return 0
+    [ ! -e "$BUSY" ] || exit 75   # EX_TEMPFAIL
+    die "apt did not finish: what happened is above"
 }
 
 main "$@"

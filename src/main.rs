@@ -604,13 +604,14 @@ fn service(action: ServiceAction) -> Result<()> {
     let uid = unsafe { libc::getuid() };
     #[cfg(not(unix))]
     let uid = 0;
-    let mut spec = Spec { kind, exe: std::env::current_exe()?, config: PathBuf::new(), workdir: std::env::current_dir()?, home, env_file: None, user: None, uid, dedicated: false };
+    let mut spec = Spec { kind, exe: std::env::current_exe()?, config: PathBuf::new(), workdir: std::env::current_dir()?, home, env_file: None, user: None, uid, dedicated: false, former: service::former_name_here() };
     match action {
         ServiceAction::Install { config, env_file, user, print } => {
             if let Some(env) = &env_file {
                 ensure_private(env)?;
                 spec.env_file = Some(env.canonicalize()?);
             }
+            spec.former = false;
             // en root sans `--user` : le compte dédié, et tout ce que le maître lit est à root
             spec.dedicated = kind == service::Kind::SystemdSystem && user.is_none();
             let from_env: Vec<String>;
