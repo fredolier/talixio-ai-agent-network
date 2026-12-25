@@ -42,7 +42,7 @@ async fn run(dir: &Path, harness: &str, file: &str, times: usize) -> (Vec<Value>
     run_refused(dir, harness, file, times, &[]).await
 }
 
-/// The same, with requests the model refuses: the person says « Go on. » after each.
+/// The same, with requests the model refuses: the person says « Go on. » after each, and after a turn cut at its last step.
 async fn run_refused(dir: &Path, harness: &str, file: &str, times: usize, refuses: &[usize]) -> (Vec<Value>, Vec<String>) {
     let work = dir.join("work");
     let script = Arc::new(Script { call: json!({ "path": work.join(file) }), times, refuses: refuses.to_vec(), seen: Mutex::default() });
@@ -67,7 +67,8 @@ async fn run_refused(dir: &Path, harness: &str, file: &str, times: usize, refuse
         while !journal.after(0, usize::MAX).iter().any(|e| e.kind == "message" && e.text == "I stop.") {
             let failed = journal.after(0, usize::MAX).iter().filter(|e| e.kind == "error").count();
             // one error at the model's side and one at the agent's, both this node here
-            while resumed < failed / 2 {
+            let cut = journal.after(0, usize::MAX).iter().filter(|e| e.kind == "message" && e.text.contains("limite d'étapes")).count();
+            while resumed < failed / 2 + cut {
                 node.inbox.send(Input::User("Go on.".into())).unwrap();
                 resumed += 1;
             }
@@ -146,4 +147,24 @@ async fn a_call_that_fails_does_not_make_the_agent_forget() {
     let last = seen.last().unwrap();
     assert!(said(last).contains("Read it.") && said(last).contains("It had called: read_file"), "{last:#}");
     assert!(results(last).is_empty() && seen.len() == 4, "{last:#}");
+    // what the person said meanwhile was not the step: it is still there, the first time and the second
+    assert_eq!(said(last).matches("Go on.").count(), 2, "{last:#}");
+}
+
+/// Found by a review: a turn that ends on the last step allowed leaves results no model has read. Refused, they were sent for ever.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_cut_at_its_last_step_can_still_be_taken_back() {
+    const STEPS: usize = 60;
+    let said = |request: &Value| request["messages"].to_string();
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    std::fs::create_dir(base.join("work")).unwrap();
+    std::fs::write(base.join("work/note.txt"), "what it read").unwrap();
+    // refused with its last results, then with the messages alone, then heard
+    let (seen, _) = run_refused(&base, "off = [\"repeat\"]", "note.txt", STEPS, &[STEPS + 1, STEPS + 2]).await;
+    let last = seen.last().unwrap();
+    assert_eq!(seen.len(), STEPS + 3);
+    assert_eq!(results(&seen[STEPS]).len(), STEPS);
+    assert_eq!(results(last).len(), STEPS - 1, "the step no model read is gone, the others stay");
+    assert!(said(last).contains("It had called: read_file") && said(last).contains("were taken out"), "{}", last["messages"].as_array().unwrap().last().unwrap());
 }

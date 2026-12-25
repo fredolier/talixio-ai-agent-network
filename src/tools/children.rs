@@ -208,6 +208,8 @@ pub(super) async fn spawn_agent(node: &Arc<Node>, input: &Value, resumed: Option
     if permanent && node.providers.is_none() {
         return Err("seul le maître crée des agents permanents".into());
     }
+    // from here on, and in what is kept of a permanent agent, each right is in one place
+    let input = &rights_in_place(input, resumed.is_some())?;
     let resumed = resumed.filter(|id| permanent && id.len() == 22 && id.starts_with("a-") && id[2..].bytes().all(|b| b.is_ascii_hexdigit()));
     let name = text(input, "name")?.trim().to_string();
     let valid = !name.is_empty() && name.len() <= 40 && name.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_');
@@ -332,33 +334,37 @@ fn writes(role: &InstalledRole) -> bool {
     role.exec.iter().flat_map(|rule| rule.args.iter().flatten()).any(|arg| arg == "{write}")
 }
 
-/// The rights as an object, with those a model wrote next to `name` put back inside `capabilities`:
-/// ignored, they left the child without its directories, and without its budget. They are checked
-/// afterwards like the others. The same right given twice with two values is refused.
-fn rights_in_place(input: &Value) -> Result<Value, String> {
+/// The request with its rights in `capabilities`, an object: those a model wrote next to `name` go back there.
+/// Ignored, they left the child without its directories, and without its budget. They are checked
+/// afterwards like the others. The same right given twice with two values is refused. An agent that comes
+/// back (`resumed`) keeps the rights it had: what its old request held elsewhere never counted.
+fn rights_in_place(input: &Value, resumed: bool) -> Result<Value, String> {
     const RIGHTS: [&str; 7] = ["fs_read", "fs_write", "exec", "spawn", "max_tokens", "models", "max_calls"];
-    let mut rights = match &input["capabilities"] {
-        Value::Null => json!({}),
-        Value::Object(_) => input["capabilities"].clone(),
-        _ => return Err("droits invalides : capabilities is an object".into()),
+    let mut request = input.clone();
+    let fields = request.as_object_mut().ok_or("invalid request: an object is expected")?;
+    let mut rights = match fields.remove("capabilities") {
+        None | Some(Value::Null) => json!({}),
+        Some(rights @ Value::Object(_)) => rights,
+        Some(_) => return Err("droits invalides : capabilities is an object".into()),
     };
     for name in RIGHTS {
-        let given = &input[name];
-        if given.is_null() || rights[name] == *given {
+        let given = fields.remove(name).unwrap_or_default();
+        if resumed || given.is_null() || rights[name] == given {
             continue;
         }
         if !rights[name].is_null() {
             return Err(format!("droits invalides : {name} is given twice, with two values: keep the one inside capabilities"));
         }
-        rights[name] = given.clone();
+        rights[name] = given;
     }
-    Ok(rights)
+    fields.insert("capabilities".into(), rights);
+    Ok(request)
 }
 
 /// The rights asked for the child. An installed role brings its commands; what a command accepts
 /// (secrets, settings, digest, time) comes from the role or from this parent, never from the request.
 fn asked_rights(node: &Node, input: &Value, template: Option<&InstalledRole>) -> Result<Capabilities, String> {
-    let mut caps: Capabilities = serde_json::from_value(rights_in_place(input)?).map_err(|e| format!("droits invalides : {e}"))?;
+    let mut caps: Capabilities = serde_json::from_value(input["capabilities"].clone()).map_err(|e| format!("droits invalides : {e}"))?;
     // un rôle installé (paquet) : ses consignes et les règles de ses commandes viennent du paquet
     // a secret reaches a command through an installed role only: never because a request says so
     caps.exec.iter_mut().for_each(|rule| {
@@ -573,13 +579,18 @@ mod tests {
     #[test]
     fn a_right_written_next_to_the_name_counts_as_one_inside_capabilities() {
         // seen on a real master (GLM 5.3): the child had no directory, no budget, and nobody was told
+        let rights = |request: Value| rights_in_place(&request, false).map(|request| request["capabilities"].clone());
         let asked = json!({ "name": "a", "fs_write": ["/w"], "max_tokens": 600_000 });
-        assert_eq!(rights_in_place(&asked).unwrap(), json!({ "fs_write": ["/w"], "max_tokens": 600_000 }));
+        assert_eq!(rights_in_place(&asked, false).unwrap(), json!({ "name": "a", "capabilities": { "fs_write": ["/w"], "max_tokens": 600_000 } }));
         let both = json!({ "capabilities": { "fs_read": ["/w"], "max_tokens": 5 }, "fs_write": ["/w"], "max_tokens": 5 });
-        assert_eq!(rights_in_place(&both).unwrap(), json!({ "fs_read": ["/w"], "fs_write": ["/w"], "max_tokens": 5 }));
-        assert_eq!(rights_in_place(&json!({ "name": "a", "model": "m" })).unwrap(), json!({}));
+        assert_eq!(rights(both).unwrap(), json!({ "fs_read": ["/w"], "fs_write": ["/w"], "max_tokens": 5 }));
+        assert_eq!(rights(json!({ "name": "a", "model": "m" })).unwrap(), json!({}));
         // two values: nobody guesses which one was meant
-        assert!(rights_in_place(&json!({ "capabilities": { "max_tokens": 5 }, "max_tokens": 9 })).unwrap_err().contains("max_tokens"));
-        assert!(rights_in_place(&json!({ "capabilities": "all" })).is_err());
+        let twice = json!({ "capabilities": { "max_tokens": 5 }, "max_tokens": 9 });
+        assert!(rights(twice.clone()).unwrap_err().contains("max_tokens"));
+        assert!(rights(json!({ "capabilities": "all" })).is_err());
+        // an agent made before this rule comes back with the rights it had, not more, and is not refused
+        assert_eq!(rights_in_place(&asked, true).unwrap(), json!({ "name": "a", "capabilities": {} }));
+        assert_eq!(rights_in_place(&twice, true).unwrap(), json!({ "capabilities": { "max_tokens": 5 } }));
     }
 }

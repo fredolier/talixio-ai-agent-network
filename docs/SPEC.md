@@ -1740,7 +1740,7 @@ Demandé le 2026-11-20. Rien n'est codé.
         comptent, et passent les mêmes contrôles. Le même droit donné deux fois avec deux valeurs est refusé.
       - Un rôle dont une commande écrit n'est plus créé sans dossier : refusé avant, avec quoi faire.
       - Un appel de modèle perdu en route faisait oublier à l'agent sa mission et son travail du tour : il les garde. Refusé une
-        seconde fois, seul le dernier pas est retiré, et dit. Une connexion coupée est réessayée, comme un refus passager.
+        seconde fois, le dernier pas est retiré, puis les messages reçus depuis, et c'est dit à chaque fois. Une connexion coupée est réessayée, comme un refus passager.
       - Le dossier que remplit `code-take` est créé par lui, jamais celui de l'agent, et le message de `code-send` reste dehors :
         sinon les notes de l'agent partaient dans la branche. `write_file` crée les dossiers qui manquent, là où l'agent écrit.
     - Revue de sécurité : quarante-sixième passe, section 7.
@@ -2018,13 +2018,13 @@ Passe de l'auteur, à relire par une autre session. Hypothèse : l'inventaire es
 
 ### Quarante-huitième passe (2026-12-25) : ce que les premiers essais ont montré (décision 87, v0.65.2)
 
-Passe de l'auteur, à relire par une autre session.
+Passe de l'auteur, relue par une autre session : quatre points corrigés avant la publication (dans AG2 et AG3).
 
 | # | Gravité | Constat | Traitement |
 |---|---|---|---|
 | AG1 | Moyenne | Un budget mal placé par le modèle du parent était ignoré : l'enfant dépensait sans plafond propre. | ✅ Lu là où il est écrit, ou refusé s'il se contredit. Test. |
-| AG2 | Moyenne | Lire des droits à un second endroit pourrait en donner plus que ceux du parent. | ✅ Ils rejoignent `capabilities` avant tout contrôle : même plafond, mêmes chemins réels, secrets et empreintes toujours tirés du rôle. |
-| AG3 | Moyenne | Garder le tour après un échec laisserait dans le fil un contenu que le modèle refuse à chaque appel. | ✅ Au second refus, le fil revient au dernier point lu par un modèle, avec la liste des outils déjà lancés. Test. |
+| AG2 | Moyenne | Lire des droits à un second endroit pourrait en donner plus que ceux du parent. | ✅ Ils rejoignent `capabilities` avant tout contrôle : même plafond, mêmes chemins réels, secrets et empreintes toujours tirés du rôle. Un agent permanent relancé garde les droits qu'il avait, pas plus (relecture). Test. |
+| AG3 | Moyenne | Garder le tour après un échec laisserait dans le fil un contenu que le modèle refuse à chaque appel. | ✅ Au second refus, le fil revient au dernier point lu par un modèle, avec la liste des outils déjà lancés, y compris après un tour arrêté à sa dernière étape (relecture). Tests. |
 | AG4 | Basse | `write_file` crée des dossiers. | ✅ Par `make_dir`, niveau par niveau, dans les seuls dossiers de l'agent, jamais à travers un lien. Test. |
 | AG5 | Basse | Un appel refait après une coupure peut être facturé deux fois. | 📌 Trois essais au plus, comme pour un refus passager ; le maître ne compte que la réponse reçue. |
 

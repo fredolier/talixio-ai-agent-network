@@ -60,8 +60,8 @@ results are cut, down to half of the limit; the last four stay whole. A call tha
 time and no longer run after the fifth, until something else works. A mission is not concluded as achieved while its report names
 files, in the agent's own directories, that are missing or empty; this is said once. Each part can be switched off
 (`[harness] off`) and writes what it did to the journal (kind `harness`). Whatever is switched off, a model call that fails does not
-make the agent forget: the work of the turn stays in its conversation, and only a step refused twice is taken out, with the
-list of the tools it had already run. `bench/` measures what they bring, by task and by
+make the agent forget: the work of the turn stays in its conversation. What is refused again is taken out, and the agent is told: first the step, with
+the list of the tools it had already run, then the messages received since. `bench/` measures what they bring, by task and by
 model, without a model as judge; it has not been run with a real model yet.
 
 An agent reaches a sibling, or an agent of another branch, only through their parents and only
@@ -983,7 +983,7 @@ reviewer's.
 | 43 | Messages between agents, delivered files, `debian-propose` and `debian-apply` (by the author; reviewed in pass 44) | 10: 3 high, 5 medium, 1 info, 1 residual | 8 fixed by design and tested; 2 noted |
 | 44 | Independent review of pass 43 and of the `debian` pack | 5: 3 medium, 2 low | 4 fixed and tested; 1 noted (the pack's reading commands hold the same key as `debian-run`; a key limited to reading is still to come) |
 | 45 | The harness and the bench (by the author, then reviewed by another session before release) | 5: 1 high, 1 medium, 2 low, 1 residual | 4 fixed or bounded; 1 residual (the bench runs Python that models write: a disposable container is required) |
-| 48 | What the first real coding trials showed (by the author; an independent pass is still due) | 5: 3 medium, 2 low | 4 fixed and tested (rights written beside `capabilities` are read there and bounded like the others; a step the model refuses twice leaves the conversation); 1 noted (a call made again after a cut connection may be billed twice) |
+| 48 | What the first real coding trials showed (by the author, then reviewed by another session before release) | 5: 3 medium, 2 low | 4 fixed and tested (rights written beside `capabilities` are read there and bounded like the others; a step the model refuses twice leaves the conversation); 1 noted (a call made again after a cut connection may be billed twice) |
 
 Findings knowingly left open:
 

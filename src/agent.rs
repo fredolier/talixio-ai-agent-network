@@ -45,13 +45,14 @@ pub async fn run_agent(node: Arc<Node>, mut inbox: mpsc::UnboundedReceiver<Input
         let mut read = None;
         let outcome = turn(&node, &system, &mut history, &mut read).await;
         match (&outcome, read) {
-            (Ok(_), _) => unread = None,
+            // a turn can end on results no model has read: the last step allowed, or a mission just closed
+            (Ok(_), read) => unread = read.filter(|_| history.last().is_some_and(|m| m.role == Role::User)),
             // the model read this far: the work of the turn stays, so that a call lost on the way does not
             // make the agent forget its mission and what it has done
             (Err(_), Some(read)) => unread = Some(read),
-            // nothing new was read: a message the model refuses must not be sent again at each call
+            // nothing new was read: what the model refuses must not be sent again at each call
             (Err(_), None) => match unread.take() {
-                Some(read) => take_back(&mut history, read),
+                Some(read) => unread = take_back(&node, &mut history, read),
                 None => mark.restore(&mut history),
             },
         }
@@ -77,6 +78,7 @@ pub async fn run_agent(node: Arc<Node>, mut inbox: mpsc::UnboundedReceiver<Input
 }
 
 /// A place in the thread: how many messages, and how many blocks in the last one when it is a « user » message.
+#[derive(Clone, Copy)]
 struct Mark {
     messages: usize,
     blocks: Option<usize>,
@@ -95,12 +97,24 @@ impl Mark {
     }
 }
 
-/// Drops the step no model could read, and says which tools it had run: they are not to be run again blindly.
-fn take_back(history: &mut Vec<Message>, read: Mark) {
-    let ran: Vec<String> = history.iter().skip(read.messages).flat_map(|m| m.tool_uses()).map(|(_, name, _)| name).collect();
+/// Takes out what no model could read since `read`, and says so. First the tools' step, with their names (they are not
+/// to be run again blindly): the messages received since stay, and the place to go back to if they are refused too.
+/// Then those messages.
+fn take_back(node: &Node, history: &mut Vec<Message>, read: Mark) -> Option<Mark> {
+    let step = &history[read.messages.min(history.len())..];
+    let ran: Vec<String> = step.iter().flat_map(|m| m.tool_uses()).map(|(_, name, _)| name).collect();
+    let received: Vec<Block> = step.iter().filter(|m| m.role == Role::User).flat_map(|m| &m.content).filter(|b| matches!(b, Block::Text { .. })).cloned().collect();
     read.restore(history);
-    let note = format!("[Your last step could not be read back and was taken out of this conversation. It had called: {}. These calls were made: check what they did before making them again.]", ran.join(", "));
-    push_user(history, vec![Block::Text { text: note }]);
+    let (note, received) = if ran.is_empty() {
+        ("The last messages you received could not be read and were taken out of this conversation: if something seems to be missing, ask for it again.".to_string(), Vec::new())
+    } else {
+        let note = format!("Your last step could not be read back and was taken out of this conversation. It had called: {}. These calls were made: check what they did before making them again.", ran.join(", "));
+        (note, received)
+    };
+    push_user(history, vec![Block::Text { text: render(node, &Input::System(note)) }]);
+    let read = (!ran.is_empty()).then(|| Mark::of(history));
+    push_user(history, received);
+    read
 }
 
 /// Met à jour l'état de la mission d'après ce qui arrive.
