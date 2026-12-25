@@ -162,8 +162,7 @@ impl Watch {
         let report = format!("{}\n{}", input["summary"].as_str().unwrap_or(""), input["evidence"].as_str().unwrap_or(""));
         let missing: Vec<PathBuf> = paths_in(&report)
             .into_iter()
-            .filter(|path| caps.fs_read.iter().chain(&caps.fs_write).any(|dir| path.starts_with(dir)) && !denied.iter().any(|dir| path.starts_with(dir)))
-            .filter(|path| path.symlink_metadata().map_or(true, |meta| meta.is_file() && meta.len() == 0))
+            .filter(|path| caps.resolve_own(path, denied).is_some_and(|real| real.symlink_metadata().map_or(true, |meta| meta.is_file() && meta.len() == 0)))
             .filter(|path| self.reported.insert(path.clone()))
             .collect();
         (!missing.is_empty()).then(|| {
@@ -282,6 +281,16 @@ mod tests {
         assert!(watch.unproven("finish_mission", &report(format!("/etc/nothing-here {d}/../elsewhere")), &caps, &[]).is_none());
         let denied = [dir.join("state")];
         assert!(watch.unproven("finish_mission", &report(format!("{d}/state/key")), &caps, &denied).is_none(), "nor of what is kept from it");
+        // a link leads out: the same silence whether something is there or not, at any depth
+        std::fs::create_dir(dir.join("own")).unwrap();
+        let caps = Capabilities { fs_write: vec![dir.join("own")], ..Default::default() };
+        let own = dir.join("own").display().to_string();
+        std::os::unix::fs::symlink(&dir, dir.join("own/out")).unwrap();
+        std::os::unix::fs::symlink(dir.join("nowhere"), dir.join("own/broken")).unwrap();
+        for path in ["out/absent.md", "out/empty.md", "out/absent/deep.md", "broken", "broken/deep.md"] {
+            assert!(watch.unproven("finish_mission", &report(format!("{own}/{path}")), &caps, &[]).is_none(), "{path}");
+        }
+        assert!(watch.unproven("finish_mission", &report(format!("{own}/none/deep.md")), &caps, &[]).is_some());
         // giving up is always possible, and no other tool is concerned
         let mut gave_up = report(format!("{d}/other.md"));
         assert!(watch.unproven("ask_parent", &gave_up, &caps, &[]).is_none());

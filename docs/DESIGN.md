@@ -54,7 +54,8 @@ cannot call `finish_mission` while one of its children is still working.
 
 **The harness** (`src/harness.rs`, Decision 86) is what the loop does around the model, the same for every provider. It holds
 no right and grants none. Calls written in the text of an answer, or with arguments that are almost JSON, are read as calls
-(only when the answer is nothing else, and only towards tools offered to that agent). Past `context_tokens`, the oldest tool
+(only when the answer is nothing else, only towards tools offered to that agent, and never a call the agent has read somewhere:
+the model may just be showing it, `src/model/copied.rs`). Past `context_tokens`, the oldest tool
 results are cut, down to half of the limit; the last four stay whole. A call that fails the same way is pointed out at the third
 time and no longer run after the fifth, until something else works. A mission is not concluded as achieved while its report names
 files, in the agent's own directories, that are missing or empty; this is said once. Each part can be switched off
@@ -953,7 +954,7 @@ reviewer's.
 | 41 | questions and replies of code sessions through the agent board (by the author; reviewed in pass 42) | 6: 1 high, 2 medium, 2 low, 1 residual | 5 fixed or bounded by design; 1 residual (whoever may answer on the board steers the session, within a session's rights) |
 | 42 | Independent review of the code sessions, and what was left of passes 36 and 38 | 9: 4 medium, 3 low, 2 noted | 7 fixed (a gated command's secret needs the approval the master saw; a session cannot outlive its time limit nor push a changed CI file; no file of the service account read by root) |
 | 43 | Messages between agents, delivered files, `debian-propose` and `debian-apply` (by the author; an independent pass is still due) | 10: 3 high, 5 medium, 1 info, 1 residual | 8 fixed by design and tested; 2 noted |
-| 44 | The harness and the bench (by the author; an independent pass is still due) | 5: 1 high, 1 medium, 2 low, 1 residual | 4 fixed or bounded; 1 residual (the bench runs Python that models write: a disposable container is required) |
+| 44 | The harness and the bench (by the author, then reviewed by another session before release) | 5: 1 high, 1 medium, 2 low, 1 residual | 4 fixed or bounded; 1 residual (the bench runs Python that models write: a disposable container is required) |
 
 Findings knowingly left open:
 

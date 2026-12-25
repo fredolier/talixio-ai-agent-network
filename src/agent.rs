@@ -158,7 +158,7 @@ async fn turn(node: &Arc<Node>, system: &str, history: &mut Vec<Message>) -> Res
         node.tree_dirty.notify_one();
 
         if node.harness.on(Part::Repair) {
-            let mended = repair::mend(&mut response.message, &specs);
+            let mended = repair::mend(&mut response.message, history, &specs);
             if mended > 0 {
                 node.emit("harness", format!("{}: {mended} calls read despite their form", Part::Repair.name()));
             }
