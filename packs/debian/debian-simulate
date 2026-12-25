@@ -23,8 +23,8 @@ CLI_DRY = [rf"machine:apply {HOST} --one( --yes| --dry-run)?", rf"client:apply {
            rf"apt:setup {HOST}( --one)?( --dry-run)?", r"apt:enable( --dry-run)?", rf"mail:setup {HOST} --one( --dry-run)?"]
 
 
-# the account of talixio-cli's own services, which talixio-debian's module `team` lets the team run it as
-CLI_ACCOUNT = "talixio"
+# talixio-debian's module `team`: talixio-cli's closed list of commands, as the account of its own services
+CLI_ACCOUNT, TEAM_CLI = "talixio", "talixio-team-cli"
 
 
 def dry_run(line):
@@ -32,11 +32,11 @@ def dry_run(line):
     if not re.fullmatch(r"[A-Za-z0-9 _./:=@+,~-]+", line):
         return None
     words = shlex.split(line)
-    sudo = []
+    sudo, cli = [], "talixio-cli"
     if words and words[0] == "sudo":
         sudo, words = ["sudo", "-n"], [w for w in words[1:] if w not in ("-n",)]
-        if words[:3] == ["-u", CLI_ACCOUNT, "talixio-cli"]:
-            sudo, words = sudo + words[:2], words[2:]
+        if words[:3] == ["-u", CLI_ACCOUNT, TEAM_CLI]:
+            sudo, words, cli = sudo + words[:2], ["talixio-cli"] + words[3:], TEAM_CLI
         if words and words[0].startswith("-"):
             return None
     if len(words) >= 2 and words[0] in ("apt-get", "apt") and words[1] in APT_VERBS:
@@ -47,9 +47,9 @@ def dry_run(line):
     if len(words) >= 3 and words[0] == "systemctl" and words[1] in UNIT_VERBS and all(not w.startswith("-") for w in words[2:]):
         return ["systemctl", "status", "--no-pager", "--lines=5", "--"] + words[2:]
     if len(words) >= 3 and words[0] == "talixio-cli" and words[1] == "backup:enroll" and all(not w.startswith("-") or w == "--check" for w in words[2:]):
-        return sudo + words + (["--check"] if "--check" not in words else [])
+        return sudo + [cli] + words[1:] + (["--check"] if "--check" not in words else [])
     if words[:1] == ["talixio-cli"] and any(re.fullmatch(form, " ".join(words[1:])) for form in CLI_DRY):
-        return sudo + [w for w in words if w != "--yes"] + (["--dry-run"] if "--dry-run" not in words else [])
+        return sudo + [cli] + [w for w in words[1:] if w != "--yes"] + (["--dry-run"] if "--dry-run" not in words else [])
     return None
 
 

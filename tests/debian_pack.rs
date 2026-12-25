@@ -348,6 +348,7 @@ fn talixio_cli_says_what_it_would_do_before_it_does_it() {
     let cli = a.dir.join("bin/talixio-cli");
     std::fs::write(&cli, "#!/bin/sh\necho \"cli $*\"\n").unwrap();
     std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::copy(&cli, a.dir.join("bin/talixio-team-cli")).unwrap();
     // sudo runs nothing here: it checks it was asked for that account alone
     let sudo = a.dir.join("bin/sudo");
     std::fs::write(&sudo, "#!/bin/sh\n[ \"$1 $2 $3\" = '-n -u talixio' ] || exit 9\nshift 3\nexec \"$@\"\n").unwrap();
@@ -358,13 +359,13 @@ fn talixio_cli_says_what_it_would_do_before_it_does_it() {
         ("talixio-cli apt:setup web1 --one", "cli apt:setup web1 --one --dry-run"),
         ("talixio-cli apt:enable", "cli apt:enable --dry-run"),
         ("talixio-cli mail:setup web1 --one", "cli mail:setup web1 --one --dry-run"),
-        ("sudo -u talixio talixio-cli machine:apply web1 --one --yes", "cli machine:apply web1 --one --dry-run"),
+        ("sudo -u talixio talixio-team-cli machine:apply web1 --one --yes", "cli machine:apply web1 --one --dry-run"),
     ] {
         let (code, out) = a.run("debian-simulate", &[command]);
         assert!(code == 0 && out.lines().any(|l| l == dry), "{command}: {out}");
     }
     // a form that is not known has no dry run: it is never tried
-    for command in ["sudo -u root talixio-cli apt:enable", "sudo -u talixio id", "talixio-cli machine:apply web1 web2 --one", "talixio-cli client:apply acme --force", "talixio-cli mail:setup web1 --one --test", "talixio-cli exec id web1"] {
+    for command in ["sudo -u root talixio-team-cli apt:enable", "sudo -u talixio talixio-cli apt:enable", "sudo -u talixio id", "talixio-cli machine:apply web1 web2 --one", "talixio-cli client:apply acme --force", "talixio-cli mail:setup web1 --one --test", "talixio-cli exec id web1"] {
         let (code, out) = a.run("debian-simulate", &[command]);
         assert!(code == 0 && out.contains("No dry run is known") && !out.lines().any(|l| l.starts_with("cli ")), "{command}: {out}");
     }

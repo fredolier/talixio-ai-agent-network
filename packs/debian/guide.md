@@ -33,7 +33,7 @@ carried out once a person approved that very run.
 
 From talixio-security 1.10.0, talixio-debian does steps 1 and 2 itself: the section `team:` of the admin machine's
 configuration (its `docs/team-access.md`). The account is then `talixio-team`, talixio-cli runs as
-`sudo -u talixio talixio-cli …`, and the inventory is read, not written. Before that version:
+`sudo -u talixio talixio-team-cli …` (a closed list of its commands), and the inventory is read, not written. Before that version:
 
 `scripts/setup/fleet-admin-host.sh` does steps 1 and 2 on the admin machine, and `scripts/setup/fleet-install.sh --admin`
 also step 3 (see `docs/GETTING-STARTED.md`). By hand:
