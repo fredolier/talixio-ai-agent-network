@@ -18,6 +18,7 @@ die() { printf 'STOP: %s\n' "$*" >&2; exit 1; }
 # the names packs/code/open.sh gives them
 volume=talixio-code-login
 at=/home/agent/.signin
+account=talixio-code-account   # no session mounts it: its label says whose sign-in this is
 forget=0
 [ "${1:-}" != --forget ] || { forget=1; shift; }
 project="${1:-}"
@@ -40,6 +41,7 @@ if [ "$forget" = 1 ] && [ -n "$project" ]; then
 fi
 if [ "$forget" = 1 ]; then
     drop "$volume"
+    drop "$account"
     echo "ok: the sign-in is no longer on this machine."
     echo "To make it worthless anywhere it could have been copied, sign out Claude Code at https://claude.ai/settings/account too."
     exit 0
@@ -62,6 +64,13 @@ docker run -it "${as_session[@]}" --workdir /work/repo --entrypoint claude "tali
     --remote-control "Fleet: sign-in" --settings /usr/local/lib/talixio/live-settings.json --permission-mode bypassPermissions || true
 
 if docker run "${as_session[@]}" --entrypoint claude "talixio-code:$image" auth status 2>/dev/null | grep -q '"authMethod": *"claude.ai"'; then
+    # a session could have left another account's sign-in: sessions only run on the one noted here, out of their reach
+    whose="$(docker run "${as_session[@]}" --entrypoint sh "talixio-code:$image" /usr/local/lib/talixio/account.sh "$at/claude" who)" \
+        && [[ "$whose" =~ ^([0-9a-f-]{36})\ (.+)$ ]] || die "Claude's server did not say whose sign-in this is: run this again"
+    read -r -p "This sign-in is the account ${BASH_REMATCH[2]}. Is it yours? [y/N] " yes
+    if [[ ! "$yes" =~ ^[yYoO] ]]; then drop "$volume"; drop "$account"; die "that sign-in was removed: run this again and sign in with your account"; fi
+    [[ "$whose" =~ ^([0-9a-f-]{36})\  ]]; drop "$account" >/dev/null
+    docker volume create --label "talixio.code-account=${BASH_REMATCH[1]}" "$account" >/dev/null
     echo "ok: Claude Code is signed in for every project. In the master's fleet.env, give a project, or a whole account (name=https://github.com/you/*), the rule companion or live, then run fleet-secrets.sh."
 else
     die "Claude Code is not signed in with a Claude subscription: run this again"

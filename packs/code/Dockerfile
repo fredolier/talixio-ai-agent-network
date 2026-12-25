@@ -19,7 +19,7 @@ COPY managed-settings.json /etc/claude-code/managed-settings.json
 COPY session.sh /usr/local/bin/talixio-code-session
 COPY postgres-start /usr/local/bin/postgres-start
 COPY egress.js /usr/local/lib/talixio/egress.js
-COPY answer.js board.js open-pr.js live.sh worker.sh live-login.js live-screen.js live-settings.json /usr/local/lib/talixio/
+COPY account.js account.sh answer.js board.js open-pr.js live.sh worker.sh live-login.js live-screen.js live-settings.json /usr/local/lib/talixio/
 RUN chmod 0644 /etc/claude-code/managed-settings.json && chmod 0755 /usr/local/bin/talixio-code-session /usr/local/bin/postgres-start && chmod 0644 /usr/local/lib/talixio/*
 USER 0:0
 WORKDIR /work

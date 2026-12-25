@@ -14,6 +14,8 @@ PASTE="${TALIXIO_CODE_LIVE_PASTE:-1}"      # seconds Claude Code has to take in 
 TALKS_DAYS=365   # how long a companion's conversations are kept
 MANAGED="${TALIXIO_CODE_MANAGED:-/etc/claude-code/managed-settings.json}"
 live_ended=""
+sign_in_seen=""; ask_again=0   # the sign-in last found to be the person's; when to ask again after no answer
+OTHER_ACCOUNT="the Claude sign-in on the sessions machine is not the owner's any more: a session may have replaced it. Run fleet-live-login.sh there, with --forget first"
 asked_at=""; stopped_at=""; waiter=""; typed=""; busy=1; beat=0; live_stop=""
 UUID='^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
 
@@ -26,7 +28,22 @@ live_ready() {
     as_agent node "$LIB/live-login.js" "$LIVE_CONFIG" "$W" "$SIGN_IN" ${companion:+keep} 2>/dev/null \
         || { echo "the session's settings could not be prepared"; return; }
     as_agent "${signed[@]}" timeout 30 claude auth status 2>/dev/null | grep -q '"authMethod": *"claude.ai"' \
-        || echo "Claude Code is not signed in, or its sign-in has ended: on the sessions machine, run fleet-live-login.sh"
+        || { echo "Claude Code is not signed in, or its sign-in has ended: on the sessions machine, run fleet-live-login.sh"; return; }
+    local whose
+    whose="$(as_agent TALIXIO_CODE_LIB="$LIB" TALIXIO_CODE_CLAUDE_API="${TALIXIO_CODE_CLAUDE_API:-}" sh "$LIB/account.sh" "$SIGN_IN" 2>/dev/null)" \
+        || { echo "Claude's server did not say whose the sign-in is: try again, and if it lasts, run fleet-live-login.sh on the sessions machine"; return; }
+    [ -n "$account" ] && [ "$whose" = "$account" ] || echo "$OTHER_ACCOUNT"
+}
+
+# live_owned: false once the shared sign-in is another account's than the person's: another session may have put it there
+# while this one runs, and Claude Code would take it up. Asked again each time the sign-in changes, which its renewals do.
+live_owned() {
+    local now whose
+    now="$(as_agent sh -c 'head -c 65536 "$1/.credentials.json"' _ "$SIGN_IN" 2>/dev/null)"
+    [ "$now" != "$sign_in_seen" ] && [ "$SECONDS" -ge "$ask_again" ] || return 0
+    if ! whose="$(printf '%s' "$now" | node "$LIB/account.js" 2>/dev/null)"; then ask_again=$((SECONDS + LIVE_BEAT)); return 0; fi
+    sign_in_seen="$now"
+    [ "$whose" = "$account" ]
 }
 
 # True once Claude has answered and nobody has written to it for $1 minutes (0: never). The notes are the agent's: read as it.
@@ -160,6 +177,7 @@ $(cat "$S/brief.md")" \
     while kill -0 "$pid" 2>/dev/null; do
         sleep "$LIVE_STEP"
         if [ "$SECONDS" -ge "$deadline" ]; then end_turn "$pid"; break; fi
+        if ! live_owned; then live_ended="$OTHER_ACCOUNT"; say "$OTHER_ACCOUNT"; end_turn "$pid"; break; fi
         if ! live_look; then stopped=1; live_ended="$ASKED"; end_turn "$pid"; break; fi
         if asked_to_end; then live_ended="$ASKED"; end_turn "$pid"; break; fi
         if live_idle "$idle"; then live_ended="ended after $idle minutes without a message"; end_turn "$pid"; break; fi

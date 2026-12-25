@@ -16,11 +16,12 @@ case "$1" in
   version) echo 27.0 ;;
   image) sed -n 's/^version = "\(.*\)"$/\1/p' {pack} | head -n 1 ;;
   volume) case "$2 $*" in
+      *talixio-code-account*) case "$2" in inspect) cat {account} 2>/dev/null ;; create) sed 's/.*account=\([^ ]*\) .*/\1/' <<< "$*" > {account} ;; esac ;;
       inspect*) [ -f {signed} ] ;;
       ls*) cat {volumes} 2>/dev/null || true ;;
     esac ;;
   info) echo "${{MEMORY_BYTES:-6442450944}}" ;;
-  run) exit "$(cat {moves} 2>/dev/null || echo 0)" ;;
+  run) case "$*" in *account.sh*) cat {whose} 2>/dev/null; exit ;; esac; exit "$(cat {moves} 2>/dev/null || echo 0)" ;;
   ps) case "$*" in *volume=*) cat {holder} 2>/dev/null || true ;; *code-branch=*exited*) echo c-old ;; *code-branch=*running*) cat {live} 2>/dev/null || true ;; *code-companion*) cat {open} 2>/dev/null || true ;; *code-project=*) i=0; while [ $i -lt {n} ]; do i=$((i+1)); echo c$i; done ;; esac ;;
   create) echo 0123456789abcdef ;;
   cp) cp -r "${{2%/.}}/." {copied}/ ;;
@@ -37,6 +38,8 @@ esac
         state = dir.join("state").display(),
         calls_inspect = dir.join("inspected").display(),
         signed = dir.join("signed-in").display(),
+        account = dir.join("account").display(),
+        whose = dir.join("whose").display(),
         volumes = dir.join("volumes").display(),
         moves = dir.join("moves").display(),
         holder = dir.join("holder").display(),
@@ -48,6 +51,14 @@ esac
     std::fs::create_dir_all(dir.join("copied")).unwrap();
     std::fs::write(dir.join("bin/docker"), script).unwrap();
     std::fs::set_permissions(dir.join("bin/docker"), std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+const OWNER: &str = "1290270d-985b-401b-8511-7a96c5755dc3";
+
+/// A shared sign-in is there, and the account the person made it with was noted.
+fn signed_in_as(dir: &Path, account: &str) {
+    std::fs::write(dir.join("signed-in"), "").unwrap();
+    std::fs::write(dir.join("account"), format!("{account}\n")).unwrap();
 }
 
 fn start(dir: &Path, projects: &str, project: &str) -> (bool, String) {
@@ -165,7 +176,7 @@ fn a_live_session_needs_the_owners_mark_and_their_sign_in_and_always_has_a_list_
         let t = tempfile::tempdir().unwrap();
         fake_docker(t.path(), 0);
         if signed_in {
-            std::fs::write(t.path().join("signed-in"), "").unwrap();
+            signed_in_as(t.path(), OWNER);
         }
         t
     };
@@ -175,7 +186,7 @@ fn a_live_session_needs_the_owners_mark_and_their_sign_in_and_always_has_a_list_
     let (ok, out) = start_with(t.path(), site, "site", &["live"], HOSTS);
     assert!(ok && out.contains("under the name \"Fleet: site, export-") && out.contains("after 45 minutes"), "{out}");
     let env = std::fs::read_to_string(t.path().join("copied/session.env")).unwrap();
-    assert!(env.contains("CODE_LIVE=45\n") && env.contains("CLAUDE_CODE_OAUTH_TOKEN=\n") && !env.contains("secret-claude"), "{env}");
+    assert!(env.contains("CODE_LIVE=45\n") && env.contains(&format!("CODE_ACCOUNT={OWNER}\n")) && env.contains("CLAUDE_CODE_OAUTH_TOKEN=\n") && !env.contains("secret-claude"), "{env}");
     assert!(calls(t.path()).contains("--mount type=volume,src=talixio-code-login,dst=/home/agent/.signin --label talixio.code-live=site"), "{}", calls(t.path()));
     assert!(!calls(t.path()).contains("dst=/home/agent/.claude"), "it remembers nothing: {}", calls(t.path()));
 
@@ -185,7 +196,7 @@ fn a_live_session_needs_the_owners_mark_and_their_sign_in_and_always_has_a_list_
         let (ok, out) = start_with(t.path(), site, "site", &["live"], given);
         let env = std::fs::read_to_string(t.path().join("copied/session.env")).unwrap_or_default();
         let hosts: Vec<&str> = env.lines().find_map(|l| l.strip_prefix("CODE_EGRESS_HOSTS=")).unwrap_or_default().split(',').collect();
-        assert!(ok && hosts.contains(&"registry.npmjs.org") && !hosts.contains(&"github.com") && hosts.contains(&"packages.example.org") == theirs, "{out}\n{env}");
+        assert!(ok && hosts.contains(&"registry.npmjs.org") && !hosts.contains(&"github.com") && !hosts.contains(&"crates.io") && !hosts.contains(&"proxy.golang.org") && hosts.contains(&"packages.example.org") == theirs, "{out}\n{env}");
         assert!(calls(t.path()).contains("--cap-add=NET_ADMIN"));
     }
 
@@ -194,6 +205,16 @@ fn a_live_session_needs_the_owners_mark_and_their_sign_in_and_always_has_a_list_
     let (ok, out) = start_with(t.path(), site, "site", &[], HOSTS);
     let env = std::fs::read_to_string(t.path().join("copied/session.env")).unwrap();
     assert!(ok && env.contains("secret-claude") && !env.contains("CODE_LIVE") && !calls(t.path()).contains("talixio-code-login"), "{out}");
+
+    // a sign-in nobody said whose it is: a session may have put it there
+    for noted in ["", "someone\n"] {
+        let t = fresh(true);
+        std::fs::write(t.path().join("account"), noted).unwrap();
+        let (ok, out) = start_with(t.path(), site, "site", &["live"], HOSTS);
+        assert!(!ok && out.contains("is not known: the owner runs fleet-live-login.sh") && !made(t.path()), "{out}");
+    }
+    // no session can write where the account is noted
+    assert!(!calls(t.path()).contains("src=talixio-code-account"));
 
     // refused, and nothing made
     for (signed_in, projects, more, hosts, why) in [
@@ -313,7 +334,7 @@ fn a_project_has_as_many_open_sessions_as_the_machine_holds_each_with_its_own_me
     let go = |topic: &str, more: &[&str], projects: &str, files: &[(&str, &str)]| {
         let t = tempfile::tempdir().unwrap();
         fake_docker(t.path(), 0);
-        std::fs::write(t.path().join("signed-in"), "").unwrap();
+        signed_in_as(t.path(), OWNER);
         for (name, text) in files {
             std::fs::write(t.path().join(name), text).unwrap();
         }
@@ -368,10 +389,15 @@ fn a_sign_in_made_for_one_project_becomes_everybodys_and_is_never_copied_while_i
         (ok, out, calls(t.path()))
     };
     // a volume of another name is not one of ours
-    let (ok, out, calls) = go(&[("volumes", "somebody-elses\ntalixio-code-login-demo\n")]);
+    let (ok, out, calls) = go(&[("volumes", "somebody-elses\ntalixio-code-login-demo\n"), ("whose", OWNER)]);
+    assert!(calls.contains(&format!("volume create --label talixio.code-account={OWNER} talixio-code-account")), "{calls}");
     assert!(ok && out.contains("now serves every project"), "{out}");
     assert!(calls.contains("volume create --label talixio.code-login=shared talixio-code-login") && calls.contains("run --rm --network none --cap-drop=ALL") && calls.contains("src=talixio-code-login-demo,dst=/home/agent/.claude"), "{calls}");
     assert!(!calls.contains("src=somebody-elses"), "{calls}");
+
+    // moved, but the server did not say whose: nothing starts on it
+    let (ok, out, calls) = go(&[("volumes", "talixio-code-login-demo\n")]);
+    assert!(!ok && out.contains("is not known") && !calls.contains("\ncreate"), "{out}\n{calls}");
 
     // a session started by an earlier version still uses it: which one to stop
     let (ok, out, calls) = go(&[("volumes", "talixio-code-login-demo\n"), ("holder", "cs-0123456789ab\n")]);

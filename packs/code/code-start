@@ -67,7 +67,7 @@ if [ -n "$companion" ]; then
     minutes=0   # no time limit: the person ends it
     open_place
 fi
-[ -z "$live" ] || share_sign_in
+[ -z "$live" ] || { share_sign_in; known_account; }
 
 id="cs-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 [ "$continue" = 0 ] || [ -z "$(docker ps --all --quiet --filter label=talixio.code-branch="$branch")" ] || die "a session already works on $branch: wait for it to end"
@@ -80,7 +80,7 @@ mount=(); [ -z "$live" ] || mount=(--mount "type=volume,src=$SIGN_IN,dst=$SIGN_I
 ( umask 077
   printf 'CODE_REPO_URL=%s\nCODE_BRANCH=%s\nCODE_MAX_MINUTES=%s\nCODE_GIT_TOKEN=%s\nCLAUDE_CODE_OAUTH_TOKEN=%s\nCODE_SESSION=%s\nCODE_PROJECT=%s\nCODE_CONTINUE=%s\n' \
       "$url" "$branch" "$minutes" "$CODE_GIT_TOKEN" "$claude_token" "$id" "$project" "$continue" > "$work/session.env"
-  if [ -n "$live" ]; then printf 'CODE_LIVE=%s\n' "$projlive" >> "$work/session.env"; fi
+  if [ -n "$live" ]; then printf 'CODE_LIVE=%s\nCODE_ACCOUNT=%s\n' "$projlive" "$account" >> "$work/session.env"; fi
   if [ -n "$companion" ]; then printf 'CODE_COMPANION=1\n' >> "$work/session.env"; fi
   if [ -n "$from" ]; then printf 'CODE_FROM=%s\n' "$from" >> "$work/session.env"; fi
   # the assistant's agent board, when given: the session shows there and on its burndown

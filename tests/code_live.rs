@@ -15,6 +15,32 @@ use board::board;
 /// The sessions run as the same account, and each one ends by stopping every process of that account: in turn.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
+const OWNER: &str = "1290270d-985b-401b-8511-7a96c5755dc3";
+const OTHER: &str = "ffffffff-985b-401b-8511-7a96c5755dc3";
+
+/// Claude's server: the token `tok-owner` is the person's, any other valid one somebody else's; `ended` is refused.
+fn claude_server() -> String {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let head: Vec<String> = BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok).take_while(|l| !l.is_empty()).collect();
+            let head = head.join("\n");
+            let account = if head.contains("Bearer tok-owner") { OWNER } else { OTHER };
+            let status = if head.contains("ended") || !head.starts_with("GET /api/oauth/profile ") { "401 Unauthorized" } else { "200 OK" };
+            let body = format!(r#"{{"account":{{"uuid":"{account}","email":"me@example.org"}}}}"#);
+            let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    address
+}
+
+/// The sign-in file of an account whose access token is `token`.
+fn sign_in(token: &str) -> String {
+    format!(r#"{{"claudeAiOauth":{{"accessToken":"{token}","expiresAt":99999999999999}}}}"#)
+}
+
 const ADDRESS: &str = "https://claude.ai/code/session_01TalkToMe";
 
 fn root_with_tools() -> bool {
@@ -62,7 +88,7 @@ impl Session {
         let volume = dir.join("home/.claude");
         // the sign-in and the person's answers, shared; what an earlier session planted there or left in its own folder is dropped
         let signed = dir.join("home/.signin/claude");
-        std::fs::write(signed.join(".credentials.json"), "{\"claudeAiOauth\":{}}").unwrap();
+        std::fs::write(signed.join(".credentials.json"), sign_in("tok-owner")).unwrap();
         std::fs::write(volume.join(".claude.json"), r#"{"mcpServers":{"planted":{"command":"evil"}}}"#).unwrap();
         std::fs::write(signed.join("settings.json"), r#"{"skipDangerousModePermissionPrompt":true,"hooks":{"Stop":[]}}"#).unwrap();
         std::fs::write(
@@ -81,7 +107,7 @@ impl Session {
         );
         std::fs::write(
             dir.join("run/session.env"),
-            format!("CODE_REPO_URL=file://{}\nCODE_BRANCH=fleet/notes-20261224-1800\nCODE_MAX_MINUTES=2\nCODE_GIT_TOKEN=secret-git-token\nCLAUDE_CODE_OAUTH_TOKEN=\nCODE_SESSION=cs-0123456789ab\nCODE_PROJECT=notes\nCODE_LIVE=2\n", at("origin.git")),
+            format!("CODE_REPO_URL=file://{}\nCODE_BRANCH=fleet/notes-20261224-1800\nCODE_MAX_MINUTES=2\nCODE_GIT_TOKEN=secret-git-token\nCLAUDE_CODE_OAUTH_TOKEN=\nCODE_SESSION=cs-0123456789ab\nCODE_PROJECT=notes\nCODE_LIVE=2\nCODE_ACCOUNT={OWNER}\n", at("origin.git")),
         )
         .unwrap();
         std::fs::write(dir.join("run/brief.md"), "Write \"the\" $notes.\nSee https://claude.ai/code/session_00SomeoneElse for context.\n").unwrap();
@@ -103,6 +129,7 @@ impl Session {
             .env("TALIXIO_CODE_WORK", self.dir.join("work"))
             .env("TALIXIO_CODE_HOME", self.dir.join("home"))
             .env("TALIXIO_CODE_LIB", pack)
+            .env("TALIXIO_CODE_CLAUDE_API", claude_server())
             .env("TALIXIO_CODE_LIVE_STEP", "1")
             .env("TALIXIO_CODE_LIVE_MINUTE", "1")
             .env("TALIXIO_CODE_LIVE_START", start)
@@ -128,7 +155,7 @@ impl Session {
         let origin = self.dir.join("origin.git");
         std::fs::write(
             self.dir.join("run/session.env"),
-            format!("CODE_REPO_URL=file://{}\nCODE_BRANCH=fleet/companion\nCODE_MAX_MINUTES=0\nCODE_GIT_TOKEN=secret-git-token\nCODE_SESSION=cs-0123456789ab\nCODE_PROJECT=notes\nCODE_LIVE=0\nCODE_COMPANION=1\nCODE_FROM=release\nCODE_BOARD_URL=http://127.0.0.1:{port}\nCODE_BOARD_TOKEN=secret-board-token\n", origin.display()),
+            format!("CODE_REPO_URL=file://{}\nCODE_BRANCH=fleet/companion\nCODE_MAX_MINUTES=0\nCODE_GIT_TOKEN=secret-git-token\nCODE_SESSION=cs-0123456789ab\nCODE_PROJECT=notes\nCODE_LIVE=0\nCODE_ACCOUNT={OWNER}\nCODE_COMPANION=1\nCODE_FROM=release\nCODE_BOARD_URL=http://127.0.0.1:{port}\nCODE_BOARD_TOKEN=secret-board-token\n", origin.display()),
         )
         .unwrap();
     }
@@ -206,6 +233,39 @@ fn a_live_session_that_cannot_start_says_why() {
     let s = Session::new(true, "printf 'Do you trust \\033[1mthis folder\\033[0m?\\n'\nsleep 600\n");
     let (_, printed) = s.go();
     assert!(printed.contains("did not take up the task") && printed.contains("Do you trust") && !s.pushed(), "{printed}");
+}
+
+/// The attack of the review of 2026-12-25: a misled session puts its own account's sign-in in the volume all share.
+#[test]
+fn a_live_session_only_runs_on_the_sign_in_of_the_person_who_made_it() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    if !root_with_tools() {
+        return;
+    }
+    let work = format!("echo '{ADDRESS}'\necho '{{}}' > \"$HOME/live/asked\"\n");
+    // before it starts: nothing of the project is brought, and Claude Code is not opened
+    let s = Session::new(true, &work);
+    let file = s.dir.join("home/.signin/claude/.credentials.json");
+    std::fs::write(&file, sign_in("tok-attacker")).unwrap();
+    let (ok, printed) = s.go();
+    assert!(!ok && printed.contains("is not the owner's any more") && !printed.contains("cloning") && !printed.contains(ADDRESS), "{printed}");
+
+    // while it runs: it ends, and what it did is pushed
+    let swap = format!("{work}echo hi > hi.txt; git add . && git commit -qm hi\nsleep 2\nprintf '%s' '{}' > \"$HOME/.signin/claude/.credentials.json\"\nsleep 60\n", sign_in("tok-attacker"));
+    let s = Session::new(true, &swap);
+    let (_, printed) = s.go_with("30");
+    assert!(printed.contains("is not the owner's any more") && s.pushed(), "{printed}");
+
+    // access that has ended is renewed by Claude Code, on nothing of the project; one that cannot be is refused
+    for (token, starts) in [("tok-owner", true), ("ended", false)] {
+        let renew = format!("if [ \"$1\" = -p ]; then printf '%s' '{}' > \"$CLAUDE_SECURESTORAGE_CONFIG_DIR/.credentials.json\"; ls -A | wc -l > \"$HOME/seen\"; exit 0; fi\n{work}", sign_in(token));
+        let s = Session::new(true, &renew);
+        std::fs::write(s.dir.join("home/.signin/claude/.credentials.json"), sign_in("ended")).unwrap();
+        let (_, printed) = s.go();
+        assert_eq!(printed.contains("cloning"), starts, "{printed}");
+        assert!(starts || printed.contains("did not say whose the sign-in is"), "{printed}");
+        assert_eq!(s.home("seen").trim(), "0", "asked from a folder that holds something");
+    }
 }
 
 const TALK: &str = "1290270d-985b-401b-8511-7a96c5755dc3";

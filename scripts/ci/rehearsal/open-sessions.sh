@@ -24,7 +24,7 @@ inside() { docker run --rm --user 65532:65532 --mount "type=volume,src=$1,dst=/v
 # what fleet-live-login.sh left for one project before 0.71.0
 docker volume create --label talixio.code-login=e2e talixio-code-login-e2e >/dev/null
 docker run --rm --mount type=volume,src=talixio-code-login-e2e,dst=/home/agent/.claude --user 65532:65532 --entrypoint sh "$image" -c '
-    cd /home/agent/.claude; echo "{\"claudeAiOauth\":{}}" > .credentials.json; echo "{\"hasCompletedOnboarding\":true}" > .claude.json'
+    cd /home/agent/.claude; echo "{\"claudeAiOauth\":{\"accessToken\":\"1290270d-985b-401b-8511-7a96c5755dc3\"}}" > .credentials.json; echo "{\"hasCompletedOnboarding\":true}" > .claude.json'
 echo "Say hello." > "$dir/brief.md"
 
 want "e2e	https://$forge/acme/e2e" "$(fleet code-repos)"
@@ -45,6 +45,12 @@ answered "$again"
 want "A conversation: taken up, 1 kept" "$(git -C "$bare" log --format=%s fleet/one)"
 [ "$(git -C "$bare" rev-list --count main..fleet/two)" = 1 ] || { echo "open-sessions: the second session's branch holds the first one's work" >&2; exit 1; }
 want "stopped by the team" "$(fleet code-stop "$again")"
-want "stopped by the team" "$(fleet code-stop "$two")"
+
+# a misled session puts another account's sign-in in the volume: the one that runs ends, no other starts on it
+inside talixio-code-login 'echo "{\"claudeAiOauth\":{\"accessToken\":\"ffffffff-985b-401b-8511-7a96c5755dc3\"}}" > /v/claude/.credentials.json'
+for _ in $(seq 60); do [ -n "$(docker ps -q --filter "name=talixio-code-$two")" ] || break; sleep 1; done
+want "is not the owner's any more" "$(docker logs "talixio-code-$two" 2>&1)"
+three="$(id_of "$(fleet code-start e2e three "$dir/brief.md" live)")"; docker wait "talixio-code-$three" >/dev/null
+want "is not the owner's any more" "$(docker logs "talixio-code-$three" 2>&1)"
 docker ps -aq --filter label=talixio.code | xargs -r docker rm -f >/dev/null
 docker volume ls -q | grep '^talixio-code-' | xargs -r docker volume rm >/dev/null

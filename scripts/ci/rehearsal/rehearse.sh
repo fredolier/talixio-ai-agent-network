@@ -220,11 +220,12 @@ image=talixio-code:99
 step "The session image, with the stand-in Claude Code and the forge's CA on top (no Claude token in CI)"
 ctx="$(mktemp -d)"
 cp "$DIR/ca.crt" "$ctx/rehearsal-ca.crt"
-cp "$HERE/claude" "$ctx/claude"
+cp "$HERE/claude" "$HERE/account.js" "$ctx/"
 cat > "$ctx/Dockerfile" <<DOCKER
 FROM $image
 COPY rehearsal-ca.crt /usr/local/share/ca-certificates/rehearsal-ca.crt
 COPY claude /usr/local/bin/claude
+COPY account.js /usr/local/lib/talixio/account.js
 RUN chmod 755 /usr/local/bin/claude && update-ca-certificates >/dev/null
 ENV NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/rehearsal-ca.crt
 DOCKER

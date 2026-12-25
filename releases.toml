@@ -33,6 +33,14 @@ kind = "sécurité"
 text = "Une session tournée vers de mauvaises intentions pourrait abîmer la connexion commune ou dépenser le forfait : elles ont donc toujours une liste d'adresses autorisées. Les registres de paquets habituels y sont d'office, la forge jamais."
 
 [[release.changes]]
+kind = "sécurité"
+text = "Une session ne s'ouvre, et ne continue, que si le serveur de Claude confirme que la connexion est bien celle de votre compte."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Un dépôt de client garde sa règle `client` même après un changement de nom. Dans un dépôt qui n'est pas privé, la demande de fusion ne montre que le nom de la branche, plus la mission."
+
+[[release.changes]]
 kind = "attention"
 text = "Avant d'ouvrir un compte entier, donnez sa propre ligne à chaque dépôt de client, avec la règle `client`."
 

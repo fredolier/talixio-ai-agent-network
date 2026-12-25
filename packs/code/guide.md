@@ -77,7 +77,8 @@ with the model you give it, without Claude Code ("An agent that codes itself", b
      its command, file name or address (300 characters at most), never a file's content.
    - Optional: `CODE_OPEN_PR` (`draft` or `ready`, GitHub addresses only): after the push, the script
      opens the branch's pull request, or finds the one already open, with the same git token (which
-     then needs "pull requests: write"). It never merges. The result ends with `pull request: <url>`.
+     then needs "pull requests: write"). It never merges. The result ends with `pull request: <url>`. On a private repository it
+     holds what was asked and what the session answered; on any other, only the branch's name.
    - Optional: `CODE_EGRESS_HOSTS` restricts where a session may connect: a comma-separated list of
      `host`, `host:port` or `.domain` (every name under it), port 443 unless written, for example
      `registry.npmjs.org,.pypi.org,files.pythonhosted.org`. `api.anthropic.com` is always added.
@@ -118,12 +119,13 @@ pushed at the end by the script, merging yours.
    One sign-in serves every live session of every project. Remote Control needs a real sign-in to a Claude
    subscription; the `claude setup-token` token cannot open it. Claude Code asks its own questions,
    you answer them once, and the sign-in stays in a Docker volume of that machine (`talixio-code-login`). The master
-   never receives it. It lasts a few weeks. A sign-in made for one project before version 21 of this pack is moved there by
+   never receives it. The script asks whether the account is yours, and notes it where no session can write: a session starts, and
+   goes on, only while Claude's server says that the sign-in is that account's. It lasts a few weeks. A sign-in made for one project before version 21 of this pack is moved there by
    itself, the next time a live session starts and none holds it: stop that project's session, then start it again.
 2. Give the project the rule `live` in `CODE_PROJECTS` (or `live=N`: minutes without a message after
    which the session ends, 30 by default, 499 at most). Live sessions always have a list of hosts: yours
-   (`CODE_EGRESS_HOSTS`), the usual package registries and download hosts (npm, PyPI, crates.io, Go, Packagist: `USUAL_HOSTS` in
-   `project.sh`), and `platform.claude.com`, where the sign-in is renewed. Never `github.com`, `api.github.com` or another forge,
+   (`CODE_EGRESS_HOSTS`), the usual package registries and download hosts (npm, PyPI, crates.io, Packagist: `USUAL_HOSTS` in
+   `project.sh`; for Go, list `proxy.golang.org`, which fetches whatever address it is given), and `platform.claude.com`, where the sign-in is renewed. Never `github.com`, `api.github.com` or another forge,
    where a session could write, unless you list them (Composer needs `api.github.com` for most packages).
 3. Say it in the objective: "in a session I can follow and talk to". The lead then runs
    `code-start <project> <topic> <brief> live`; `code-status <id>` shows the session's address.
@@ -159,7 +161,8 @@ They replace containers of your own where Claude Code would run all day.
     CODE_PROJECTS=mine=https://github.com/<you>/*|companion|pr=draft
 
 Every repository that the git token of that forge can write to is then a project, under its own name, without a line for each.
-A project that has its own line keeps that line's rules, `client` first of all: write the clients' repositories down. `worker` is
+A project that has its own line keeps that line's rules, `client` first of all: write the clients' repositories down. That
+line holds when the forge gives the repository a new name; if the forge no longer shows it, nothing opens until you correct the line. `worker` is
 refused on a whole account. A GitLab group or account is opened the same way (`https://gitlab.com/<group>/*`).
 
 **Then, by asking**: "open a session on cards", "another one on cards, for the export, from the branch develop", "which
@@ -188,8 +191,15 @@ What to know:
 
 **What one sign-in and one token for everything cost.** A session never sees the git token (root pushes for it), so a misled one
 cannot reach another project's repository with it. It does hold the Claude sign-in: a misled session could spend your
-subscription, read your other Claude Code conversations, and break the sign-in for every open session at once. The list of hosts
-is what keeps it from sending that sign-in elsewhere. The machine itself is the place to protect: whoever becomes root there has the
+subscription, read your other Claude Code conversations, and break the sign-in for every open session at once. It could also put
+another account's sign-in in its place: open sessions then end within seconds and no other starts, until you run
+`fleet-live-login.sh --forget`, then `fleet-live-login.sh`. The list of hosts makes a leak harder, it does not prevent one: a package
+registry also takes publications, with a token someone planted in what the session reads.
+
+A whole account often holds public repositories. The names of branches, the commits and the code pushed there are public at once. And the CI
+of each repository you open runs on `fleet/*` branches with the secrets you give it: check that before you open it.
+
+The machine itself is the place to protect: whoever becomes root there has the
 sign-in and, while a session runs, a token that writes to all the repositories it covers. To lower that: a token limited to the
 repositories you really work on (GitHub: fine-grained, contents and pull requests only), and protected main branches.
 

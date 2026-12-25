@@ -108,6 +108,63 @@ fn what_code_repos_refuses() {
     assert!(!ok && out.contains("answered 302") && followed.lock().unwrap().is_empty(), "{out}");
 }
 
+/// A forge that answers each path with its status, a header and a body; the rest is 404.
+fn forge_of(pages: Vec<(&'static str, String)>) -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let here = address.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let lines: Vec<String> = BufReader::new(stream.try_clone().unwrap()).lines().map(|l| l.unwrap()).take_while(|l| !l.is_empty()).collect();
+            let path = lines[0].split(' ').nth(1).unwrap().split('?').next().unwrap().to_string();
+            let page = pages.iter().find(|(p, _)| *p == path).map(|(_, body)| body.as_str());
+            let (status, body) = match page {
+                Some(b) if b.starts_with('/') => (format!("301 Moved Permanently\r\nLocation: {here}{b}"), ""),
+                Some(b) => ("200 OK".into(), b),
+                None => ("404 Not Found".into(), "{}"),
+            };
+            write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        }
+    });
+    address
+}
+
+/// The hole of the review of 2026-12-25: a client's repository under another address than its line lost the rule `client`.
+#[test]
+fn a_clients_repository_keeps_its_rule_however_its_address_is_written_and_after_a_new_name() {
+    if !has_python() {
+        return;
+    }
+    let listing = r#"[{"full_name":"acme/customer","id":7},{"full_name":"acme/cards","id":8}]"#;
+    let api = forge_of(vec![
+        ("/user/repos", listing.into()),
+        ("/repos/acme/before", "/repositories/7".into()),
+        ("/repositories/7", r#"{"id":7}"#.into()),
+        ("/repos/acme/elsewhere", r#"{"id":99}"#.into()),
+        ("/api/v4/projects", r#"[{"path_with_namespace":"acme/customer","id":7}]"#.into()),
+        ("/api/v4/projects/acme%2Fbefore", "/api/v4/projects/7".into()),
+        ("/api/v4/projects/7", r#"{"id":7}"#.into()),
+    ]);
+    for (forge, address) in [
+        ("github.com", "https://github.com/acme/before"),
+        ("github.com", "https://github.com:443/acme/customer"),
+        ("github.com", "https://www.github.com/acme/customer.git/"),
+        ("github.com", "https://github.com//acme/./customer"),
+        ("gitlab.com", "https://gitlab.com/acme/before"),
+    ] {
+        let (ok, out) = repos(&format!("client-a={address}|client;mine=https://{forge}/acme/*|companion"), &api, &[]);
+        assert!(ok && !out.contains("\ncustomer\t"), "{address}: {out}");
+    }
+    // a line that is another repository's changes nothing
+    let (ok, out) = repos("x=https://github.com/acme/elsewhere|client;mine=https://github.com/acme/*|companion", &api, &[]);
+    assert!(ok && out.contains("\ncustomer\t"), "{out}");
+    // a client's repository the forge does not show: nothing opens; without that rule, the line only stays as it is
+    let (ok, out) = repos("client-a=https://github.com/acme/gone|client=claude;mine=https://github.com/acme/*|companion", &api, &["cards"]);
+    assert!(!ok && out.contains("does not show the repository of the client's line \"client-a\"") && !out.contains("tok-"), "{out}");
+    assert!(repos("old=https://github.com/acme/gone;mine=https://github.com/acme/*|companion", &api, &["cards"]).0);
+}
+
 /// code-start on a repository nobody listed: its account's rules; on a client's, asked by its other name: refused.
 #[test]
 fn a_session_starts_on_a_repository_of_an_opened_account() {
@@ -124,7 +181,7 @@ fn a_session_starts_on_a_repository_of_an_opened_account() {
         std::fs::write(
             at("docker"),
             format!(
-                "#!/bin/bash\necho \"$*\" >> {0}/calls\ncase \"$1\" in version) echo 27.0 ;; image) sed -n 's/^version = \"\\(.*\\)\"$/\\1/p' {1} | head -n 1 ;; info) echo 6442450944 ;; create) echo 0123456789abcdef ;; cp) cp -r \"${{2%/.}}/.\" {0}/copied/ ;; esac\n",
+                "#!/bin/bash\necho \"$*\" >> {0}/calls\ncase \"$1\" in version) echo 27.0 ;; image) sed -n 's/^version = \"\\(.*\\)\"$/\\1/p' {1} | head -n 1 ;; info) echo 6442450944 ;; volume) case \"$*\" in *code-account*) echo 1290270d-985b-401b-8511-7a96c5755dc3 ;; esac ;; create) echo 0123456789abcdef ;; cp) cp -r \"${{2%/.}}/.\" {0}/copied/ ;; esac\n",
                 t.path().display(),
                 concat!(env!("CARGO_MANIFEST_DIR"), "/packs/code/pack.toml")
             ),

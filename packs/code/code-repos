@@ -25,21 +25,49 @@ def die(message):
     sys.exit(f"code-repos: {message}")
 
 
+def api(host):
+    """Where this forge answers."""
+    if host == GITHUB:
+        return API or "https://api.github.com"
+    return (API or f"https://{host}") + "/api/v4"
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args):   # the token would follow it to another host
         return None
 
 
-def get(url, token):
+def ask(url, token):
+    """(status, answer, where it was moved)"""
     request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}", "User-Agent": "talixio-code", "Accept": "application/json"})
     host = urllib.parse.urlsplit(url).hostname
     try:
         with urllib.request.build_opener(NoRedirect).open(request, timeout=SECONDS) as answer:
-            return json.loads(answer.read(BYTES))
+            return 200, json.loads(answer.read(BYTES)), ""
     except urllib.error.HTTPError as e:
-        die(f"{host} answered {e.code} when asked for the repositories (is the git token still good there?): this is for the operator")
+        return e.code, None, e.headers.get("Location") or ""
     except (OSError, ValueError):
         die(f"{host} did not answer: try again later")
+
+
+def get(url, token):
+    status, answer, _ = ask(url, token)
+    if status != 200:
+        die(f"{urllib.parse.urlsplit(url).hostname} answered {status} when asked for the repositories (is the git token still good there?): this is for the operator")
+    return answer
+
+
+def identity(name, address):
+    """The forge's own number for a repository, which a new name does not change; None when the forge does not show it."""
+    host, _, path = same(address).partition("/")
+    ours = api(host)
+    url = f"{ours}/repos/{path}" if host == GITHUB else f"{ours}/projects/{urllib.parse.quote(path, safe='')}"
+    token = token_for(host, name)
+    status, answer, moved = ask(url, token)
+    # a renamed repository: the forge says where it is, on itself; the token follows nowhere else
+    if status in (301, 302, 307, 308) and moved.startswith(ours + "/"):
+        status, answer, _ = ask(moved, token)
+    return answer.get("id") if status == 200 and isinstance(answer, dict) else None
 
 
 def slug(repository):
@@ -48,33 +76,42 @@ def slug(repository):
 
 
 def same(address):
-    return re.sub(r"\.git$", "", address.rstrip("/")).lower()
+    """One form for the ways to write an address: letter case, .git, www., the usual port, // or /. in the path."""
+    parts = urllib.parse.urlsplit(address.lower())
+    path = [p for p in parts.path.split("/") if p not in ("", ".")]
+    return "/".join([host_of(address), *path]).removesuffix(".git")
 
 
-def token_for(host):
-    """The forge's token, as git_token in project.sh."""
+def host_of(address):
+    return urllib.parse.urlsplit(address.lower()).netloc.removesuffix(":443").removeprefix("www.")
+
+
+def token_for(host, project=""):
+    """The forge's token, or the project's own when it has one, as git_token in project.sh."""
     given = os.environ.get("CODE_GIT_TOKEN", "")
     if not given:
         die("no git token was given to this command (CODE_GIT_TOKEN): this is for the operator")
     if "=" not in given:
         return given
-    token = dict(item.partition("=")[::2] for item in given.split(";") if item).get(host)
+    tokens = dict(item.partition("=")[::2] for item in given.split(";") if item)
+    token = tokens.get(project) or tokens.get(host)
     return token or die(f"no git token for {host} in CODE_GIT_TOKEN, whose repositories are asked for: this is for the operator")
 
 
 def repositories(base):
-    """(name, address, last activity) of each repository right under this account."""
+    """(name, address, last activity, the forge's number) of each repository right under this account."""
     parts = urllib.parse.urlsplit(base)
-    token, account = token_for(parts.netloc), parts.path.strip("/").lower()
-    github = parts.netloc == GITHUB
+    host = host_of(base)
+    token, account = token_for(host), parts.path.strip("/").lower()
+    github = host == GITHUB
     if github:
-        ask = (API or "https://api.github.com") + f"/user/repos?sort=pushed&per_page={PAGE}&page="
+        listing = api(GITHUB) + f"/user/repos?sort=pushed&per_page={PAGE}&page="
     else:
-        ask = (API or f"https://{parts.netloc}") + f"/api/v4/projects?membership=true&archived=false&simple=true&order_by=last_activity_at&per_page={PAGE}&page="
+        listing = api(host) + f"/projects?membership=true&archived=false&simple=true&order_by=last_activity_at&per_page={PAGE}&page="
     for page in range(1, PAGES + 1):
-        found = get(ask + str(page), token)
+        found = get(listing + str(page), token)
         if not isinstance(found, list):
-            die(f"{parts.netloc} gave something else than a list of repositories")
+            die(f"{host} gave something else than a list of repositories")
         for item in found:
             path = str(item.get("full_name" if github else "path_with_namespace") or "")
             # an address of ours, from a path checked here: never one the forge's answer would name
@@ -82,19 +119,18 @@ def repositories(base):
                 continue
             owner, _, name = path.rpartition("/")
             if owner.lower() == account and slug(name):
-                yield slug(name), f"https://{parts.netloc}/{path}", str(item.get("pushed_at" if github else "last_activity_at") or "")[:20]
+                yield slug(name), f"https://{host}/{path}", str(item.get("pushed_at" if github else "last_activity_at") or "")[:20], item.get("id")
         if len(found) < PAGE:
             return
 
 
 def projects():
-    listed, accounts, known = [], [], set()
+    listed, accounts = [], []
     for line in filter(None, os.environ.get("CODE_PROJECTS", "").split(";")):
         name, _, rest = line.partition("=")
         address, _, rules = rest.partition("|")
         if "/*" not in address:
             listed.append((name, address, rules, ""))
-            known.add(same(address))
         elif not re.fullmatch(r"https://[a-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._-]+)+/\*", address):
             die(f"CODE_PROJECTS: \"{name}\" must be https://<forge>/<account>/*: this is for the operator")
         elif "worker" in rules.split("|"):
@@ -102,11 +138,28 @@ def projects():
         else:
             accounts.append((address[:-2], rules))
     yield from listed
-    for base, rules in accounts:
-        for name, address, at in repositories(base):
-            if same(address) not in known:   # its own line, and that line's rules, are the ones that count
-                known.add(same(address))
-                yield name, address, rules, at
+    found = [(rules, *repository) for base, rules in accounts for repository in repositories(base)]
+    known = own_lines(listed, found, {host_of(base) for base, _ in accounts})
+    for rules, name, address, at, number in found:
+        if known.isdisjoint({same(address), (host_of(address), number)}):   # its own line, and that line's rules, are the ones that count
+            known.add(same(address))
+            yield name, address, rules, at
+
+
+def own_lines(listed, found, forges):
+    """What tells the repositories that have a line of their own: their addresses, and the forge's number of those that no
+    address of the accounts matches: renamed since, or written in another way."""
+    known, shown = set(), {same(address) for _, _, address, _, _ in found}
+    for name, address, rules, _ in listed:
+        known.add(same(address))
+        if host_of(address) not in forges or same(address) in shown:
+            continue
+        number = identity(name, address)
+        if number is not None:
+            known.add((host_of(address), number))
+        elif any(rule.partition("=")[0] == "client" for rule in rules.split("|")):
+            die(f"CODE_PROJECTS: the forge does not show the repository of the client's line \"{name}\": it may have another name now, and would open with the account's rules. Correct or remove that line: this is for the operator")
+    return known
 
 
 def main():
