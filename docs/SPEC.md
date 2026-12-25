@@ -1748,7 +1748,8 @@ Demandé le 2026-11-20. Rien n'est codé.
       au-dessus, un prix inconnu, une région inconnue (AKI.IO hors `-tl5`, revendeur comme OpenRouter). Rien n'est alors remplacé,
       le journal le dit, et ce qui utilise le modèle échoue jusqu'au choix : mieux vaut un arrêt clair qu'une bascule subie.
     - L'alias ne change pas : les agents en cours continuent, sans redémarrage. Retour en arrière et autre choix sur la page « Modèles ».
-    - Sans inventaire : les dates du catalogue (`ends`), et toujours une question.
+    - Sans inventaire : les dates du catalogue (`ends`), et toujours une question. v0.65.1 : les anciens noms d'AKI.IO, sans
+      `-tl5`, y ont la date du modèle TL5 (déduit : AKI.IO ne l'écrit que pour les noms `-tl5`).
     - La même règle sert l'assistant (1.263.0). Elle est écrite dans l'inventaire ; chaque outil revérifie ce qu'il reçoit.
     - Écartés : changer de fournisseur tout seul (la clé, la région et le contrat changent) ; remplacer un modèle de plongement
       (tous les vecteurs seraient à recalculer) ; saisir l'adresse de l'inventaire dans l'interface (une clé y part).

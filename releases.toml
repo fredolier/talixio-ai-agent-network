@@ -7,6 +7,20 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.65.1"
+date = "2026-12-25"
+title = "Quatre modèles d'AKI.IO qui s'arrêtent en janvier sont signalés"
+summary = "GPT-OSS 120B, Mistral 4 119B, Qwen 3.8 27B et GLM 5.3 ont maintenant leur date de fin, même sans inventaire des modèles."
+
+[[release.changes]]
+kind = "correction"
+text = "GPT-OSS 120B, Mistral 4 119B et Qwen 3.8 27B s'arrêtent le 7 janvier 2027, GLM 5.3 le 15 janvier. S'ils sont utilisés, la flotte te demande par quoi les remplacer. Elle ne les remplace jamais sans ton accord."
+
+[[release.changes]]
+kind = "attention"
+text = "Si GLM 5.3 est le modèle du maître, choisis son remplaçant avant le 15 janvier, page « Modèles » : sans réponse, le maître s'arrête avec lui."
+
+[[release]]
 version = "0.65.0"
 date = "2026-12-25"
 title = "Un modèle qui s'arrête est remplacé avant de te bloquer"

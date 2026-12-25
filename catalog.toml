@@ -572,6 +572,8 @@ price_in = 0.33
 price_out = 0.44
 estimated = true
 
+# AKI.IO announces its end dates for the `-tl5` names (https://aki.io/models, read on 2026-12-25). A name without the suffix is
+# the former name of the TL5 model: it is taken to stop with it.
 [[model]]
 name = "GPT-OSS 120B"
 id = "gpt-oss-120b"
@@ -581,6 +583,8 @@ rank = 7
 price_in = 0.17
 price_out = 0.62
 estimated = true
+deprecated = true
+ends = "2027-01-07"
 
 [[model]]
 name = "Deepseek V4.1 Flash (14 December)"
@@ -625,6 +629,8 @@ rank = 9
 price_in = 1.12
 price_out = 3.93
 estimated = true
+deprecated = true
+ends = "2027-01-15"
 
 [[model]]
 name = "Mistral 4 119B"
@@ -635,6 +641,8 @@ rank = 8
 price_in = 0.22
 price_out = 0.67
 estimated = true
+deprecated = true
+ends = "2027-01-07"
 
 [[model]]
 name = "Gemma 4 26B"
@@ -655,6 +663,8 @@ rank = 6
 price_in = 0.17
 price_out = 0.73
 estimated = true
+deprecated = true
+ends = "2027-01-07"
 
 [[model]]
 name = "Kolibri 1 TL5"
