@@ -7,6 +7,20 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.72.1"
+date = "2026-12-25"
+title = "Aucune modification oubliée à l'envoi"
+summary = "Un défaut rare du travail des agents qui codent eux-mêmes est corrigé."
+
+[[release.changes]]
+kind = "correction"
+text = "Une modification faite par un agent qui code lui-même pouvait, rarement, manquer à la branche envoyée sans que ce soit dit : quand le fichier gardait la même taille."
+
+[[release.changes]]
+kind = "attention"
+text = "L'image des sessions est à reconstruire (`code-image`)."
+
+[[release]]
 version = "0.72.0"
 date = "2026-12-25"
 title = "Le service s'appelle talixio-fleet"
@@ -57,10 +71,6 @@ text = "Une session ne s'ouvre, et ne continue, que si le serveur de Claude conf
 [[release.changes]]
 kind = "sécurité"
 text = "Un dépôt de client garde sa règle `client` même après un changement de nom. Dans un dépôt qui n'est pas privé, la demande de fusion ne montre que le nom de la branche, plus la mission."
-
-[[release.changes]]
-kind = "correction"
-text = "Une modification faite par un agent qui code lui-même pouvait, rarement, manquer à la branche envoyée sans que ce soit dit : quand le fichier gardait la même taille."
 
 [[release.changes]]
 kind = "attention"
