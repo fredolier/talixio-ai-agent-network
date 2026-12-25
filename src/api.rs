@@ -64,6 +64,7 @@ pub async fn start_listener(
             .route("/api/releases", get(releases))
             .route("/api/update", get(update).post(update_ask))
             .route("/api/update/hold", post(update_hold))
+            .route("/api/update/check", post(update_check))
             .route("/api/models", get(models))
             .route("/api/roles", get(roles))
             .route("/api/catalogue", get(catalogue))
@@ -292,6 +293,14 @@ async fn update_ask(State(app): State<App>, headers: HeaderMap) -> Response {
 async fn update_hold(State(app): State<App>, headers: HeaderMap) -> Response {
     match authorize(&app, &headers, Scope::Approve) {
         Ok(caller) => changed(crate::update::hold(&app.node, &caller.name)),
+        Err(denied) => denied,
+    }
+}
+
+/// Looks for a new version now. No body is read either.
+async fn update_check(State(app): State<App>, headers: HeaderMap) -> Response {
+    match authorize(&app, &headers, Scope::Approve) {
+        Ok(caller) => changed(crate::update::check(&app.node, &caller.name)),
         Err(denied) => denied,
     }
 }

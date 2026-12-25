@@ -22,6 +22,7 @@ SETUP="${FLEET_SETUP:-/root/fleet-setup}"
 EXE="${FLEET_APP:-/opt/talixio}/talixio-agent"
 WANTED="${FLEET_HOME:-/var/lib/talixio}/.talixio/update-wanted"   # the same paths in talixio-fleet-update.path and src/update.rs
 HOLD="${FLEET_HOME:-/var/lib/talixio}/.talixio/update-hold"
+CHECK="${FLEET_HOME:-/var/lib/talixio}/.talixio/update-check"   # only look: what the hourly timer does, now
 NOTICE_S="${FLEET_NOTICE_S:-86400}"   # between the announcement and the installation, in mode « auto »
 STATUS="${FLEET_STATUS:-/var/lib/talixio-fleet/update.json}"
 URL="${FLEET_URL:-https://127.0.0.1:7700}"
@@ -96,12 +97,14 @@ turn() {   # turn <button|auto|off>
         rm -f "$MODE" "$STATUS" "$SEEN"
         take_request "$WANTED" || true
         take_request "$HOLD" || true
+        take_request "$CHECK" || true
         echo "ok: off. By hand: sudo fleet-update"
         return 0
     fi
     [ -x "$EXE" ] || die "no master on this machine"
     take_request "$WANTED" || true   # one left from before does not count
     take_request "$HOLD" || true
+    take_request "$CHECK" || true
     [ -z "$BLOCKED" ] || die "$BLOCKED"
     echo "$1" > "$MODE"
     status mode="$1"
@@ -160,6 +163,7 @@ run() {   # by systemd: something was asked, or it is time to look
     if take_request "$WANTED"; then asked=1; fi
     # a stop counts even when it cannot be erased
     if as_account test -e "$HOLD" || as_account test -L "$HOLD"; then held=1; take_request "$HOLD" || true; fi
+    take_request "$CHECK" || true
     mode="$(cat "$MODE" 2>/dev/null || true)"
     [ "$mode" = button ] || [ "$mode" = auto ] || exit 0
     # a burst of requests stops the watch (the service's start limit): the hourly look starts it again

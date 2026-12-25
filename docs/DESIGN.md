@@ -860,7 +860,7 @@ something is at work.
 **Updates without a terminal** (Decision 89, 0.66.0). Off until the person runs `fleet-auto button` or `fleet-auto auto` as root.
 The master still cannot install anything: `POST /api/update` drops an empty file in its state directory, which a systemd path
 unit watches as root. `fleet-auto.sh` then runs `fleet-update.sh`: the latest published release, checksum verified, same
-transaction. Nothing is read from the request. An hourly timer looks for a new version, and in `auto` installs it when no
+transaction. Nothing is read from the request. An hourly timer (or `POST /api/update/check`, 0.73.0) looks for a new version, and in `auto` installs it when no
 mission runs and no agent is at work, a day after announcing it (Decision 90, 0.67.0). A version that failed, or that the person went back from, is only tried again on request.
 Root writes the outcome outside the state directory; `GET /api/update` serves it, bounded and cleaned (`src/update.rs`).
 The checksum comes with the release, which is not signed: whoever holds the GitHub account can publish. The day's notice answers
@@ -899,6 +899,7 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | GET | `/api/releases` | Running version and release notes. |
 | GET, POST | `/api/update` | The mode of updates without a terminal, the published version when newer, and how the last update went (scope `read`); asks the machine for the latest version, without any parameter (scope `approve`; refused when off, already asked or running, or while a mission runs). |
 | POST | `/api/update/hold` | Stops the version that `auto` announced from being installed by itself, without any parameter (scope `approve`; refused when nothing is planned). |
+| POST | `/api/update/check` | Looks for a new version now instead of within the hour, without any parameter (scope `approve`; refused while an update runs or less than five minutes after the last look). |
 | GET, POST | `/api/sessions` | The open code sessions, with their project, branch and address in the Claude app (scope `read`); opens one: `project`, and if wanted `name`, `branch` (where it starts), `task` (scope `message`). 400 with the command's own reason when refused. |
 | GET | `/api/sessions/projects` | The projects a session can be opened on, with their rules, those of a whole account included (scope `read`). |
 | POST | `/api/sessions/{id}/stop` | Ends an open session once its work is pushed (scope `message`). |
@@ -1042,6 +1043,7 @@ reviewer's.
 | 52 | Companions, replies typed into a live session, one git token per project or forge (by the author) | 8: 2 high, 4 medium, 2 low | 6 fixed by design and tested; 2 residual, stated in the pack's guide (notes a misled session wrote are read by the next one; the person's full sign-in stays in an open container for days) |
 | 53 | One Claude sign-in for every open session, a whole account in one line, sessions opened and stopped through the API (by the author, then reviewed by another session, which replayed the attacks) | 16: 4 high, 8 medium, 3 low, 1 info | 13 fixed and tested (whose sign-in it is, asked from Claude's server before and during a session, against an account noted out of the sessions' reach; a client's repository known by the forge's number for it; what was asked is never shown on a repository that is not private; four fixed commands, checked arguments, scopes); 3 residual, stated in the pack's guide (a misled session holds a sign-in that all the others share; a client's repository that nobody wrote down would be opened; package registries also take publications) |
 | 54 | The service renamed on an installed master, and `fleet-update --to`, `--sha256`, `--when-idle` (by the author, then reviewed by another session) | 7: 1 high, 4 medium, 2 low | fixed and tested (another program's unit is never stopped, removed or overwritten; never two masters, whenever the update stops; only the checksum asked for is installed; an older version is not installed this way; the person's own settings follow the service). Residual: a package older than 0.72.0 installed by hand over this one runs a second master until the next update or removal |
+| 55 | `POST /api/update/check` (by the author) | 3 low | fixed and tested: it goes through the hourly look, so it installs nothing more; five minutes apart, so that it uses up neither systemd's starts nor GitHub's questions; a date in the future does not close it |
 
 Findings knowingly left open:
 
