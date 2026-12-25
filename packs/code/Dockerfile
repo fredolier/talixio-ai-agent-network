@@ -10,9 +10,9 @@ RUN apt-get update \
  && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "playwright@${PLAYWRIGHT_VERSION}" \
  && npm cache clean --force \
  && useradd --uid 65532 --create-home --home-dir /home/agent agent \
- && mkdir -p /run/talixio /work /etc/claude-code /home/agent/.claude \
- && chown agent:agent /home/agent/.claude \
- && chmod 700 /home/agent/.claude \
+ && mkdir -p /run/talixio /work /etc/claude-code /home/agent/.claude /home/agent/.signin \
+ && chown agent:agent /home/agent/.claude /home/agent/.signin \
+ && chmod 700 /home/agent/.claude /home/agent/.signin \
  && chmod 700 /run/talixio \
  && chmod 755 /work
 COPY managed-settings.json /etc/claude-code/managed-settings.json

@@ -15,8 +15,13 @@ echo "$*" >> {log}
 case "$1" in
   version) echo 27.0 ;;
   image) sed -n 's/^version = "\(.*\)"$/\1/p' {pack} | head -n 1 ;;
-  volume) [ -f {signed} ] ;;
-  ps) case "$*" in *code-live=*exited*) echo c-old ;; *code-live=*) cat {live} 2>/dev/null ;; *code-project=*) i=0; while [ $i -lt {n} ]; do i=$((i+1)); echo c$i; done ;; esac ;;
+  volume) case "$2 $*" in
+      inspect*) [ -f {signed} ] ;;
+      ls*) cat {volumes} 2>/dev/null || true ;;
+    esac ;;
+  info) echo "${{MEMORY_BYTES:-6442450944}}" ;;
+  run) exit "$(cat {moves} 2>/dev/null || echo 0)" ;;
+  ps) case "$*" in *volume=*) cat {holder} 2>/dev/null || true ;; *code-branch=*exited*) echo c-old ;; *code-branch=*running*) cat {live} 2>/dev/null || true ;; *code-companion*) cat {open} 2>/dev/null || true ;; *code-project=*) i=0; while [ $i -lt {n} ]; do i=$((i+1)); echo c$i; done ;; esac ;;
   create) echo 0123456789abcdef ;;
   cp) cp -r "${{2%/.}}/." {copied}/ ;;
   inspect) [ -f {state} ] || exit 1; n=$(wc -l < {calls_inspect} 2>/dev/null || echo 0); echo x >> {calls_inspect}; sed -n "$((n+1))p" {state} | grep . || tail -n 1 {state} ;;
@@ -32,6 +37,10 @@ esac
         state = dir.join("state").display(),
         calls_inspect = dir.join("inspected").display(),
         signed = dir.join("signed-in").display(),
+        volumes = dir.join("volumes").display(),
+        moves = dir.join("moves").display(),
+        holder = dir.join("holder").display(),
+        open = dir.join("open").display(),
         live = dir.join("live-running").display(),
         built = dir.join("built").display()
     );
@@ -145,11 +154,11 @@ fn the_operators_rules_per_project_hold_before_any_container() {
 }
 
 #[test]
-fn a_live_session_needs_the_owners_mark_their_sign_in_and_a_list_of_hosts() {
+fn a_live_session_needs_the_owners_mark_and_their_sign_in_and_always_has_a_list_of_hosts() {
     if Command::new("bash").arg("--version").output().is_err() {
         return;
     }
-    const HOSTS: &[(&str, &str)] = &[("CODE_EGRESS_HOSTS", "registry.npmjs.org")];
+    const HOSTS: &[(&str, &str)] = &[("CODE_EGRESS_HOSTS", "packages.example.org")];
     let site = "site=https://github.com/acme/site|live=45";
     let made = |dir: &Path| calls(dir).lines().any(|l| l.starts_with("create"));
     let fresh = |signed_in: bool| {
@@ -167,7 +176,18 @@ fn a_live_session_needs_the_owners_mark_their_sign_in_and_a_list_of_hosts() {
     assert!(ok && out.contains("under the name \"Fleet: site, export-") && out.contains("after 45 minutes"), "{out}");
     let env = std::fs::read_to_string(t.path().join("copied/session.env")).unwrap();
     assert!(env.contains("CODE_LIVE=45\n") && env.contains("CLAUDE_CODE_OAUTH_TOKEN=\n") && !env.contains("secret-claude"), "{env}");
-    assert!(calls(t.path()).contains("--mount type=volume,src=talixio-code-login-site,dst=/home/agent/.claude --label talixio.code-live=site"), "{}", calls(t.path()));
+    assert!(calls(t.path()).contains("--mount type=volume,src=talixio-code-login,dst=/home/agent/.signin --label talixio.code-live=site"), "{}", calls(t.path()));
+    assert!(!calls(t.path()).contains("dst=/home/agent/.claude"), "it remembers nothing: {}", calls(t.path()));
+
+    // never on an open network, even when the operator gave no list: what a project's tools need, and not the forge's own address
+    for (given, theirs) in [(HOSTS, true), (&[][..], false)] {
+        let t = fresh(true);
+        let (ok, out) = start_with(t.path(), site, "site", &["live"], given);
+        let env = std::fs::read_to_string(t.path().join("copied/session.env")).unwrap_or_default();
+        let hosts: Vec<&str> = env.lines().find_map(|l| l.strip_prefix("CODE_EGRESS_HOSTS=")).unwrap_or_default().split(',').collect();
+        assert!(ok && hosts.contains(&"registry.npmjs.org") && !hosts.contains(&"github.com") && hosts.contains(&"packages.example.org") == theirs, "{out}\n{env}");
+        assert!(calls(t.path()).contains("--cap-add=NET_ADMIN"));
+    }
 
     // the same project without the word: an ordinary session, without the sign-in
     let t = fresh(true);
@@ -179,8 +199,7 @@ fn a_live_session_needs_the_owners_mark_their_sign_in_and_a_list_of_hosts() {
     for (signed_in, projects, more, hosts, why) in [
         (true, "site=https://github.com/acme/site", "live", HOSTS, "not marked live"),
         (true, "site=https://github.com/acme/site|live|client", "live", HOSTS, "belongs to a client"),
-        (true, site, "live", &[][..], "CODE_EGRESS_HOSTS"),
-        (false, site, "live", HOSTS, "fleet-live-login.sh site"),
+        (false, site, "live", HOSTS, "fleet-live-login.sh there, once for all projects"),
         (true, site, "alive", HOSTS, "usage"),
         (true, "site=https://github.com/acme/site|live=0", "live", HOSTS, "not a project rule"),
     ] {
@@ -188,12 +207,6 @@ fn a_live_session_needs_the_owners_mark_their_sign_in_and_a_list_of_hosts() {
         let (ok, out) = start_with(t.path(), projects, "site", &[more], hosts);
         assert!(!ok && out.contains(why) && !made(t.path()), "{projects} {more}: {out}");
     }
-
-    // a second live session on the same sign-in
-    let t = fresh(true);
-    std::fs::write(t.path().join("live-running"), "c1\n").unwrap();
-    let (ok, out) = start_with(t.path(), site, "site", &["live"], HOSTS);
-    assert!(!ok && out.contains("a live session already runs") && !made(t.path()), "{out}");
 }
 
 fn wait(dir: &Path, id: &str) -> (bool, String) {
@@ -294,32 +307,78 @@ fn a_forge_receives_its_own_token_and_never_another_ones() {
 }
 
 #[test]
-fn a_companion_is_the_only_live_session_of_its_project_and_has_no_time_limit() {
-    let projects = "cards=https://github.com/acme/cards|companion|live=45";
+fn a_project_has_as_many_open_sessions_as_the_machine_holds_each_with_its_own_memory() {
+    let projects = "cards=https://github.com/acme/cards|companion|live=45|base=release";
     let hosts = [("CODE_EGRESS_HOSTS", "registry.npmjs.org"), ("CODE_MAX_PARALLEL", "1")];
-    let go = |topic: &str, more: &[&str], projects: &str| {
+    let go = |topic: &str, more: &[&str], projects: &str, files: &[(&str, &str)]| {
         let t = tempfile::tempdir().unwrap();
         fake_docker(t.path(), 0);
         std::fs::write(t.path().join("signed-in"), "").unwrap();
+        for (name, text) in files {
+            std::fs::write(t.path().join(name), text).unwrap();
+        }
         let (ok, out) = start_on(t.path(), projects, "cards", topic, more, &hosts);
         let env = std::fs::read_to_string(t.path().join("copied/session.env")).unwrap_or_default();
         (ok, out, env, calls(t.path()))
     };
-    let (ok, out, env, calls) = go("companion", &["live"], projects);
+    let made = |calls: &str| calls.lines().any(|l| l.starts_with("create"));
+    let (ok, out, env, calls) = go("companion", &["live"], projects, &[]);
     assert!(ok && out.contains("branch fleet/companion, open until the person ends it") && !out.contains("without a message"), "{out}");
     assert!(env.contains("CODE_COMPANION=1\n") && env.contains("CODE_LIVE=0\n") && env.contains("CODE_MAX_MINUTES=0\n") && env.contains("CODE_BRANCH=fleet/companion\n") && !env.contains("secret-claude"), "{env}");
-    // counted apart, and the one before is cleared away
+    // counted apart, the one before is cleared away, and its memory is where the first companions had it
     assert!(calls.contains("--label talixio.code-companion=cards") && calls.contains("rm --force c-old"), "{calls}");
+    assert!(calls.contains("src=talixio-code-login,dst=/home/agent/.signin") && calls.contains("src=talixio-code-login-cards,dst=/home/agent/.claude"), "{calls}");
 
-    // another live session there would clean its memory away
-    let (ok, out, ..) = go("export", &["live"], projects);
-    assert!(!ok && out.contains("has a companion"), "{out}");
-    // an ordinary session goes on beside it, with its time limit
-    let (ok, out, env, calls) = go("export", &[], projects);
-    assert!(ok && env.contains("CODE_MAX_MINUTES=120\n") && !env.contains("CODE_COMPANION") && !calls.contains("label talixio.code-companion=cards"), "{out}");
+    // another one beside it: its own branch and its own memory, from the branch asked for
+    let (ok, out, env, calls) = go("export", &["live", "feature/csv"], projects, &[]);
+    assert!(ok && env.contains("CODE_BRANCH=fleet/export\n") && env.contains("CODE_FROM=feature/csv\n") && env.contains("CODE_CONTINUE=0\n"), "{out}\n{env}");
+    assert!(calls.contains("src=talixio-code-memory-cards.export,dst=/home/agent/.claude"), "{calls}");
+    // a branch an earlier session pushed goes on as one that stays open
+    let (ok, out, env, _) = go("fleet/export-20261218-0930", &["live"], projects, &[]);
+    assert!(ok && env.contains("CODE_BRANCH=fleet/export-20261218-0930\n") && env.contains("CODE_COMPANION=1\n"), "{out}");
+    let (ok, out, _, calls) = go("export", &["live", "--upload-pack=x"], projects, &[]);
+    assert!(!ok && out.contains("is not a branch name") && !made(&calls), "{out}");
+
+    // the same name twice: the one that runs is the answer, nothing is started
+    let (ok, out, _, calls) = go("export", &["live"], projects, &[("live-running", "cs-0123456789ab\n")]);
+    assert!(ok && out.contains("session cs-0123456789ab already runs on project cards, branch fleet/export:") && !made(&calls), "{out}");
+    // 6 GiB: five, not six
+    let (ok, out, ..) = go("export", &["live"], projects, &[("open", "a\nb\nc\nd\n")]);
+    assert!(ok, "{out}");
+    let (ok, out, _, calls) = go("export", &["live"], projects, &[("open", "a\nb\nc\nd\ne\n")]);
+    assert!(!ok && out.contains("5 sessions are already open") && out.contains("code-stop") && !made(&calls), "{out}");
+
+    // an ordinary session goes on beside them, with its time limit and no memory of theirs
+    let (ok, out, env, calls) = go("export", &[], projects, &[]);
+    assert!(ok && env.contains("CODE_MAX_MINUTES=120\n") && !env.contains("CODE_COMPANION") && !calls.contains("label talixio.code-companion=cards") && !calls.contains("--mount"), "{out}");
     // a client's code: never
-    let (ok, out, ..) = go("companion", &["live"], "cards=https://github.com/acme/cards|companion|client=claude");
+    let (ok, out, ..) = go("companion", &["live"], "cards=https://github.com/acme/cards|companion|client=claude", &[]);
     assert!(!ok && out.contains("belongs to a client"), "{out}");
+}
+
+#[test]
+fn a_sign_in_made_for_one_project_becomes_everybodys_and_is_never_copied_while_it_is_used() {
+    let go = |files: &[(&str, &str)]| {
+        let t = tempfile::tempdir().unwrap();
+        fake_docker(t.path(), 0);
+        for (name, text) in files {
+            std::fs::write(t.path().join(name), text).unwrap();
+        }
+        let (ok, out) = start_on(t.path(), "cards=https://github.com/acme/cards|companion", "cards", "export", &["live"], &[]);
+        (ok, out, calls(t.path()))
+    };
+    // a volume of another name is not one of ours
+    let (ok, out, calls) = go(&[("volumes", "somebody-elses\ntalixio-code-login-demo\n")]);
+    assert!(ok && out.contains("now serves every project"), "{out}");
+    assert!(calls.contains("volume create --label talixio.code-login=shared talixio-code-login") && calls.contains("run --rm --network none --cap-drop=ALL") && calls.contains("src=talixio-code-login-demo,dst=/home/agent/.claude"), "{calls}");
+    assert!(!calls.contains("src=somebody-elses"), "{calls}");
+
+    // a session started by an earlier version still uses it: which one to stop
+    let (ok, out, calls) = go(&[("volumes", "talixio-code-login-demo\n"), ("holder", "cs-0123456789ab\n")]);
+    assert!(!ok && out.contains("code-stop cs-0123456789ab") && !calls.contains("volume create") && !calls.contains("\ncreate"), "{out}\n{calls}");
+    // no sign-in in it: the volume made for it goes away again
+    let (ok, out, calls) = go(&[("volumes", "talixio-code-login-demo\n"), ("moves", "1")]);
+    assert!(!ok && out.contains("fleet-live-login.sh") && calls.contains("volume rm talixio-code-login"), "{out}\n{calls}");
 }
 
 /// A name that would be SQL or an option is refused before anything starts.

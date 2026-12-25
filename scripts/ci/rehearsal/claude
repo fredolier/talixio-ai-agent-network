@@ -1,0 +1,26 @@
+#!/bin/bash
+# stand-in for Claude Code in the rehearsal, in the sessions' image
+case "$*" in
+    "auth status"*)   # signed in when the shared sign-in is where Claude Code reads it
+        [ -f "${CLAUDE_SECURESTORAGE_CONFIG_DIR:-/none}/.credentials.json" ] && method=claude.ai || method=none
+        echo "{ \"authMethod\": \"$method\" }"; exit 0 ;;
+esac
+note() { echo "$2" > "$1" && git add "$1" && git -c user.name="Stand-in" -c user.email=stand-in@rehearsal.invalid commit -qm "$3"; }
+if [ "${1:-}" != --remote-control ] && [ "${1:-}" != --resume ]; then
+    # `claude -p`: reads the brief, commits HELLO.md, answers with the last line of its stream
+    cat > /dev/null
+    note HELLO.md "hello from the rehearsal" "Add HELLO.md"
+    printf '{"type":"result","is_error":false,"num_turns":1,"duration_ms":1200,"total_cost_usd":0,"result":"Added HELLO.md at the root."}\n'
+    exit 0
+fi
+# a live session: its address on the screen, a commit, its hooks' files, a conversation in its own folder, then it waits
+talk=1290270d-985b-401b-8511-7a96c5755dc3
+talks="$CLAUDE_CONFIG_DIR/projects/$(pwd | tr -c 'A-Za-z0-9\n' -)"
+echo '{"prompt":"brief"}' > "$HOME/live/asked"
+[ "$1" = --resume ] && what="taken up" || what="new"
+printf 'https://claude.ai/code/session_%s\n' "$(git branch --show-current | tr -dc 'A-Za-z0-9')"
+sleep 1
+note "note-$RANDOM.md" "$what" "A conversation: $what, $(ls "$talks" 2>/dev/null | wc -l) kept"
+mkdir -p "$talks" && echo talk > "$talks/$talk.jsonl"
+printf '{"session_id":"%s","last_assistant_message":"Here."}' "$talk" > "$HOME/live/stop.tmp" && mv "$HOME/live/stop.tmp" "$HOME/live/stop.json"
+exec sleep 3600

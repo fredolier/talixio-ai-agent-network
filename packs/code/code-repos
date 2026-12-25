@@ -1,0 +1,133 @@
+#!/usr/bin/python3 -I
+"""Lists the projects sessions may work on: the operator's list (CODE_PROJECTS), then every repository of the accounts it
+opens (a line name=https://<forge>/<account>/*|rules), asked from the forge with the git token of that forge. Reads only.
+Usage: code-repos          one project per line: name, address, rules, last activity, between tabs
+       code-repos <name>   the one of that name, as a line of CODE_PROJECTS (code-start asks this)"""
+import difflib
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+PAGE = 100       # repositories per page: the most both forges give
+PAGES = 10       # pages read per account
+SECONDS = 20
+BYTES = 8 * 1024 * 1024
+NEAR = 4         # names proposed when none fits
+GITHUB = "github.com"
+API = os.environ.get("TALIXIO_CODE_FORGE_API", "")   # tests only: the master never passes this variable to a command
+
+
+def die(message):
+    sys.exit(f"code-repos: {message}")
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):   # the token would follow it to another host
+        return None
+
+
+def get(url, token):
+    request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}", "User-Agent": "talixio-code", "Accept": "application/json"})
+    host = urllib.parse.urlsplit(url).hostname
+    try:
+        with urllib.request.build_opener(NoRedirect).open(request, timeout=SECONDS) as answer:
+            return json.loads(answer.read(BYTES))
+    except urllib.error.HTTPError as e:
+        die(f"{host} answered {e.code} when asked for the repositories (is the git token still good there?): this is for the operator")
+    except (OSError, ValueError):
+        die(f"{host} did not answer: try again later")
+
+
+def slug(repository):
+    """A project's name, from its repository's: what the commands of this pack take as one."""
+    return re.sub(r"[^a-z0-9_-]+", "-", repository.lower()).strip("-_")[:40]
+
+
+def same(address):
+    return re.sub(r"\.git$", "", address.rstrip("/")).lower()
+
+
+def token_for(host):
+    """The forge's token, as git_token in project.sh."""
+    given = os.environ.get("CODE_GIT_TOKEN", "")
+    if not given:
+        die("no git token was given to this command (CODE_GIT_TOKEN): this is for the operator")
+    if "=" not in given:
+        return given
+    token = dict(item.partition("=")[::2] for item in given.split(";") if item).get(host)
+    return token or die(f"no git token for {host} in CODE_GIT_TOKEN, whose repositories are asked for: this is for the operator")
+
+
+def repositories(base):
+    """(name, address, last activity) of each repository right under this account."""
+    parts = urllib.parse.urlsplit(base)
+    token, account = token_for(parts.netloc), parts.path.strip("/").lower()
+    github = parts.netloc == GITHUB
+    if github:
+        ask = (API or "https://api.github.com") + f"/user/repos?sort=pushed&per_page={PAGE}&page="
+    else:
+        ask = (API or f"https://{parts.netloc}") + f"/api/v4/projects?membership=true&archived=false&simple=true&order_by=last_activity_at&per_page={PAGE}&page="
+    for page in range(1, PAGES + 1):
+        found = get(ask + str(page), token)
+        if not isinstance(found, list):
+            die(f"{parts.netloc} gave something else than a list of repositories")
+        for item in found:
+            path = str(item.get("full_name" if github else "path_with_namespace") or "")
+            # an address of ours, from a path checked here: never one the forge's answer would name
+            if not re.fullmatch(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+", path) or item.get("archived"):
+                continue
+            owner, _, name = path.rpartition("/")
+            if owner.lower() == account and slug(name):
+                yield slug(name), f"https://{parts.netloc}/{path}", str(item.get("pushed_at" if github else "last_activity_at") or "")[:20]
+        if len(found) < PAGE:
+            return
+
+
+def projects():
+    listed, accounts, known = [], [], set()
+    for line in filter(None, os.environ.get("CODE_PROJECTS", "").split(";")):
+        name, _, rest = line.partition("=")
+        address, _, rules = rest.partition("|")
+        if "/*" not in address:
+            listed.append((name, address, rules, ""))
+            known.add(same(address))
+        elif not re.fullmatch(r"https://[a-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._-]+)+/\*", address):
+            die(f"CODE_PROJECTS: \"{name}\" must be https://<forge>/<account>/*: this is for the operator")
+        elif "worker" in rules.split("|"):
+            die(f"CODE_PROJECTS: \"{name}\": the rule worker is given project by project, never to a whole account: this is for the operator")
+        else:
+            accounts.append((address[:-2], rules))
+    yield from listed
+    for base, rules in accounts:
+        for name, address, at in repositories(base):
+            if same(address) not in known:   # its own line, and that line's rules, are the ones that count
+                known.add(same(address))
+                yield name, address, rules, at
+
+
+def main():
+    if not os.environ.get("TALIXIO_AGENT", "").startswith("/"):
+        die("this command is run by an agent of a Talixio Agent Network, not by hand")
+    if len(sys.argv) > 2:
+        die("usage: code-repos [name]")
+    every = list(projects())
+    if len(sys.argv) == 1:
+        print("\n".join("\t".join(p) for p in every))
+        return
+    wanted = slug(sys.argv[1])
+    fits = [p for p in every if p[0] == wanted] or [p for p in every if slug(same(p[1]).rsplit("/", 1)[-1]) == wanted]
+    if len(fits) > 1:
+        die(f"several repositories are called \"{wanted}\": {', '.join(p[1] for p in fits[:NEAR])}. The operator names one in CODE_PROJECTS")
+    if not fits:
+        names = [p[0] for p in every]
+        near = [n for n in names if wanted in n or n in wanted][:NEAR] or difflib.get_close_matches(wanted, names, NEAR, 0.6)
+        die(f"no project \"{wanted}\"" + (f"; close to it: {', '.join(near)}" if near else " among the operator's (code-repos lists them)"))
+    name, address, rules, _ = fits[0]
+    print(f"{name}={address}" + (f"|{rules}" if rules else ""))
+
+
+main()

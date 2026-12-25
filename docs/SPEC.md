@@ -1827,6 +1827,23 @@ Demandé le 2026-11-20. Rien n'est codé.
     - PostgreSQL dans l'image (paquet Debian) : le premier projet ne pouvait pas passer ses tests sans base. `postgres-start` la
       lance sans droits, sans mot de passe, sur la boucle locale du conteneur ; elle part avec lui.
     - Revue de sécurité : cinquante-deuxième passe, section 7.
+93. **Une session à la demande, sans aucun geste par projet** (2026-12-25, v0.71.0, paquet `code` v21). Demandé par Fred après le
+    premier essai du compagnon, réussi mais trop manuel : dire « lance-moi une session pour tel projet », en remote, autant qu'il
+    en veut, plusieurs par projet, sans clavier ni connexion.
+    - Une seule connexion Claude pour toutes les sessions `live` (volume `talixio-code-login`), au lieu d'une par projet. Celle
+      déjà faite pour un projet y est déplacée toute seule.
+    - Une ligne `nom=https://<forge>/<compte>/*|companion|pr=draft` ouvre tous les dépôts où le jeton peut écrire. Un dépôt qui a sa
+      propre ligne en garde les règles. `worker` est refusé sur un compte entier.
+    - Règle `companion` : autant de sessions ouvertes que voulu, chacune avec son nom, sa branche `fleet/<nom>`, sa conversation, et
+      une branche de départ au choix. Plafond : la mémoire de la machine, moins un gigaoctet.
+    - `code-stop` arrête une session depuis la flotte (manque dit en décision 92) ; `code-repos` liste les projets.
+    - `/api/sessions` : lister, lancer et arrêter sans modèle, donc tout de suite et sans jetons, avec les secrets du rôle `code/lead`.
+    - Registres de paquets habituels ajoutés d'office aux sessions `live` ; la forge jamais.
+    - Écartés : copier la connexion dans chaque session (la première qui la renouvelle rend les copies fausses) ; passer par le
+      modèle du maître (dix à trente secondes et une erreur possible pour un ordre simple) ; ouvrir GitHub aux sessions.
+    - Limites : pas essayé avec un vrai compte à plusieurs sessions ; pas de relance seule après un redémarrage ; la connexion se
+      refait dans un terminal quand elle expire ; une seule machine de sessions (répartition : après, dit par Fred).
+    - Revue de sécurité : cinquante-troisième passe, section 7.
 
 ## 5. Architecture
 
@@ -2101,6 +2118,23 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 | AH13 | Basse | Un maître qui se tait après le premier contrôle était mis à jour à l'aveugle. | ✅ Refusé quand personne ne regarde. Test. |
 | AH14 | Basse | Une version publiée entre les deux lectures faisait passer une réussite pour un échec. | ✅ La version choisie est celle qui est installée (`--only`). |
 | AH15 | Basse | Un texte du maître dans le journal faisait passer un échec pour « occupé », donc retenté chaque heure. | ✅ Dit par un fichier de root, plus par le journal. Test. |
+
+### Cinquante-troisième passe (2026-12-25) : une connexion pour tous, un compte entier, les sessions par l'API (décision 93)
+
+Passe de l'auteur ; une relecture par une autre session reste à faire. Hypothèses : une session est retournée par ce qu'elle lit ; un jeton de l'API a fui.
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| AL1 | Haute | Une session retournée tient la connexion Claude commune : elle peut dépenser le forfait, lire les autres conversations du compte, l'abîmer pour toutes. | 📌 Prix du choix de Fred (zéro geste par projet), dit dans le guide. Bornée : liste d'hôtes toujours posée, connecteurs et messages entre sessions coupés, jamais pour un projet `client`. `--forget` puis déconnexion du compte y met fin. |
+| AL2 | Haute | Le volume commun servirait à passer un crochet, un réglage ou des notes d'un projet à l'autre. | ✅ Seule la connexion y est ; `live.sh` en retire tout autre fichier à chaque départ ; conversation et notes restent dans le volume de la session. Test. |
+| AL3 | Haute | Un compte entier ouvre aussi les dépôts de clients. | ✅ La ligne d'un dépôt passe avant celle du compte, par son adresse, quel que soit le nom demandé. Test. 📌 Un dépôt de client sans ligne serait ouvert : dit dans le guide et dans `fleet.env.example`. |
+| AL4 | Moyenne | `worker` sur un compte entier laisserait un agent porter le code d'un projet dans un autre. | ✅ Refusé. Test. |
+| AL5 | Moyenne | Un seul jeton git pour tout : pris sur la machine, il écrit partout. | ✅ Il n'est jamais à portée de Claude Code (root seul) et ne pousse que `fleet/*`. 📌 Jeton limité et branches principales protégées : conseillés dans le guide. |
+| AL6 | Moyenne | `POST /api/sessions` lancerait autre chose, ou glisserait une option. | ✅ Quatre commandes fixes, noms et branches contrôlés, mission en fichier privé effacé après, longueur bornée. Tests. |
+| AL7 | Moyenne | Un jeton de lecture ouvrirait des sessions. | ✅ Portée `message` exigée pour lancer et arrêter. Test avec un vrai maître. |
+| AL8 | Moyenne | Un message d'erreur de la commande rendrait un secret. | ✅ Même masquage que l'outil des agents ; seule la dernière ligne sort. Test. |
+| AL9 | Basse | Trop de sessions ouvertes rempliraient la machine. | ✅ Plafond selon sa mémoire. Test. |
+| AL10 | Basse | Le nom d'un dépôt ou d'une branche rendu par la forge serait lu comme une option ou une ligne de plus. | ✅ Formes strictes, le reste est écarté. Test. |
 
 ### Cinquante-deuxième passe (2026-12-25) : le compagnon d'un projet et les jetons par forge (décision 92)
 

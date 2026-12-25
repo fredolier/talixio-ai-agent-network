@@ -223,7 +223,7 @@ On the master's interface, **Secrets**, for `code/code-start` (and the ssh ones 
 | `CODE_SSH_HOSTKEY` | the `ssh-ed25519 AAAA…` line from `ssh-keyscan` |
 | `CODE_GIT_TOKEN` | the branch-only git token, or a list `github.com=<token>;gitlab.com=<token>;<project>=<token>` |
 | `CODE_CLAUDE_TOKEN` | the `claude setup-token` token |
-| `CODE_PROJECTS` | `demo=https://github.com/owner/demo;site=https://github.com/owner/site`; a project may add rules: `\|client` (a client's code: refused, unless `\|client=claude`), `\|europe` (never to Claude Code), `\|ask=N` (minutes a question waits for you), `\|max=N`, `\|live` (sessions you talk to from the Claude app), `\|companion` (one that stays open), `\|base=<branch>`, `\|pr=draft`, `\|gitlab` (see the code pack's guide) |
+| `CODE_PROJECTS` | `demo=https://github.com/owner/demo;site=https://github.com/owner/site`; a project may add rules: `\|client` (a client's code: refused, unless `\|client=claude`), `\|europe` (never to Claude Code), `\|ask=N` (minutes a question waits for you), `\|max=N`, `\|live` (sessions you talk to from the Claude app), `\|companion` (some that stay open), `\|base=<branch>`, `\|pr=draft`, `\|gitlab` (see the code pack's guide) |
 | `CODE_MAX_PARALLEL` | `2` (sessions at once on that Docker) |
 | `CODE_MAX_MINUTES` | `120` |
 | `CODE_BOARD_URL`, `CODE_BOARD_TOKEN` | optional: the assistant's address and a board token, so each session shows on the assistant's agent board and burndown, with what it cost (step 6) |
@@ -251,9 +251,10 @@ and it goes on. Without an answer, it ends with its branch pushed. Details: the 
 
 ### Sessions you can talk to (optional)
 
-`sudo bash fleet-live-login.sh demo` on the sessions machine signs Claude Code in with your own subscription for the
-project `demo`; with the rule `|live`, the team can then open sessions you follow and steer from the Claude app. What it
-gives a session, and its limits: the code pack's guide, "Talk to a session".
+`sudo bash fleet-live-login.sh` on the sessions machine signs Claude Code in with your own subscription, once for every
+project. With one more line in `CODE_PROJECTS`, `mine=https://github.com/<you>/*|companion|pr=draft`, you can then ask your
+assistant for a session on any of your repositories, as many as you want, and talk to it in the Claude app. What it gives a
+session, and its limits: the code pack's guide, "Talk to a session" and "Sessions that stay open".
 
 ## 7. A first trial
 
