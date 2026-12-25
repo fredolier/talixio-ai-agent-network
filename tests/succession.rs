@@ -281,7 +281,15 @@ async fn the_inventory_is_not_believed_on_everything() {
     let fleet = Fleet::start(findings, Some("")).await;
     fleet.journal("nothing can take its place by itself").await;
     assert_eq!(fleet.behind().await, "vieux-1");
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(fleet.state.join("succession.json")).unwrap()).unwrap();
+    // written after the journal's line: waited for
+    let mut saved = Value::Null;
+    for _ in 0..100 {
+        if let Some(read) = std::fs::read_to_string(fleet.state.join("succession.json")).ok().and_then(|text| serde_json::from_str(&text).ok()) {
+            saved = read;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
     assert_eq!(saved["found"].as_object().unwrap().keys().collect::<Vec<_>>(), ["faux/vieux-1"]);
 }
 

@@ -832,9 +832,13 @@ fail. The preinst refuses while a mission runs, so an ordinary `apt upgrade` nev
 The master still cannot install anything: `POST /api/update` drops an empty file in its state directory, which a systemd path
 unit watches as root. `fleet-auto.sh` then runs `fleet-update.sh`: the latest published release, checksum verified, same
 transaction. Nothing is read from the request. An hourly timer looks for a new version, and in `auto` installs it when no
-mission runs and no agent is at work. A version that failed, or that the person went back from, is only tried again on request.
+mission runs and no agent is at work, a day after announcing it (Decision 90, 0.67.0). A version that failed, or that the person went back from, is only tried again on request.
 Root writes the outcome outside the state directory; `GET /api/update` serves it, bounded and cleaned (`src/update.rs`).
-Stated limit: the checksum comes with the release, which is not signed, so `auto` trusts the GitHub account.
+The checksum comes with the release, which is not signed: whoever holds the GitHub account can publish. The day's notice answers
+that: it is counted by the machine from its first look at that very file (version and checksum, kept by root), a replaced file
+starts it again, and only the announced checksum is installed, by the button too. `POST /api/update/hold` drops a second empty
+file that puts the announced version aside until someone asks for it. Stated limits: it only
+helps a person who reads the notice, and an agent turned against the master's account could press the button for a stolen release.
 
 **Permanent agents** (Decision 30). `spawn_agent` accepts `permanent: true`, at the master only.
 The master stores the creation request and replays it at each start through the ordinary creation
@@ -865,6 +869,7 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | POST | `/api/agents/{id}/stop` | Stops an agent and its descendants. |
 | GET | `/api/releases` | Running version and release notes. |
 | GET, POST | `/api/update` | The mode of updates without a terminal, the published version when newer, and how the last update went (scope `read`); asks the machine for the latest version, without any parameter (scope `approve`; refused when off, already asked or running, or while a mission runs). |
+| POST | `/api/update/hold` | Stops the version that `auto` announced from being installed by itself, without any parameter (scope `approve`; refused when nothing is planned). |
 | GET | `/api/models` | The master's models, its default model, and the catalogue of providers and models with their connection and activation state. Never a key. |
 | POST | `/api/providers/{id}/connect` | Tries a key (`key`) at the catalogue's address for the provider, then stores it. |
 | POST | `/api/providers/{id}/disconnect` | Removes models activated from the UI and deletes the key; refused while an agent holds one. |
@@ -996,6 +1001,7 @@ reviewer's.
 | 45 | The harness and the bench (by the author, then reviewed by another session before release) | 5: 1 high, 1 medium, 2 low, 1 residual | 4 fixed or bounded; 1 residual (the bench runs Python that models write: a disposable container is required) |
 | 48 | What the first real coding trials showed (by the author, then reviewed by another session before release) | 5: 3 medium, 2 low | 4 fixed and tested (rights written beside `capabilities` are read there and bounded like the others; a step the model refuses twice leaves the conversation); 1 noted (a call made again after a cut connection may be billed twice) |
 | 49 | Updates without a terminal: `POST /api/update`, `fleet-auto.sh`, the systemd units (by the author, then reviewed by another session before release) | 15: 3 high, 7 medium, 4 low, 1 info | 14 fixed and tested (the request is an empty file nobody reads, handled under the master's own account; checksum before apt; a failed or undone version is not retried by itself); 1 noted. Residual: releases are not signed |
+| 50 | The day's notice of automatic updates: `POST /api/update/hold`, the announced checksum (by the author, then reviewed by another session) | 9: 1 high, 5 medium, 3 low | fixed and tested: the date GitHub gives is not believed; a file replaced after the announcement, or between the look and the download, is not installed; the stop is taken before anything that may fail, and wins over a request made at the same time. Residual: a notice nobody reads; a stolen GitHub account together with an agent that writes as the master's account, which can press the button |
 
 Findings knowingly left open:
 
