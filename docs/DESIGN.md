@@ -799,8 +799,8 @@ its hooks for the end (`/exit`, N minutes of silence, the time limit) and stops 
 the pull request are those of any session. The volume is cleaned before each session (sign-in and the person's own
 answers kept; hooks, MCP servers and transcripts removed), one live session at a time per project, never for a client's
 project, never without `CODE_EGRESS_HOSTS`; claude.ai connectors and messages between sessions are off. Tried with the
-real Claude Code on a fake model for the terminal, the hooks and the settings; not yet with a real sign-in, Remote
-Control itself or a real Docker. While it is open, its commits are pushed
+real Claude Code on a fake model for the terminal, the hooks and the settings, then as a companion with a real sign-in,
+Remote Control and a real Docker. While it is open, its commits are pushed
 after each answer (a bundle made and read as the account without rights, no process stopped), and the board shows the answer;
 a reply from the board is typed into its terminal as one pasted text, without control characters, under a line of ours.
 **Companions** (Decision 92): on a project marked `companion`, one live session without a time limit, on `fleet/companion`,

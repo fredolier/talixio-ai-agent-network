@@ -7,6 +7,24 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.69.1"
+date = "2026-12-25"
+title = "Le compagnon, après son premier essai"
+summary = "Le compagnon d'un projet a été essayé avec une vraie connexion Claude, depuis l'appli et depuis l'assistant. Deux défauts vus pendant cet essai sont corrigés."
+
+[[release.changes]]
+kind = "correction"
+text = "Pendant la connexion d'un projet (`fleet-live-login.sh`), un message écrit à Claude restait sans réponse."
+
+[[release.changes]]
+kind = "correction"
+text = "Une réponse envoyée depuis l'assistant n'y paraît plus une seconde fois, sans son texte."
+
+[[release.changes]]
+kind = "attention"
+text = "L'image des sessions est à reconstruire (`code-image`). Un compagnon déjà ouvert garde l'ancienne jusqu'à ce qu'il soit relancé."
+
+[[release]]
 version = "0.69.0"
 date = "2026-12-25"
 title = "Un compagnon par projet"

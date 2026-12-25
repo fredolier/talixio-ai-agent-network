@@ -1818,7 +1818,11 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Écartés : le mode serveur de Remote Control (d'autres sessions s'y ouvriraient sans passer par la flotte, et une session arrêtée ne s'y
       reprend que quatre heures) ; garder tout le dossier de Claude Code (un crochet ou un serveur MCP planté y survivrait) ;
       relancer tout seul après un redémarrage de la machine (à faire plus tard).
-    - Limites : jamais essayé avec une vraie connexion ni la vraie appli ; les autres branches ne se rafraîchissent qu'au démarrage ;
+    - Essayé le 2026-12-25 par Fred sur un projet sans enjeu : vraie connexion, vraie appli, vrai Docker, réponse depuis l'assistant,
+      arrêt depuis l'assistant, conversation reprise à la même adresse. Deux défauts corrigés en v0.69.1 (paquet `code` v20) : un
+      crochet en échec faisait jeter le message de la personne pendant la connexion ; une réponse du tableau lui était annoncée
+      une seconde fois, vide.
+    - Limites : pas d'arrêt possible par la flotte elle-même ; les autres branches ne se rafraîchissent qu'au démarrage ;
       un compagnon par projet ; aucun autre service que PostgreSQL à côté de la session.
     - PostgreSQL dans l'image (paquet Debian) : le premier projet ne pouvait pas passer ses tests sans base. `postgres-start` la
       lance sans droits, sans mot de passe, sur la boucle locale du conteneur ; elle part avec lui.

@@ -164,7 +164,8 @@ assistant can question. It replaces a container of your own where Claude Code wo
   next one: `fleet-live-login.sh --forget <project>` removes them with the sign-in.
 - It works alone in its container: PostgreSQL is there (`postgres-start`), no other service (Redis, Docker…) is.
 
-Not yet tried with a real sign-in: try it on a project without stakes first.
+Tried with a real sign-in on a project without stakes (2026-12-25): messages from the app and from the board, a stop, and the
+same conversation taken up again, at the same address.
 
 ## Go on with a session
 
