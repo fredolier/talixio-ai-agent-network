@@ -1818,12 +1818,33 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Écartés : le mode serveur de Remote Control (d'autres sessions s'y ouvriraient sans passer par la flotte, et une session arrêtée ne s'y
       reprend que quatre heures) ; garder tout le dossier de Claude Code (un crochet ou un serveur MCP planté y survivrait) ;
       relancer tout seul après un redémarrage de la machine (à faire plus tard).
-    - Limites : jamais essayé avec une vraie connexion ni la vraie appli ; les autres branches ne se rafraîchissent qu'au démarrage ;
+    - Essayé le 2026-12-25 par Fred sur un projet sans enjeu : vraie connexion, vraie appli, vrai Docker, réponse depuis l'assistant,
+      arrêt depuis l'assistant, conversation reprise à la même adresse. Deux défauts corrigés en v0.69.1 (paquet `code` v20) : un
+      crochet en échec faisait jeter le message de la personne pendant la connexion ; une réponse du tableau lui était annoncée
+      une seconde fois, vide.
+    - Limites : pas d'arrêt possible par la flotte elle-même ; les autres branches ne se rafraîchissent qu'au démarrage ;
       un compagnon par projet ; aucun autre service que PostgreSQL à côté de la session.
     - PostgreSQL dans l'image (paquet Debian) : le premier projet ne pouvait pas passer ses tests sans base. `postgres-start` la
       lance sans droits, sans mot de passe, sur la boucle locale du conteneur ; elle part avec lui.
     - Revue de sécurité : cinquante-deuxième passe, section 7.
-93. **Le service s'appelle `talixio-fleet`, et la mise à jour accepte une version précise** (2026-12-25, v0.70.0). Demandé par
+93. **Une session à la demande, sans aucun geste par projet** (2026-12-25, v0.71.0, paquet `code` v21). Demandé par Fred après le
+    premier essai du compagnon, réussi mais trop manuel : dire « lance-moi une session pour tel projet », en remote, autant qu'il
+    en veut, plusieurs par projet, sans clavier ni connexion.
+    - Une seule connexion Claude pour toutes les sessions `live` (volume `talixio-code-login`), au lieu d'une par projet. Celle
+      déjà faite pour un projet y est déplacée toute seule.
+    - Une ligne `nom=https://<forge>/<compte>/*|companion|pr=draft` ouvre tous les dépôts où le jeton peut écrire. Un dépôt qui a sa
+      propre ligne en garde les règles. `worker` est refusé sur un compte entier.
+    - Règle `companion` : autant de sessions ouvertes que voulu, chacune avec son nom, sa branche `fleet/<nom>`, sa conversation, et
+      une branche de départ au choix. Plafond : la mémoire de la machine, moins un gigaoctet.
+    - `code-stop` arrête une session depuis la flotte (manque dit en décision 92) ; `code-repos` liste les projets.
+    - `/api/sessions` : lister, lancer et arrêter sans modèle, donc tout de suite et sans jetons, avec les secrets du rôle `code/lead`.
+    - Registres de paquets habituels ajoutés d'office aux sessions `live` ; la forge jamais.
+    - Écartés : copier la connexion dans chaque session (la première qui la renouvelle rend les copies fausses) ; passer par le
+      modèle du maître (dix à trente secondes et une erreur possible pour un ordre simple) ; ouvrir GitHub aux sessions.
+    - Limites : pas essayé avec un vrai compte à plusieurs sessions ; pas de relance seule après un redémarrage ; la connexion se
+      refait dans un terminal quand elle expire ; une seule machine de sessions (répartition : après, dit par Fred).
+    - Revue de sécurité : cinquante-troisième passe, section 7.
+94. **Le service s'appelle `talixio-fleet`, et la mise à jour accepte une version précise** (2026-12-25, v0.72.0). Demandé par
     Fred : que la flotte se mette aussi à jour avec Talixio Debian. Celui-ci fixera la version dans son inventaire et la demandera.
     - `talixio-agent.service` est aussi le service de l'agent de Talixio Backup : les deux ne pouvaient pas être sur la même
       machine. Le service du système devient `talixio-fleet.service`. Compte, dossiers et programme gardent
@@ -1835,9 +1856,9 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Le paquet ne refuse plus d'être installé à côté de l'agent de sauvegarde.
     - Écartés : un alias `talixio-agent.service` (il cacherait encore l'autre) ; revenir à l'ancien nom lors d'un retour arrière (de même) ;
       installer une version plus ancienne avec `--to` (la mémoire du maître ne se relit pas en arrière : c'est `--rollback`).
-    - Limites : le journal d'avant reste sous l'ancien nom ; un paquet d'avant la 0.70.0 posé à la main par-dessus ajouterait
+    - Limites : le journal d'avant reste sous l'ancien nom ; un paquet d'avant la 0.72.0 posé à la main par-dessus ajouterait
       un second service. Un seul doit décider : `fleet-auto` à `off` quand Talixio Debian tient la version.
-    - Revue de sécurité : cinquante-troisième passe, section 7.
+    - Revue de sécurité : cinquante-quatrième passe, section 7.
 
 ## 5. Architecture
 
@@ -2113,19 +2134,36 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 | AH14 | Basse | Une version publiée entre les deux lectures faisait passer une réussite pour un échec. | ✅ La version choisie est celle qui est installée (`--only`). |
 | AH15 | Basse | Un texte du maître dans le journal faisait passer un échec pour « occupé », donc retenté chaque heure. | ✅ Dit par un fichier de root, plus par le journal. Test. |
 
-### Cinquante-troisième passe (2026-12-25) : le service renommé et la version demandée (décision 93)
+### Cinquante-quatrième passe (2026-12-25) : le service renommé et la version demandée (décision 94)
 
-Passe de l'auteur, relue le jour même par une autre session (AL6, AL7). Hypothèse : la machine porte aussi l'agent de sauvegarde, et le compte GitHub est volé.
+Passe de l'auteur, relue le jour même par une autre session (AM6, AM7). Hypothèse : la machine porte aussi l'agent de sauvegarde, et le compte GitHub est volé.
 
 | N° | Gravité | Constat | Suite |
 |---|---|---|---|
-| AL1 | Haute | La migration arrêterait ou effacerait le service d'un autre programme du même nom : les sauvegardes cesseraient sans bruit. | ✅ Une unité n'est à nous que si sa ligne de commande l'est ; sinon elle n'est ni arrêtée, ni retirée, ni réécrite. Le service caché jusque-là est signalé à l'installation. Tests, répétition CI. |
-| AL2 | Moyenne | Interrompue entre les deux noms, la machine démarrerait deux maîtres sur la même mémoire. | ✅ Le retour arrière retire l'ancien dès que le nouveau existe. Test. |
-| AL3 | Moyenne | Un fichier remplacé chez GitHub serait installé puisque son empreinte vient du même endroit. | ✅ `--sha256` : seule l'empreinte demandée est installée. Test. 📌 Sans elle, comme avant. |
-| AL4 | Basse | `--to` ferait revenir à une version ancienne, avec ses failles. | ✅ Refusé si la version installée est plus récente. Test. |
-| AL5 | Basse | Un outil prendrait un travail en cours pour un échec, et forcerait. | ✅ Code 75, dit par le fichier de root et non par le texte du journal. Test. |
-| AL6 | Moyenne | Un paquet d'avant la 0.70.0 posé à la main par-dessus écrit l'ancien nom à côté du nouveau ; la désinstallation n'en retirait qu'un, et la copie se faisait pendant que l'autre écrivait. | ✅ Les deux sont arrêtés et retirés (relecture). Test. 📌 D'ici là, deux maîtres tournent : dit dans le guide. |
-| AL7 | Moyenne | Les réglages posés à côté du service (`systemctl edit`) étaient perdus, puis appliqués à l'agent de sauvegarde. | ✅ Ils suivent le service (relecture). Tests, répétition CI. |
+| AM1 | Haute | La migration arrêterait ou effacerait le service d'un autre programme du même nom : les sauvegardes cesseraient sans bruit. | ✅ Une unité n'est à nous que si sa ligne de commande l'est ; sinon elle n'est ni arrêtée, ni retirée, ni réécrite. Le service caché jusque-là est signalé à l'installation. Tests, répétition CI. |
+| AM2 | Moyenne | Interrompue entre les deux noms, la machine démarrerait deux maîtres sur la même mémoire. | ✅ Le retour arrière retire l'ancien dès que le nouveau existe. Test. |
+| AM3 | Moyenne | Un fichier remplacé chez GitHub serait installé puisque son empreinte vient du même endroit. | ✅ `--sha256` : seule l'empreinte demandée est installée. Test. 📌 Sans elle, comme avant. |
+| AM4 | Basse | `--to` ferait revenir à une version ancienne, avec ses failles. | ✅ Refusé si la version installée est plus récente. Test. |
+| AM5 | Basse | Un outil prendrait un travail en cours pour un échec, et forcerait. | ✅ Code 75, dit par le fichier de root et non par le texte du journal. Test. |
+| AM6 | Moyenne | Un paquet d'avant la 0.72.0 posé à la main par-dessus écrit l'ancien nom à côté du nouveau ; la désinstallation n'en retirait qu'un, et la copie se faisait pendant que l'autre écrivait. | ✅ Les deux sont arrêtés et retirés (relecture). Test. 📌 D'ici là, deux maîtres tournent : dit dans le guide. |
+| AM7 | Moyenne | Les réglages posés à côté du service (`systemctl edit`) étaient perdus, puis appliqués à l'agent de sauvegarde. | ✅ Ils suivent le service (relecture). Tests, répétition CI. |
+
+### Cinquante-troisième passe (2026-12-25) : une connexion pour tous, un compte entier, les sessions par l'API (décision 93)
+
+Passe de l'auteur ; une relecture par une autre session reste à faire. Hypothèses : une session est retournée par ce qu'elle lit ; un jeton de l'API a fui.
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| AL1 | Haute | Une session retournée tient la connexion Claude commune : elle peut dépenser le forfait, lire les autres conversations du compte, l'abîmer pour toutes. | 📌 Prix du choix de Fred (zéro geste par projet), dit dans le guide. Bornée : liste d'hôtes toujours posée, connecteurs et messages entre sessions coupés, jamais pour un projet `client`. `--forget` puis déconnexion du compte y met fin. |
+| AL2 | Haute | Le volume commun servirait à passer un crochet, un réglage ou des notes d'un projet à l'autre. | ✅ Seule la connexion y est ; `live.sh` en retire tout autre fichier à chaque départ ; conversation et notes restent dans le volume de la session. Test. |
+| AL3 | Haute | Un compte entier ouvre aussi les dépôts de clients. | ✅ La ligne d'un dépôt passe avant celle du compte, par son adresse, quel que soit le nom demandé. Test. 📌 Un dépôt de client sans ligne serait ouvert : dit dans le guide et dans `fleet.env.example`. |
+| AL4 | Moyenne | `worker` sur un compte entier laisserait un agent porter le code d'un projet dans un autre. | ✅ Refusé. Test. |
+| AL5 | Moyenne | Un seul jeton git pour tout : pris sur la machine, il écrit partout. | ✅ Il n'est jamais à portée de Claude Code (root seul) et ne pousse que `fleet/*`. 📌 Jeton limité et branches principales protégées : conseillés dans le guide. |
+| AL6 | Moyenne | `POST /api/sessions` lancerait autre chose, ou glisserait une option. | ✅ Quatre commandes fixes, noms et branches contrôlés, mission en fichier privé effacé après, longueur bornée. Tests. |
+| AL7 | Moyenne | Un jeton de lecture ouvrirait des sessions. | ✅ Portée `message` exigée pour lancer et arrêter. Test avec un vrai maître. |
+| AL8 | Moyenne | Un message d'erreur de la commande rendrait un secret. | ✅ Même masquage que l'outil des agents ; seule la dernière ligne sort. Test. |
+| AL9 | Basse | Trop de sessions ouvertes rempliraient la machine. | ✅ Plafond selon sa mémoire. Test. |
+| AL10 | Basse | Le nom d'un dépôt ou d'une branche rendu par la forge serait lu comme une option ou une ligne de plus. | ✅ Formes strictes, le reste est écarté. Test. |
 
 ### Cinquante-deuxième passe (2026-12-25) : le compagnon d'un projet et les jetons par forge (décision 92)
 

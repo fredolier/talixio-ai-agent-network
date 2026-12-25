@@ -52,7 +52,7 @@ open(f"{root}/port.new", "w").write(str(s.server_port)); os.rename(f"{root}/port
 s.serve_forever()
 "#;
 
-/// The service of a master before 0.70.0, whose name is also the one of Talixio Backup's agent.
+/// The service of a master before 0.72.0, whose name is also the one of Talixio Backup's agent.
 const OLD_UNIT: &str = "ExecStart=\"/opt/talixio/talixio-agent\" root --config \"/etc/talixio/talixio.toml\"\n";
 
 /// Of the text « the package ».
@@ -639,7 +639,7 @@ fn a_version_stopped_by_the_person_waits_for_them() {
     assert_eq!(w.turn()["state"], "updated");
 }
 
-/// The rename of 0.70.0, on a master already installed.
+/// The rename of 0.72.0, on a master already installed.
 #[test]
 fn the_service_changes_its_name_once_and_there_is_never_two() {
     let units = |w: &World| {

@@ -169,7 +169,7 @@ one_service() {   # one_service <when>: ours under its name, the backup agent's 
 }
 # both names at once, as an older package put over this one leaves them
 both() { cp /etc/systemd/system/talixio-fleet.service /etc/systemd/system/talixio-agent.service; systemctl daemon-reload; systemctl enable talixio-agent; }
-# as a master installed before 0.70.0: its service has the name of Talixio Backup's agent, whose own unit it hides
+# as a master installed before 0.72.0: its service has the name of Talixio Backup's agent, whose own unit it hides
 backup=/usr/lib/systemd/system/talixio-agent.service
 printf '[Service]\nExecStart=/bin/sleep infinity\n[Install]\nWantedBy=multi-user.target\n' > "$backup"
 backup_sum="$(sha256sum < "$backup")"
@@ -241,14 +241,7 @@ image=talixio-code:99
 step "The session image, with the stand-in Claude Code and the forge's CA on top (no Claude token in CI)"
 ctx="$(mktemp -d)"
 cp "$DIR/ca.crt" "$ctx/rehearsal-ca.crt"
-cat > "$ctx/claude" <<'SH'
-#!/bin/bash
-# stand-in for Claude Code in the rehearsal: reads the brief, commits HELLO.md, answers with the last line of `claude -p --output-format stream-json`
-cat > /dev/null
-echo "hello from the rehearsal" > HELLO.md
-git add HELLO.md && git -c user.name="Stand-in" -c user.email=stand-in@rehearsal.invalid commit -qm "Add HELLO.md"
-printf '{"type":"result","is_error":false,"num_turns":1,"duration_ms":1200,"total_cost_usd":0,"result":"Added HELLO.md at the root."}\n'
-SH
+cp "$HERE/claude" "$ctx/claude"
 cat > "$ctx/Dockerfile" <<DOCKER
 FROM $image
 COPY rehearsal-ca.crt /usr/local/share/ca-certificates/rehearsal-ca.crt
@@ -276,6 +269,7 @@ check "main did not move" '[ "$(git -C "$DIR/git/acme/e2e" rev-list --count main
 check "a draft merge request was opened for that branch, towards main" 'grep "forge.merge_request" "$DIR/events.jsonl" | python3 -c "import json,sys; r=[json.loads(l)[\"request\"] for l in sys.stdin]; b=sys.argv[1]; sys.exit(0 if any(x[\"source_branch\"]==b and x[\"target_branch\"]==\"main\" and x[\"title\"].startswith(\"Draft: \") for x in r) else 1)" "$branch"'
 check "the git token went to the forge only with authentication asked (no token in a URL)" '! grep -q "e2e-git-token" <(docker ps -a --format "{{.Command}}")'
 check "the session's container is gone after code-result" '[ -z "$(docker ps -aq --filter label=talixio.code)" ]'
+check "sessions that stay open share one sign-in, keep their memory and are stopped" 'bash "$HERE/open-sessions.sh" "$src/packs/code" "$bridge:$FORGE_PORT" "$DIR/git/acme/e2e" e2e-git-token-0123456789 "$DIR/ca.crt"'
 sshq() { ssh -i /root/fleet-setup/fleet-code -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 fleet@127.0.0.1 "$@" 2>/dev/null; }
 check "the master's key logs in on the sessions machine" 'sshq true'
 bash "$ROOT/scripts/setup/fleet-sessions-host.sh" --revoke

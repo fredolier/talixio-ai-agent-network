@@ -846,12 +846,10 @@ impl Node {
     /// The secrets a command of this agent receives for one run. Anything that goes wrong
     /// leaves the command without them: it runs, and says itself what it lacks.
     pub async fn secrets_for(&self, rule: &crate::policy::ExecRule) -> Vec<crate::secrets::Given> {
-        use crate::secrets::{Ask, Asker, SecretAsk};
+        use crate::secrets::{Ask, SecretAsk};
         let result: Result<Vec<crate::secrets::Given>, String> = async {
             if let Some(vault) = &self.vault {
-                let (given, notes) = vault.resolve(&Asker { agent: &self.id, role: None, remote: false }, &rule.program, &rule.secrets);
-                notes.into_iter().for_each(|note| self.emit("secret", note));
-                return Ok(given);
+                return Ok(self.vault_values(vault, rule, None));
             }
             let uplink = self.uplink.as_ref().ok_or("no parent to ask")?;
             let ask = Ask::new()?;
@@ -862,13 +860,24 @@ impl Node {
         }
         .await;
         match result {
-            // only what the rule declares, as a secret or as a setting
-            Ok(given) => given.into_iter().filter(|g| if g.secret { rule.secrets.contains(&g.name) } else { rule.env.contains(&g.name) && crate::pack::variable_shape_ok(&g.name) }).collect(),
+            Ok(given) => declared(rule, given),
             Err(reason) => {
                 self.emit("error", format!("secrets of {}: {}", rule.program.display(), crate::clean(&reason, 300, false)));
                 Vec::new()
             }
         }
+    }
+
+    fn vault_values(&self, vault: &crate::secrets::Vault, rule: &crate::policy::ExecRule, role: Option<&str>) -> Vec<crate::secrets::Given> {
+        let (given, notes) = vault.resolve(&crate::secrets::Asker { agent: &self.id, role, remote: false }, &rule.program, &rule.secrets);
+        notes.into_iter().for_each(|note| self.emit("secret", note));
+        given
+    }
+
+    /// The same for a command the master runs in the place of an agent of `role`, as a person asked through the API: what
+    /// the operator tied to the command for that role. Nothing anywhere but at the master.
+    pub fn secrets_as(&self, rule: &crate::policy::ExecRule, role: &str) -> Vec<crate::secrets::Given> {
+        self.vault.as_ref().map(|vault| declared(rule, self.vault_values(vault, rule, Some(role)))).unwrap_or_default()
     }
 
     /// Asks a person to approve a run of this agent's (D9): the master records it and waits;
@@ -1257,4 +1266,9 @@ impl Node {
         }
         std::process::exit(code);
     }
+}
+
+/// Of what was given for a run, only what the rule declares, as a secret or as a setting.
+fn declared(rule: &crate::policy::ExecRule, given: Vec<crate::secrets::Given>) -> Vec<crate::secrets::Given> {
+    given.into_iter().filter(|g| if g.secret { rule.secrets.contains(&g.name) } else { rule.env.contains(&g.name) && crate::pack::variable_shape_ok(&g.name) }).collect()
 }

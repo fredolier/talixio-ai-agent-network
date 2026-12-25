@@ -77,6 +77,8 @@ plan = [
     ("code-status-ssh", "code/code-status", "CODE_SSH_KEY", key, lead, ssh_env),
     ("code-wait-ssh", "code/code-wait", "CODE_SSH_KEY", key, lead, ssh_env),
     ("code-result-ssh", "code/code-result", "CODE_SSH_KEY", key, lead, ssh_env),
+    ("code-stop-ssh", "code/code-stop", "CODE_SSH_KEY", key, lead, ssh_env),
+    ("code-repos-git", "code/code-repos", "CODE_GIT_TOKEN", env["CODE_GIT_TOKEN"], lead, {"CODE_PROJECTS": env["CODE_PROJECTS"]}),
     # an agent that codes itself: secrets of its own, so that an update adds them without touching the lead's
     ("code-worker-status-ssh", "code/code-status", "CODE_SSH_KEY", key, worker, dict(ssh_env, CODE_PROJECTS=env["CODE_PROJECTS"])),
     ("code-take-ssh", "code/code-take", "CODE_SSH_KEY", key, worker, run_env),

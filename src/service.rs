@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 pub const NAME: &str = "talixio-agent";
-/// The system's service. `NAME` until 0.70.0: the name of Talixio Backup's own agent too, whose
+/// The system's service. `NAME` until 0.72.0: the name of Talixio Backup's own agent too, whose
 /// unit ours hid. An older one is taken over at the next installation (`Plan::replaces`).
 pub const MASTER: &str = "talixio-fleet";
 const SYSTEM_UNITS: &str = "/etc/systemd/system";
@@ -749,7 +749,7 @@ mod tests {
         };
         let plan = install_plan(&asked).unwrap();
         let (path, unit) = plan.file.clone().unwrap();
-        // not the name of Talixio Backup's agent, and the unit of before 0.70.0 goes
+        // not the name of Talixio Backup's agent, and the unit of before 0.72.0 goes
         assert_eq!((path, plan.replaces.clone()), (PathBuf::from("/etc/systemd/system/talixio-fleet.service"), Some(PathBuf::from("/etc/systemd/system/talixio-agent.service"))));
         assert_eq!(plan.commands[1], words(&["systemctl", "enable", "--now", "talixio-fleet.service"]));
         assert_eq!(uninstall_plan(&asked).optional, vec![words(&["systemctl", "disable", "--now", "talixio-fleet.service"])]);

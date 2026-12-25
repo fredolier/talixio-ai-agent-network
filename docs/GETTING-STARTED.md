@@ -54,7 +54,7 @@ A tool that keeps several machines at the versions it has written down (Talixio 
 of « the latest »; leave `fleet-auto` at `off` then, so that one of the two decides:
 
 ```bash
-sudo fleet-update --to 0.70.0 --sha256 <the package's checksum> --when-idle
+sudo fleet-update --to 0.72.0 --sha256 <the package's checksum> --when-idle
 ```
 
 - `--to` installs that version and no other, with the copy, the checks and the way back described above. It never goes to an
@@ -64,19 +64,19 @@ sudo fleet-update --to 0.70.0 --sha256 <the package's checksum> --when-idle
 - Exit code 0: that version is installed. 75: something is at work, nothing was changed, ask again later. Anything else: it
   failed, and the message says what is in place.
 
-### The service is named talixio-fleet since 0.70.0
+### The service is named talixio-fleet since 0.72.0
 
 It was `talixio-agent`, the name of Talixio Backup's own agent, so the two could not be on the same machine. The update renames
 it by itself. Commands change (`systemctl status talixio-fleet`, `journalctl -u talixio-fleet`), and lines logged before the
 update stay under `journalctl -u talixio-agent`. Settings made with
 `systemctl edit` follow. The account, the folders and the program keep their names. After
-`fleet-update --rollback` the service keeps the new name. Do not install a package older than 0.70.0 over it with apt: it would
+`fleet-update --rollback` the service keeps the new name. Do not install a package older than 0.72.0 over it with apt: it would
 add a second service.
 
 - Talixio Backup's agent on the same machine was hidden until then. `fleet-check` says so when it does not start with the
   machine: `sudo systemctl enable --now talixio-agent`.
 - A power cut in the second between the two names can leave no master running: `sudo fleet-update --rollback --yes`.
-- To remove the master, use `apt remove talixio-fleet`. After a rollback to a version before 0.70.0, that version's own
+- To remove the master, use `apt remove talixio-fleet`. After a rollback to a version before 0.72.0, that version's own
   `service uninstall` would stop Talixio Backup's agent instead.
 
 ## The quick path: four scripts
@@ -86,7 +86,7 @@ checks the result. Each script is safe to run again.
 
 | Where | Command | What it does |
 |---|---|---|
-| master (root) | `bash fleet-master.sh` | installs the package `talixio-fleet`, 0.70.0 or newer (`--from-source` builds the program from the branch instead), writes and checks a configuration, installs the service and the packs `code`, `assistant`, `watch`, `oversight`, `publish`, `infra`, `prospect`, `staffing`, makes the sessions' ssh key and the assistant's token, and prints what to copy |
+| master (root) | `bash fleet-master.sh` | installs the package `talixio-fleet`, 0.72.0 or newer (`--from-source` builds the program from the branch instead), writes and checks a configuration, installs the service and the packs `code`, `assistant`, `watch`, `oversight`, `publish`, `infra`, `prospect`, `staffing`, makes the sessions' ssh key and the assistant's token, and prints what to copy |
 | sessions' machine (root) | `bash fleet-sessions-host.sh '<key>'` | Docker, an account `fleet` that may use it, the master's key (`--from <address>` to accept it from one address only), ssh by key only, a first container; prints `CODE_SSH_HOST`, `CODE_SSH_HOSTKEY` and how many sessions fit |
 | sessions' machine (root) | `bash fleet-measure.sh [minutes]` | while sessions work: what each weighs (CPU, memory) and the machine, every 10 s, then the `CODE_MAX_PARALLEL` it holds; reads only |
 | sessions' machine (root) | `bash fleet-sessions-host.sh --revoke` | withdraws the master's key and stops the sessions running there (run the script again with a key to let it back) |
@@ -254,7 +254,7 @@ On the master's interface, **Secrets**, for `code/code-start` (and the ssh ones 
 | `CODE_SSH_HOSTKEY` | the `ssh-ed25519 AAAA…` line from `ssh-keyscan` |
 | `CODE_GIT_TOKEN` | the branch-only git token, or a list `github.com=<token>;gitlab.com=<token>;<project>=<token>` |
 | `CODE_CLAUDE_TOKEN` | the `claude setup-token` token |
-| `CODE_PROJECTS` | `demo=https://github.com/owner/demo;site=https://github.com/owner/site`; a project may add rules: `\|client` (a client's code: refused, unless `\|client=claude`), `\|europe` (never to Claude Code), `\|ask=N` (minutes a question waits for you), `\|max=N`, `\|live` (sessions you talk to from the Claude app), `\|companion` (one that stays open), `\|base=<branch>`, `\|pr=draft`, `\|gitlab` (see the code pack's guide) |
+| `CODE_PROJECTS` | `demo=https://github.com/owner/demo;site=https://github.com/owner/site`; a project may add rules: `\|client` (a client's code: refused, unless `\|client=claude`), `\|europe` (never to Claude Code), `\|ask=N` (minutes a question waits for you), `\|max=N`, `\|live` (sessions you talk to from the Claude app), `\|companion` (some that stay open), `\|base=<branch>`, `\|pr=draft`, `\|gitlab` (see the code pack's guide) |
 | `CODE_MAX_PARALLEL` | `2` (sessions at once on that Docker) |
 | `CODE_MAX_MINUTES` | `120` |
 | `CODE_BOARD_URL`, `CODE_BOARD_TOKEN` | optional: the assistant's address and a board token, so each session shows on the assistant's agent board and burndown, with what it cost (step 6) |
@@ -282,9 +282,10 @@ and it goes on. Without an answer, it ends with its branch pushed. Details: the 
 
 ### Sessions you can talk to (optional)
 
-`sudo bash fleet-live-login.sh demo` on the sessions machine signs Claude Code in with your own subscription for the
-project `demo`; with the rule `|live`, the team can then open sessions you follow and steer from the Claude app. What it
-gives a session, and its limits: the code pack's guide, "Talk to a session".
+`sudo bash fleet-live-login.sh` on the sessions machine signs Claude Code in with your own subscription, once for every
+project. With one more line in `CODE_PROJECTS`, `mine=https://github.com/<you>/*|companion|pr=draft`, you can then ask your
+assistant for a session on any of your repositories, as many as you want, and talk to it in the Claude app. What it gives a
+session, and its limits: the code pack's guide, "Talk to a session" and "Sessions that stay open".
 
 ## 7. A first trial
 

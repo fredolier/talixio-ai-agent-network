@@ -793,19 +793,27 @@ turn; a stop asked there ends it. The board shows the tool in use from Claude Co
 file's content. The protocol is the board's own, already used by sessions on the person's machines, and knows nothing of Claude.
 **Live sessions** (Decision 81): `code-start … live`, on a project marked `live`, opens Claude Code with Remote Control
 instead of its print mode, so that the person follows it and talks to it from the Claude app. Remote Control refuses the
-long-lived token, so the session runs on a sign-in the person made by hand, once per project, on the sessions machine
+long-lived token, so the session runs on a sign-in the person made by hand, once for all projects, on the sessions machine
 (`fleet-live-login.sh`, a Docker volume; the master never receives it). `live.sh` gives Claude Code a terminal, watches
 its hooks for the end (`/exit`, N minutes of silence, the time limit) and stops it if it never takes up the task; cloning, pushing and
 the pull request are those of any session. The volume is cleaned before each session (sign-in and the person's own
-answers kept; hooks, MCP servers and transcripts removed), one live session at a time per project, never for a client's
-project, never without `CODE_EGRESS_HOSTS`; claude.ai connectors and messages between sessions are off. Tried with the
-real Claude Code on a fake model for the terminal, the hooks and the settings; not yet with a real sign-in, Remote
-Control itself or a real Docker. While it is open, its commits are pushed
+answers kept; hooks, MCP servers and transcripts removed), never for a client's
+project, never without a list of hosts (the usual package registries are added to the operator's); claude.ai connectors and messages between sessions are off. Tried with the
+real Claude Code on a fake model for the terminal, the hooks and the settings, then as a companion with a real sign-in,
+Remote Control and a real Docker. While it is open, its commits are pushed
 after each answer (a bundle made and read as the account without rights, no process stopped), and the board shows the answer;
 a reply from the board is typed into its terminal as one pasted text, without control characters, under a line of ours.
-**Companions** (Decision 92): on a project marked `companion`, one live session without a time limit, on `fleet/companion`,
-outside `CODE_MAX_PARALLEL`. Started again, it resumes its conversation: the cleaning of the volume then keeps, as plain
-files, the conversation named in `.companion` and the notes (`*.md`), nothing else.
+**Sessions that stay open** (Decisions 92, 93): on a project marked `companion`, live sessions without a time limit, each with a name,
+its branch `fleet/<name>` and its own memory volume, outside `CODE_MAX_PARALLEL` (as many as the machine has gigabytes, less one).
+Started again, one resumes its conversation: the cleaning of its volume then keeps, as plain files, the conversation named in
+`.companion` and the notes (`*.md`), nothing else. The sign-in is alone in the volume `talixio-code-login`, mounted in each of them
+(`CLAUDE_SECURESTORAGE_CONFIG_DIR`): Claude Code renews it under its own lock, so it must be one file that all see, never a copy;
+`open.sh` moves there one made for a single project. A line `name=https://<forge>/<owner>/*|…` opens a whole account: `find_project`
+asks the forge, with its token, for the repository of that name; a line of its own always wins.
+`code-stop` leaves a file only root can write in the container; the session script ends the session as `/exit` would, and pushes.
+**Sessions without a model**: `GET` and `POST /api/sessions`, `GET /api/sessions/projects`, `POST /api/sessions/{id}/stop`
+(`src/sessions.rs`) run those commands with the secrets of the role `code/lead`, as a person's own act: listing takes the scope `read`,
+opening and stopping `message`. They run nothing but these four commands, with checked arguments, and are written in the journal.
 `CODE_GIT_TOKEN` may be a list, by project or by forge: `git_token` (`project.sh`) hands a container that one token only.
 First setup, in order: `docs/GETTING-STARTED.md`. Tested with a fake `claude` and a local repository; not yet with a real Docker and
 subscription.
@@ -840,7 +848,7 @@ state; the new version put in place by `fleet-master.sh`; secrets confirmed; the
 with its result before. Any failure, or a check that passed before and no longer does, puts everything back and makes apt
 fail. The preinst refuses while a mission runs, so an ordinary `apt upgrade` never cuts one.
 
-**One name, one version** (Decision 93, 0.70.0). The system service is `talixio-fleet.service`:
+**One name, one version** (Decision 94, 0.72.0). The system service is `talixio-fleet.service`:
 `talixio-agent.service` is also the unit of Talixio Backup's agent, which ours hid. `service install` writes the new unit, then stops
 and removes the former one, only if it is ours (its command line says so); a user's own service keeps its name. Going back to an
 older version puts its unit back under the new name, never two. A tool that decides the version of a machine calls
@@ -889,6 +897,9 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | GET | `/api/releases` | Running version and release notes. |
 | GET, POST | `/api/update` | The mode of updates without a terminal, the published version when newer, and how the last update went (scope `read`); asks the machine for the latest version, without any parameter (scope `approve`; refused when off, already asked or running, or while a mission runs). |
 | POST | `/api/update/hold` | Stops the version that `auto` announced from being installed by itself, without any parameter (scope `approve`; refused when nothing is planned). |
+| GET, POST | `/api/sessions` | The open code sessions, with their project, branch and address in the Claude app (scope `read`); opens one: `project`, and if wanted `name`, `branch` (where it starts), `task` (scope `message`). 400 with the command's own reason when refused. |
+| GET | `/api/sessions/projects` | The projects a session can be opened on, with their rules, those of a whole account included (scope `read`). |
+| POST | `/api/sessions/{id}/stop` | Ends an open session once its work is pushed (scope `message`). |
 | GET | `/api/models` | The master's models, its default model, and the catalogue of providers and models with their connection and activation state. Never a key. |
 | POST | `/api/providers/{id}/connect` | Tries a key (`key`) at the catalogue's address for the provider, then stores it. |
 | POST | `/api/providers/{id}/disconnect` | Removes models activated from the UI and deletes the key; refused while an agent holds one. |
@@ -972,7 +983,8 @@ asking for an update need `approve`; everything else needs `admin`.
 | 89 | The machine updates the master when asked through the API, or by itself when nothing runs; off by default. | The person no longer opens a terminal for each version, and the master still has no right to install: it can only ask for the latest published release. |
 | 91 | Whoever codes has a browser and is told to use it; an agent is told before its token budget ends. | On real tasks, changes that broke a page passed every test their author could run, and finished work was lost with the budget. |
 | 92 | A project may have a companion: one live session that stays open, keeps its conversation and notes, and is reached from the Claude app and from the assistant alike. | The person works on a project over days, by either way; a session that forgets everything each evening would not replace the one they keep open themselves. |
-| 93 | The master's service is `talixio-fleet`, and `fleet-update` can be told which version, with which checksum. | It shared its name with another Talixio program's service, so one machine could not have both. A tool that manages a fleet of machines must be the only one to decide, and keep the way back and the wait for work in progress. |
+| 93 | One Claude sign-in and one line for a whole account; open sessions by name, as many as asked, started and stopped by a person through the API without a model. | The person says "open a session on X" and nothing else: a setting, a token or a sign-in per project was what stood in the way. The price, a sign-in shared by sessions that could spoil it, is bounded by the list of hosts. |
+| 94 | The master's service is `talixio-fleet`, and `fleet-update` can be told which version, with which checksum. | It shared its name with another Talixio program's service, so one machine could not have both. A tool that manages a fleet of machines must be the only one to decide, and keep the way back and the wait for work in progress. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews
@@ -1026,7 +1038,8 @@ reviewer's.
 | 50 | The day's notice of automatic updates: `POST /api/update/hold`, the announced checksum (by the author, then reviewed by another session) | 9: 1 high, 5 medium, 3 low | fixed and tested: the date GitHub gives is not believed; a file replaced after the announcement, or between the look and the download, is not installed; the stop is taken before anything that may fail, and wins over a request made at the same time. Residual: a notice nobody reads; a stolen GitHub account together with an agent that writes as the master's account, which can press the button |
 | 51 | The browser in the code image, and the end of a budget (by the author, then reviewed by another session) | 9: 3 medium, 5 low, 1 info | 8 fixed or bounded (the browser has the rights and the network of the account that already runs the project's code; the notice carries the agent's own mark, now taken out of whatever a tool returns; it comes while the last calls still fit); 1 noted (more packages to follow in the image) |
 | 52 | Companions, replies typed into a live session, one git token per project or forge (by the author) | 8: 2 high, 4 medium, 2 low | 6 fixed by design and tested; 2 residual, stated in the pack's guide (notes a misled session wrote are read by the next one; the person's full sign-in stays in an open container for days) |
-| 53 | The service renamed on an installed master, and `fleet-update --to`, `--sha256`, `--when-idle` (by the author, then reviewed by another session) | 7: 1 high, 4 medium, 2 low | fixed and tested (another program's unit is never stopped, removed or overwritten; never two masters, whenever the update stops; only the checksum asked for is installed; an older version is not installed this way; the person's own settings follow the service). Residual: a package older than 0.70.0 installed by hand over this one runs a second master until the next update or removal |
+| 53 | One Claude sign-in for every open session, a whole account in one line, sessions opened and stopped through the API (by the author) | 10: 3 high, 5 medium, 2 low | 8 fixed by design and tested (only the sign-in is in the shared volume; a repository's own line wins over the account's; four fixed commands, checked arguments, scopes); 2 residual, stated in the pack's guide (a misled session holds a sign-in that all the others share; a client's repository that nobody wrote down would be opened) |
+| 54 | The service renamed on an installed master, and `fleet-update --to`, `--sha256`, `--when-idle` (by the author, then reviewed by another session) | 7: 1 high, 4 medium, 2 low | fixed and tested (another program's unit is never stopped, removed or overwritten; never two masters, whenever the update stops; only the checksum asked for is installed; an older version is not installed this way; the person's own settings follow the service). Residual: a package older than 0.72.0 installed by hand over this one runs a second master until the next update or removal |
 
 Findings knowingly left open:
 

@@ -27,7 +27,9 @@ pub use children::restore_permanent;
 pub use specs::specs;
 
 use crate::node::Node;
+use crate::policy::ExecRule;
 use crate::protocol::{Msg, ReportKind};
+use crate::secrets::Given;
 use crate::spawn;
 
 const MAX_OUTPUT: usize = 64 * 1024;
@@ -191,25 +193,47 @@ async fn run_command(node: &Arc<Node>, input: &Value) -> Result<String, String> 
         // the program is checked again: it may have been replaced while the person read
         crate::pack::check_program(rule)?;
     }
+    // the secrets this command accepts: asked of the master for this run, set for this command
+    // alone, kept nowhere else
+    let given = if rule.secrets.is_empty() { Vec::new() } else { node.secrets_for(rule).await };
+    let Ran { code, stdout, stderr } = run_program(node, rule, &args, given).await?;
+
+    let show = |(bytes, truncated): &(Vec<u8>, bool)| {
+        format!("{}{}", String::from_utf8_lossy(bytes), if *truncated { "\n… [sortie tronquée]" } else { "" })
+    };
+    let code = code.map(|c| c.to_string()).unwrap_or_else(|| "interrompu".into());
+    let mut result = format!("code de sortie : {code}\n--- sortie ---\n{}", show(&stdout));
+    if !stderr.0.is_empty() {
+        result.push_str(&format!("\n--- erreurs ---\n{}", show(&stderr)));
+    }
+    Ok(result)
+}
+
+/// What a command printed (cut at `MAX_OUTPUT`: `true`), without the secrets it was given.
+pub(crate) struct Ran {
+    pub code: Option<i32>,
+    pub stdout: (Vec<u8>, bool),
+    pub stderr: (Vec<u8>, bool),
+}
+
+/// Runs the program of a rule whose arguments were checked, with nothing but `given` in its environment.
+pub(crate) async fn run_program(node: &Node, rule: &ExecRule, args: &[String], given: Vec<Given>) -> Result<Ran, String> {
     let cwd = rule.cwd.clone().unwrap_or_else(std::env::temp_dir);
 
-    let mut command = Command::new(program);
+    let mut command = Command::new(&rule.program);
     command
-        .args(&args)
+        .args(args)
         .current_dir(&cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     spawn::apply_safe_env(&mut command);
-    // a command that builds a place for agents (an image) copies this very executable into it
-    // the secrets this command accepts: asked of the master for this run, set for this command
-    // alone, kept nowhere else
-    let given = if rule.secrets.is_empty() { Vec::new() } else { node.secrets_for(rule).await };
     for variable in &given {
         command.env(&variable.name, &variable.value);
     }
-    // last, so that nothing given above can take its place
+    // last, so that nothing given above can take its place: a command that builds a place for agents (an image) copies
+    // this very executable into it
     if let Ok(exe) = std::env::current_exe() {
         command.env("TALIXIO_AGENT", exe);
     }
@@ -241,14 +265,5 @@ async fn run_command(node: &Arc<Node>, input: &Value) -> Result<String, String> 
     let Ok(status) = status else {
         return Err(format!("commande interrompue après {} s", limit.as_secs()));
     };
-
-    let show = |(bytes, truncated): &(Vec<u8>, bool)| {
-        format!("{}{}", String::from_utf8_lossy(bytes), if *truncated { "\n… [sortie tronquée]" } else { "" })
-    };
-    let code = status.ok().and_then(|s| s.code()).map(|c| c.to_string()).unwrap_or_else(|| "interrompu".into());
-    let mut result = format!("code de sortie : {code}\n--- sortie ---\n{}", show(&stdout));
-    if !stderr.0.is_empty() {
-        result.push_str(&format!("\n--- erreurs ---\n{}", show(&stderr)));
-    }
-    Ok(result)
+    Ok(Ran { code: status.ok().and_then(|s| s.code()), stdout, stderr })
 }

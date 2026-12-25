@@ -7,7 +7,7 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
-version = "0.70.0"
+version = "0.72.0"
 date = "2026-12-25"
 title = "Le service s'appelle talixio-fleet"
 summary = "Le maître ne porte plus le même nom que l'agent de Talixio Backup : les deux peuvent être sur la même machine. Un outil comme Talixio Debian peut demander une version précise."
@@ -23,6 +23,62 @@ text = "`sudo fleet-update --to <version>` installe cette version et aucune autr
 [[release.changes]]
 kind = "amélioration"
 text = "Le paquet `talixio-fleet` s'installe à côté de l'agent de Talixio Backup, sans toucher à son service."
+
+[[release]]
+version = "0.71.0"
+date = "2026-12-25"
+title = "Une session à la demande"
+summary = "« Ouvre une session sur tel projet » suffit : plus de réglage, de jeton ni de connexion à refaire pour chacun. On en ouvre autant que voulu, plusieurs sur un même projet, chacune sur sa branche, et on leur parle dans l'appli Claude."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Une seule connexion Claude sert à toutes les sessions visibles dans l'appli. Celle déjà faite pour un projet est reprise toute seule."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Une ligne ouvre un compte entier : `CODE_PROJECTS=mine=https://github.com/<vous>/*|companion|pr=draft`. Tous les dépôts où le jeton git peut écrire deviennent des projets."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Avec la règle `companion`, plusieurs sessions restent ouvertes sur un même projet, chacune avec son nom, sa branche et sa conversation. On peut les arrêter depuis la flotte (`code-stop`)."
+
+[[release.changes]]
+kind = "nouveau"
+text = "L'assistant liste, lance et arrête ces sessions directement (`/api/sessions`), sans passer par le modèle du maître."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Une session tournée vers de mauvaises intentions pourrait abîmer la connexion commune ou dépenser le forfait : elles ont donc toujours une liste d'adresses autorisées. Les registres de paquets habituels y sont d'office, la forge jamais."
+
+[[release.changes]]
+kind = "attention"
+text = "Avant d'ouvrir un compte entier, donnez sa propre ligne à chaque dépôt de client, avec la règle `client`."
+
+[[release.changes]]
+kind = "attention"
+text = "L'image des sessions est à reconstruire (`code-image`), et `fleet-secrets.sh` à relancer pour les deux nouvelles commandes. Un compagnon déjà ouvert est à arrêter une fois, pour que sa connexion serve à toutes."
+
+[[release]]
+version = "0.69.1"
+date = "2026-12-25"
+title = "Le compagnon, après son premier essai"
+summary = "Le compagnon d'un projet a été essayé avec une vraie connexion Claude, depuis l'appli et depuis l'assistant. Les défauts vus pendant cet essai et sur le premier projet sont corrigés."
+
+[[release.changes]]
+kind = "correction"
+text = "Pendant la connexion d'un projet (`fleet-live-login.sh`), un message écrit à Claude restait sans réponse."
+
+[[release.changes]]
+kind = "correction"
+text = "Une réponse envoyée depuis l'assistant n'y paraît plus une seconde fois, sans son texte."
+
+[[release.changes]]
+kind = "correction"
+text = "Les projets Node dont un module doit être compilé (`bcrypt`, par exemple) s'installent dans une session, sans autoriser d'hôte de plus."
+
+[[release.changes]]
+kind = "attention"
+text = "L'image des sessions est à reconstruire (`code-image`). Un compagnon déjà ouvert garde l'ancienne jusqu'à ce qu'il soit relancé."
 
 [[release]]
 version = "0.69.0"

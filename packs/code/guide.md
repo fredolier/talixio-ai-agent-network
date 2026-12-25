@@ -67,7 +67,7 @@ with the model you give it, without Claude Code ("An agent that codes itself", b
      projects' briefs), `ask=N` or `ask=off` (see "Answer a session" below), `europe` (the owner's rule that this code stays in Europe: `code-start`
      refuses it, since Claude Code runs at Anthropic, outside Europe), `worker` (the cluster's own agents may code on it: see "An agent that codes itself" below), `live` or `live=N` (see "Talk to a session" below), `max=N` (sessions at once on
      this project), `pr=draft|ready|off` (overrides `CODE_OPEN_PR`), `gitlab` (a self-hosted
-     GitLab: merge requests instead of pull requests; `gitlab.com` is recognised alone), `ci` (its sessions may change the files that drive the CI), `base=<branch>` (the branch its work starts from and is merged into, when it is not the default one), `companion` (see "The companion of a project" below), `email=you@example.com` (the address of the sessions' commits, so that the forge ties them to that account; the name stays Talixio Fleet, the default address fleet@talixio.invalid). Example:
+     GitLab: merge requests instead of pull requests; `gitlab.com` is recognised alone), `ci` (its sessions may change the files that drive the CI), `base=<branch>` (the branch its work starts from and is merged into, when it is not the default one), `companion` (see "Sessions that stay open" below), `email=you@example.com` (the address of the sessions' commits, so that the forge ties them to that account; the name stays Talixio Fleet, the default address fleet@talixio.invalid). Example:
      `site=https://github.com/me/site;acme=https://gitlab.com/me/acme|client=claude|max=1|pr=draft`.
      `code-status` without an id lists the projects and their rules.
    - Optional: `CODE_BOARD_URL` (the assistant's https address) and `CODE_BOARD_TOKEN` (a token
@@ -114,14 +114,17 @@ Code) or at claude.ai/code under the name `Fleet: <project>, <topic>-<date>`, re
 write to it, from your phone too. The rest does not change: a disposable container, the branch
 pushed at the end by the script, merging yours.
 
-1. Sign Claude Code in once per project, by hand, on the sessions machine, after `code-image`:
-   `sudo bash fleet-live-login.sh <project>`. Remote Control needs a real sign-in to a Claude
+1. Sign Claude Code in once, by hand, on the sessions machine, after `code-image`: `sudo bash fleet-live-login.sh`.
+   One sign-in serves every live session of every project. Remote Control needs a real sign-in to a Claude
    subscription; the `claude setup-token` token cannot open it. Claude Code asks its own questions,
-   you answer them once, and the sign-in stays in a Docker volume of that machine
-   (`talixio-code-login-<project>`). The master never receives it. It lasts a few weeks.
+   you answer them once, and the sign-in stays in a Docker volume of that machine (`talixio-code-login`). The master
+   never receives it. It lasts a few weeks. A sign-in made for one project before version 21 of this pack is moved there by
+   itself, the next time a live session starts and none holds it: stop that project's session, then start it again.
 2. Give the project the rule `live` in `CODE_PROJECTS` (or `live=N`: minutes without a message after
-   which the session ends, 30 by default, 499 at most), and set `CODE_EGRESS_HOSTS`, which live
-   sessions require. `platform.claude.com`, where the sign-in is renewed, is added for them.
+   which the session ends, 30 by default, 499 at most). Live sessions always have a list of hosts: yours
+   (`CODE_EGRESS_HOSTS`), the usual package registries and download hosts (npm, PyPI, crates.io, Go, Packagist: `USUAL_HOSTS` in
+   `project.sh`), and `platform.claude.com`, where the sign-in is renewed. Never `github.com`, `api.github.com` or another forge,
+   where a session could write, unless you list them (Composer needs `api.github.com` for most packages).
 3. Say it in the objective: "in a session I can follow and talk to". The lead then runs
    `code-start <project> <topic> <brief> live`; `code-status <id>` shows the session's address.
 
@@ -134,37 +137,65 @@ limit counts.
 What to know before you mark a project `live`:
 
 - **The session holds your full Claude sign-in**, not the narrower token of ordinary sessions. A
-  misled session could use it: hence the list of hosts, one volume per project, your claude.ai
+  misled session could use it, or spoil it for all the others, since they share it: hence the list of hosts, your claude.ai
   connectors and messages between your sessions turned off, and never for a client's project. Keep
   `github.com` out of the list of hosts if the project does not need it.
 - Whoever can use Docker on that machine can read the volume, and the master's ssh key can. If in
-  doubt: `fleet-live-login.sh --forget <project>`, then sign out Claude Code in your claude.ai account.
+  doubt: `fleet-live-login.sh --forget`, then sign out Claude Code in your claude.ai account.
 - The whole conversation is kept by Anthropic with your account, as for any Remote Control session.
-- One live session at a time per project; ordinary sessions can run beside it.
+- One live session at a time on a project marked `live`; ordinary sessions can run beside it. Several: the rule `companion`, below.
 - It is your subscription, for your own work. A customer signs in with their own.
 - After an update of the pack, a new question of Claude Code may hold a session's screen: it then stops
-  after five minutes and says so; run `fleet-live-login.sh <project>` again.
+  after five minutes and says so; run `fleet-live-login.sh` again.
 
-## The companion of a project
+## Sessions that stay open
 
-A **companion** is a live session that stays open: one per project, for days, that you find in the Claude app and that your
-assistant can question. It replaces a container of your own where Claude Code would run all day.
+On a project marked `companion`, a live session stays open for days: you find it in the Claude app, and your assistant can question
+it. Open as many as you want, several on one project: each has a name, its own branch `fleet/<name>`, its own conversation.
+They replace containers of your own where Claude Code would run all day.
 
-1. Sign Claude Code in for the project, as for a live session (step 1 above), and set `CODE_EGRESS_HOSTS`.
-2. Give the project the rule `companion` in `CODE_PROJECTS`, with `base=<branch>` when its work is not on the default branch.
-3. Ask for it: "start the companion of project cards; brief: …". The lead runs `code-start cards companion <brief> live`.
+**Once, for everything**: the sign-in (step 1 above), and one line that opens your whole account:
 
-- It works on one branch, `fleet/companion`, pushed after each answer. It can read the project's other branches as they were
-  when it started, and merge them into its own. You review and merge, as for any session.
-- It has no time limit, and does not count in `CODE_MAX_PARALLEL`: plan its memory (4 GiB at most each) on the sessions machine.
-- `/exit` in the app, or "Stop" on the board, ends it. So does a restart of the machine: it does not start again by itself.
-  Ask for it again: a new container takes up the branch, the conversation and Claude Code's notes, and refreshes the other branches.
-- Kept between two containers, in the sign-in volume: the last conversation and the notes (`*.md`). Everything else is thrown
-  away: installed programs, files not committed, settings, hooks. What a misled session wrote in those notes is read by the
-  next one: `fleet-live-login.sh --forget <project>` removes them with the sign-in.
+    CODE_PROJECTS=mine=https://github.com/<you>/*|companion|pr=draft
+
+Every repository that the git token of that forge can write to is then a project, under its own name, without a line for each.
+A project that has its own line keeps that line's rules, `client` first of all: write the clients' repositories down. `worker` is
+refused on a whole account. A GitLab group or account is opened the same way (`https://gitlab.com/<group>/*`).
+
+**Then, by asking**: "open a session on cards", "another one on cards, for the export, from the branch develop", "which
+sessions are open?", "stop the export one". The assistant asks the master directly, without a model in between
+(`/api/sessions`, `docs/DESIGN.md`); an agent has the same commands:
+
+- `code-start <project> <name> <brief> live [<branch>]` opens it, on `fleet/<name>`, from that branch or the default one. The same
+  name while it runs starts nothing: it answers with the session that is there. `code-status <id>` gives its address in the
+  Claude app, about half a minute later.
+- `code-status list` lists the open sessions; `code-repos` lists the projects, those of a whole account included.
+- `code-stop <id>` ends one, and pushes what it has done first. `/exit` in the app and "Stop" on the board do too.
+
+What to know:
+
+- Work is pushed after each answer, on the session's own branch only. You review and merge, as for any session. It reads the
+  project's other branches as they were when it started.
+- It has no time limit and does not count in `CODE_MAX_PARALLEL`. As many may be open as the sessions machine has gigabytes of
+  memory, less one (six gigabytes: five sessions). One that waits takes about 0.1 GB; one that installs and tests a real project
+  took 1.7, and may take 4: on six gigabytes, plan for two or three at work at the same time.
+- A restart of the machine ends them, and they do not start again by themselves. Ask for the same name again: a new container
+  takes up the branch, the conversation and Claude Code's notes, and refreshes the other branches.
+- Kept between two containers, in a volume of that session: the last conversation and the notes (`*.md`). Everything else is
+  thrown away: installed programs, files not committed, settings, hooks. What a misled session wrote in those notes is read by
+  the next one of that name: `fleet-live-login.sh --forget <project>` removes them.
 - It works alone in its container: PostgreSQL is there (`postgres-start`), no other service (Redis, Docker…) is.
 
-Not yet tried with a real sign-in: try it on a project without stakes first.
+**What one sign-in and one token for everything cost.** A session never sees the git token (root pushes for it), so a misled one
+cannot reach another project's repository with it. It does hold the Claude sign-in: a misled session could spend your
+subscription, read your other Claude Code conversations, and break the sign-in for every open session at once. The list of hosts
+is what keeps it from sending that sign-in elsewhere. The machine itself is the place to protect: whoever becomes root there has the
+sign-in and, while a session runs, a token that writes to all the repositories it covers. To lower that: a token limited to the
+repositories you really work on (GitHub: fine-grained, contents and pull requests only), and protected main branches.
+
+Tried with a real sign-in on a project without stakes (2026-12-25), one session at a time: messages from the app and from the
+board, a stop, and the same conversation taken up again, at the same address. Several sessions on one sign-in were tried with a
+real Docker and a stand-in for Claude Code, not yet with a real account.
 
 ## Go on with a session
 

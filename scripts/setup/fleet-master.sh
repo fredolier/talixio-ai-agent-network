@@ -15,7 +15,7 @@
 # A private repository: TALIXIO_GITHUB_TOKEN=github_pat_… (read only), see below.
 set -euo pipefail
 
-NEED="0.70.0"                       # the first version whose service is named talixio-fleet; an older master is updated
+NEED="0.72.0"                       # the first version whose service is named talixio-fleet; an older master is updated
 REPO="${TALIXIO_REPO:-fredolier/talixio-ai-agent-network}"   # owner/name
 # A private repository: TALIXIO_GITHUB_TOKEN, a fine-grained token with Contents: Read on it alone (fleet-install.sh
 # passes it on standard input). It goes to api.github.com and to git over https, from a file or the environment, never
@@ -27,7 +27,7 @@ EXE=/opt/talixio/talixio-agent
 CONFIG=/etc/talixio/talixio.toml
 STATE=/var/lib/talixio/.talixio
 ACCOUNT=talixio-agent
-SERVICE=talixio-fleet   # talixio-agent before 0.70.0: `service install` takes the former one over
+SERVICE=talixio-fleet   # talixio-agent before 0.72.0: `service install` takes the former one over
 PORT=7700
 
 from_source=0

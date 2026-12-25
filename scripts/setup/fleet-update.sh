@@ -6,7 +6,7 @@
 #   sudo fleet-update --check         says whether there is a newer version, changes nothing
 #   sudo fleet-update --rollback      back to the version before the last update, by hand
 #   sudo fleet-update --force         even while missions are running (they would be cut)
-#   sudo fleet-update --to 0.70.0 [--sha256 <the package's>] [--when-idle]
+#   sudo fleet-update --to 0.72.0 [--sha256 <the package's>] [--when-idle]
 #                                     that version and no other, for a tool that decides which one this machine has: with
 #                                     --sha256, no other file is installed; with --when-idle, nothing starts while an agent is
 #                                     at work. Exit code 75: something is at work, nothing was changed, ask again later.
@@ -34,7 +34,7 @@ CONFIG="${FLEET_CONFIG:-/etc/talixio/talixio.toml}"   # /etc/talixio is shared w
 HOME_DIR="${FLEET_HOME:-/var/lib/talixio}"
 UNITS="${FLEET_UNITS:-/etc/systemd/system}"
 URL="${FLEET_URL:-https://127.0.0.1:7700}"
-FORMER=talixio-agent   # its service before 0.70.0, also the name of Talixio Backup's agent
+FORMER=talixio-agent   # its service before 0.72.0, also the name of Talixio Backup's agent
 ACCOUNT=talixio-agent
 EXE="$APP/talixio-agent"
 STATE="$HOME_DIR/.talixio"
@@ -53,7 +53,7 @@ version_of() { "$1" --version 2>/dev/null | awk '{ print $2 }' || true; }
 as_account() { if id "$ACCOUNT" >/dev/null 2>&1; then runuser -u "$ACCOUNT" -- "$@"; else "$@"; fi; }
 # for a read: the clock is root's, since that account can freeze its own programs
 briefly() { if id "$ACCOUNT" >/dev/null 2>&1; then timeout -k 5 10 runuser -u "$ACCOUNT" -- "$@"; else timeout -k 5 10 "$@"; fi; }
-# The master's service here: named talixio-fleet since 0.70.0, talixio-agent before.
+# The master's service here: named talixio-fleet since 0.72.0, talixio-agent before.
 # A unit of the former name that another program wrote is not ours.
 former_is_ours() { grep -qs '" root --config "' "$UNITS/$FORMER.service"; }
 service() {
