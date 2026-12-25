@@ -1733,8 +1733,8 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Écartés : une clé de modèle dans le conteneur ; donner le dossier git à l'agent ; garder un conteneur ouvert entre deux
       essais (plus rapide, mais un état que personne ne voit).
     - Limites : chaque essai repart de zéro (dépendances réinstallées) ; l'image n'a que node, python3 et git ; un nouveau
-      fichier ne peut pas être exécutable ; pas de question à la personne pendant le travail ; pas encore lancé sur un vrai
-      Docker ni avec un vrai modèle.
+      fichier ne peut pas être exécutable ; pas de question à la personne pendant le travail ; essayé sur un vrai
+      Docker (image sans Claude Code, dépôt git local en https), pas encore avec un vrai modèle.
     - Revue de sécurité : quarante-sixième passe, section 7.
 
 ## 5. Architecture
