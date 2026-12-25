@@ -1,0 +1,8 @@
+01:58:12 deploy: version 4.8.1 started, health check passed
+02:12:55 worker: export of the monthly report started
+02:20:58 orders: query took 2100ms, retrying
+02:21:30 orders: could not write order 88121: database is in read-only mode
+02:22:03 pool: 50 of 50 connections in use, 214 requests waiting
+02:23:47 kernel: Out of memory: killed process 911 (app)
+02:23:49 systemd: app.service restarted
+02:31:12 orders: queue emptied, 214 orders written

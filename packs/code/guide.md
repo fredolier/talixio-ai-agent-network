@@ -20,8 +20,12 @@ objective into sessions, follows them and reports the branches to review.
 - **Claude Code's token is in the container**: Claude Code needs it, so the model could read it.
   It is a token of your subscription, not of a project: use the Docker of a machine that holds
   nothing else (the i3, or a VM), never the master's own.
-- **The network is open** in a session (packages, tests, the forge, Anthropic). Limiting it to a
-  list is not done yet.
+- **The network is open** in a session (packages, tests, the forge, Anthropic), unless you give a list of
+  hosts: `CODE_EGRESS_HOSTS`, below.
+- **The CI files stay yours.** The forge runs them with the project's secrets as soon as a branch arrives. A session's
+  changes to them (`.github/workflows`, `.gitlab-ci.yml` and the like) are put back in a last commit before
+  the push; they stay readable in the commit below, and the result says so. The project rule `ci` lets them through. The scripts
+  that your CI already calls are not covered: see step 2.
 - Claude Code runs at a pinned version (the pack's Dockerfile), with managed settings it cannot
   change (no `git push`, no remote changes, no reading of the session's private files).
 
@@ -46,18 +50,21 @@ objective into sessions, follows them and reports the branches to review.
    - Settings: `CODE_PROJECTS` (`name=https://github.com/owner/repo;other=https://…`),
      `CODE_MAX_PARALLEL`, `CODE_MAX_MINUTES`. Each session has 4 GiB of memory and 2 CPUs.
      Each project may carry rules after its address, separated by `|`:
-     `client` (a client's repository: the session's brief starts with the rule to keep its code and
-     data inside it, which the agent's brief cannot remove; `code/lead` keeps it out of other
-     projects' briefs), `europe` (the owner's rule that this code stays in Europe: `code-start`
-     refuses it, since Claude Code runs at Anthropic, outside Europe), `max=N` (sessions at once on
+     `client` (a client's repository: `code-start` refuses it, because its code would go through your own
+     Claude subscription), `client=claude` (the same, and you let it through: check first what your contract
+     with that client says; the session's brief then starts with the rule to keep its code and
+     data inside the repository, which the agent's brief cannot remove, and `code/lead` keeps it out of other
+     projects' briefs), `ask=N` or `ask=off` (see "Answer a session" below), `europe` (the owner's rule that this code stays in Europe: `code-start`
+     refuses it, since Claude Code runs at Anthropic, outside Europe), `live` or `live=N` (see "Talk to a session" below), `max=N` (sessions at once on
      this project), `pr=draft|ready|off` (overrides `CODE_OPEN_PR`), `gitlab` (a self-hosted
-     GitLab: merge requests instead of pull requests; `gitlab.com` is recognised alone), `email=you@example.com` (the address of the sessions' commits, so that the forge ties them to that account; the name stays Talixio Fleet, the default address fleet@talixio.invalid). Example:
-     `site=https://github.com/me/site;acme=https://gitlab.com/me/acme|client|max=1|pr=draft`.
+     GitLab: merge requests instead of pull requests; `gitlab.com` is recognised alone), `ci` (its sessions may change the files that drive the CI), `email=you@example.com` (the address of the sessions' commits, so that the forge ties them to that account; the name stays Talixio Fleet, the default address fleet@talixio.invalid). Example:
+     `site=https://github.com/me/site;acme=https://gitlab.com/me/acme|client=claude|max=1|pr=draft`.
      `code-status` without an id lists the projects and their rules.
    - Optional: `CODE_BOARD_URL` (the assistant's https address) and `CODE_BOARD_TOKEN` (a token
      of its agent board, from Pilotage → Agents → Connect a machine): each session then shows on
      the assistant's board and burndown, with its brief, its result and its branch. The script
-     posts these as root; Claude Code never sees that token.
+     posts these as root; Claude Code never sees that token. While it works, the board also shows the tool in use, with
+     its command, file name or address (300 characters at most), never a file's content.
    - Optional: `CODE_OPEN_PR` (`draft` or `ready`, GitHub addresses only): after the push, the script
      opens the branch's pull request, or finds the one already open, with the same git token (which
      then needs "pull requests: write"). It never merges. The result ends with `pull request: <url>`.
@@ -68,11 +75,63 @@ objective into sessions, follows them and reports the branches to review.
      the session script, opens tunnels to those hosts only (package managers follow `HTTPS_PROXY`).
      The container gets `NET_ADMIN`, for its own network only. Without the list, the network is open.
      A session that needs a host you did not list says so in its result (`network: refused`).
-     For a `client` project, leave `github.com` and `codeload.github.com` out of the list: with them,
+     For a client's project, leave `github.com` and `codeload.github.com` out of the list: with them,
      a misled session could push the client's code to any repository with a token it was handed.
      Root clones and pushes outside the proxy, so the session does not need them.
    Give them to the role `code/lead` (and the master if it should start sessions itself).
 6. Have the master run `code-image` once per release of the pack.
+
+## Answer a session from the assistant's board
+
+With `CODE_BOARD_URL` and `CODE_BOARD_TOKEN`, a session can ask you something instead of guessing. It shows in
+Pilotage → Agents, under "Needs you", with its question; you answer there, or the assistant does within the limits you gave
+it. The session reads the answer within seconds and goes on, with everything it had in mind.
+
+- Before it waits, its commits are pushed: nothing is lost if you do not answer. After 30 minutes it ends; its branch can
+  be continued later. The rule `ask=N` on the project changes that wait (1 to 120 minutes), `ask=off` removes the questions.
+- The wait counts in `CODE_MAX_MINUTES`, and keeps the session's place under `CODE_MAX_PARALLEL`.
+- A message you send while it works is read at the end of its turn.
+- "Stop" on the board stops it, within about fifteen seconds while it works; what it had done is pushed.
+- An answer has the weight of the brief: whoever holds your assistant's account can steer the session, within what a
+  session may do. It cannot merge, nor push another branch.
+- Live sessions (below) do not use this: you talk to them in the Claude app.
+
+## Talk to a session: live sessions
+
+A session normally works alone from its brief. A **live** one is Claude Code opened with
+[Remote Control](https://code.claude.com/docs/en/remote-control): you see it in the Claude app (tab
+Code) or at claude.ai/code under the name `Fleet: <project>, <topic>-<date>`, read what it does, and
+write to it, from your phone too. The rest does not change: a disposable container, the branch
+pushed at the end by the script, merging yours.
+
+1. Sign Claude Code in once per project, by hand, on the sessions machine, after `code-image`:
+   `sudo bash fleet-live-login.sh <project>`. Remote Control needs a real sign-in to a Claude
+   subscription; the `claude setup-token` token cannot open it. Claude Code asks its own questions,
+   you answer them once, and the sign-in stays in a Docker volume of that machine
+   (`talixio-code-login-<project>`). The master never receives it. It lasts a few weeks.
+2. Give the project the rule `live` in `CODE_PROJECTS` (or `live=N`: minutes without a message after
+   which the session ends, 30 by default, 499 at most), and set `CODE_EGRESS_HOSTS`, which live
+   sessions require. `platform.claude.com`, where the sign-in is renewed, is added for them.
+3. Say it in the objective: "in a session I can follow and talk to". The lead then runs
+   `code-start <project> <topic> <brief> live`; `code-status <id>` shows the session's address.
+
+It ends when you type `/exit` in it, after the silence above, or at `CODE_MAX_MINUTES`; then the
+branch is pushed. While Claude waits for your answer to a question it asked with its question tool, only the last
+limit counts.
+
+What to know before you mark a project `live`:
+
+- **The session holds your full Claude sign-in**, not the narrower token of ordinary sessions. A
+  misled session could use it: hence the list of hosts, one volume per project, your claude.ai
+  connectors and messages between your sessions turned off, and never for a client's project. Keep
+  `github.com` out of the list of hosts if the project does not need it.
+- Whoever can use Docker on that machine can read the volume, and the master's ssh key can. If in
+  doubt: `fleet-live-login.sh --forget <project>`, then sign out Claude Code in your claude.ai account.
+- The whole conversation is kept by Anthropic with your account, as for any Remote Control session.
+- One live session at a time per project; ordinary sessions can run beside it.
+- It is your subscription, for your own work. A customer signs in with their own.
+- After an update of the pack, a new question of Claude Code may hold a session's screen: it then stops
+  after five minutes and says so; run `fleet-live-login.sh <project>` again.
 
 ## Go on with a session
 

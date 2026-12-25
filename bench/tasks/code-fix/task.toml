@@ -1,0 +1,5 @@
+subject = "code"
+objective = """
+The module invoice.py computes invoices. test_invoice.py holds its tests, and some fail. Read the rules in the module's docstring, find what is wrong and correct invoice.py. Do not change test_invoice.py.
+"""
+criterion = "python3 test_invoice.py passes, and invoice.py follows every rule of its docstring."

@@ -25,8 +25,58 @@ pub enum FileAnswer {
     Data(Vec<u8>),
 }
 
-/// An answer awaited about files: the child it was asked of, and where to deliver it.
-type FileWait = (String, tokio::sync::oneshot::Sender<Result<FileAnswer, String>>);
+/// An answer awaited: the child it was asked of, and where to deliver it.
+type Wait<T> = (String, tokio::sync::oneshot::Sender<Result<T, String>>);
+
+/// The answers awaited from children, by request.
+pub struct Waits<T>(Mutex<BTreeMap<String, Wait<T>>>);
+
+impl<T> Default for Waits<T> {
+    fn default() -> Self {
+        Self(Mutex::default())
+    }
+}
+
+impl<T> Waits<T> {
+    /// Asks a child something and waits for its answer. Not asked twice.
+    pub async fn ask(&self, node: &Node, child_id: &str, within: Duration, build: impl FnOnce(String) -> Msg) -> Result<T, String> {
+        let request_id = crate::random_hex(1);
+        {
+            let children = node.children.lock().unwrap();
+            let child = children.get(child_id).ok_or("unknown child")?;
+            if child.stopped || child.conn.is_none() {
+                return Err(format!("the agent {} is stopped or out of reach", child.name));
+            }
+        }
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.0.lock().unwrap().insert(request_id.clone(), (child_id.to_string(), tx));
+        let answer = match node.send_child(child_id, build(request_id.clone()), false) {
+            Err(e) => Err(e),
+            Ok(()) => match tokio::time::timeout(within, rx).await {
+                Ok(Ok(answer)) => answer,
+                Ok(Err(_)) => Err("the request was dropped".into()),
+                Err(_) => Err("the child did not answer in time".into()),
+            },
+        };
+        self.0.lock().unwrap().remove(&request_id);
+        answer
+    }
+
+    /// Is an answer awaited from this child, under this request?
+    pub fn awaited(&self, child_id: &str, request_id: &str) -> bool {
+        self.0.lock().unwrap().get(request_id).is_some_and(|(asked, _)| asked == child_id)
+    }
+
+    /// The answer of a child. Only the child that was asked may give it.
+    pub fn answer(&self, child_id: &str, request_id: &str, answer: Result<T, String>) {
+        let mut waits = self.0.lock().unwrap();
+        if waits.get(request_id).is_some_and(|(asked, _)| asked == child_id) {
+            if let Some((_, tx)) = waits.remove(request_id) {
+                let _ = tx.send(answer);
+            }
+        }
+    }
+}
 
 /// How long a child may take to answer about its files.
 const FILE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
@@ -38,6 +88,8 @@ pub enum Input {
     Parent(String),
     /// Un enfant. Son texte est une donnée, jamais un ordre.
     Child { id: String, name: String, kind: ReportKind, text: String },
+    /// An agent that is neither its parent nor its child, through its parent (decision 83). Data, never an order.
+    Peer { from: String, text: String },
     /// Le système lui-même (un enfant perdu, par exemple).
     System(String),
     /// Une tâche planifiée : une consigne de la personne, écrite d'avance, arrivée à son heure.
@@ -69,6 +121,7 @@ pub struct Node {
     /// Chez le maître : modèles activés et appels accordés depuis l'interface, en plus de `caps`.
     live: RwLock<Live>,
     pub timing: Timing,
+    pub harness: crate::harness::HarnessConfig,
     pub target: String,
     pub state_dir: PathBuf,
     /// Chemins interdits aux outils quoi qu'accordent les droits : l'état de l'agent, les clés.
@@ -115,7 +168,13 @@ pub struct Node {
     /// The master's vault of secrets for commands. No other agent has one.
     pub vault: Option<crate::secrets::Vault>,
     /// Answers awaited from a child about its files: the request, and the child it was put to.
-    pub pending_files: Mutex<BTreeMap<String, FileWait>>,
+    pub pending_files: Waits<FileAnswer>,
+    /// Answers awaited from a child that was handed a message for an agent of its branch.
+    pub relays: Waits<String>,
+    /// The exchanges this parent opened between its children, and to agents outside.
+    pub openings: Mutex<crate::exchange::Openings>,
+    /// Files each branch delivered in the last day.
+    pub sent: Mutex<crate::delivery::Sent>,
     /// Requests for secrets per child, in the current minute.
     pub secret_rate: Mutex<BTreeMap<String, (Instant, u32)>>,
     /// Signale que l'arbre a changé et doit être renvoyé au parent.
@@ -124,6 +183,8 @@ pub struct Node {
     pub mission: Mutex<Mission>,
     /// The master's runs waiting for a person's approval (D9), by request id.
     pub approvals: Mutex<BTreeMap<String, tokio::sync::oneshot::Sender<Result<(), String>>>>,
+    /// The master's runs a person just approved: what the secrets of a gated command are given against.
+    pub grants: Mutex<crate::approvals::Grants>,
     /// Approval requests waiting, per child they came through.
     pub approval_waits: Mutex<BTreeMap<String, usize>>,
     /// At the master: until when (ms) a model that just failed is passed over by routes.
@@ -137,6 +198,8 @@ pub struct Mission {
     pub open: bool,
     /// L'agent a posé une question à son parent et attend la réponse.
     pub awaiting_parent: bool,
+    /// Since when (ms) the agent waits for the answer of another one it wrote to.
+    pub awaiting_peer: Option<u64>,
     /// Relances successives sans progrès.
     pub nudges: u32,
 }
@@ -386,6 +449,7 @@ impl Node {
             live: RwLock::default(),
             caps: cfg.capabilities.clone(),
             timing: cfg.timing,
+            harness: cfg.harness.clone(),
             target: "root".into(),
             state_dir: cfg.state_dir.clone(),
             deny,
@@ -414,10 +478,14 @@ impl Node {
             role_files: Vec::new(),
             vault: Some(crate::secrets::Vault::open(&cfg.state_dir, cfg.secret_commands.clone())?),
             secret_rate: Mutex::default(),
-            pending_files: Mutex::default(),
+            pending_files: Waits::default(),
+            relays: Waits::default(),
+            openings: Mutex::default(),
+            sent: Mutex::default(),
             tree_dirty: Notify::new(),
             mission: Mutex::new(Mission::default()),
             approvals: Mutex::default(),
+            grants: Mutex::default(),
             approval_waits: Mutex::default(),
             resting: Mutex::default(),
         };
@@ -445,6 +513,7 @@ impl Node {
             live: RwLock::default(),
             caps: boot.capabilities.clone(),
             timing: boot.timing,
+            harness: boot.harness.clone(),
             target: boot.target.clone(),
             deny: std::iter::once(state_dir.clone()).chain(boot.deny.iter().cloned()).collect(),
             state_dir,
@@ -473,10 +542,14 @@ impl Node {
             role_files: boot.role_files.clone(),
             vault: None,
             secret_rate: Mutex::default(),
-            pending_files: Mutex::default(),
+            pending_files: Waits::default(),
+            relays: Waits::default(),
+            openings: Mutex::default(),
+            sent: Mutex::default(),
             tree_dirty: Notify::new(),
             mission: Mutex::new(Mission::default()),
             approvals: Mutex::default(),
+            grants: Mutex::default(),
             approval_waits: Mutex::default(),
             resting: Mutex::default(),
         };
@@ -817,8 +890,9 @@ impl Node {
             }
             *count += 1;
         }
+        let program = ask.program.clone();
         let result = match &self.uplink {
-            None => crate::approvals::wait(self, ask, via).await,
+            None => crate::approvals::wait(self, ask, via).await.inspect(|()| self.grants.lock().unwrap().add(child_id, &program)),
             Some(uplink) => uplink.approval_request(ask, via).await,
         };
         let mut waits = self.approval_waits.lock().unwrap();
@@ -895,9 +969,14 @@ impl Node {
                 return Err("agent stopped".into());
             }
             // nothing below a child holds more than the child: its own rule must carry these secrets
-            let held = child.caps.exec.iter().any(|rule| rule.program == ask.program && ask.variables.iter().all(|v| rule.secrets.contains(v)));
-            if !held {
+            let mut rules = child.caps.exec.iter().filter(|rule| rule.program == ask.program && ask.variables.iter().all(|v| rule.secrets.contains(v))).peekable();
+            if rules.peek().is_none() {
                 return Err("this agent does not hold a command that accepts these secrets".into());
+            }
+            // a command under approval gets its secrets for a run the master itself saw approved: the word of the
+            // process that asks, or of one it came through, is not enough
+            if self.vault.is_some() && rules.all(|rule| rule.approval) && !ask.program.to_str().is_some_and(|program| self.grants.lock().unwrap().take(child_id, program)) {
+                return Err("this command runs only once a person approved it, and no approval of this run was given".into());
             }
             if ask.origin == child_id {
                 ask.role = Some(child.role.clone());
@@ -1009,42 +1088,17 @@ impl Node {
     /// Puts a question about its files to a child and waits for the answer. Not asked twice: a
     /// link that drops fails the transfer, which the agent may start again.
     pub async fn file_request(&self, child_id: &str, build: impl FnOnce(String) -> Msg) -> Result<FileAnswer, String> {
-        let request_id = crate::random_hex(1);
-        {
-            let children = self.children.lock().unwrap();
-            let child = children.get(child_id).ok_or("unknown child")?;
-            if child.stopped || child.conn.is_none() {
-                return Err(format!("the agent {} is stopped or out of reach", child.name));
-            }
-        }
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        self.pending_files.lock().unwrap().insert(request_id.clone(), (child_id.to_string(), tx));
-        let sent = self.send_child(child_id, build(request_id.clone()), false);
-        let answer = match sent {
-            Err(e) => Err(e),
-            Ok(()) => match tokio::time::timeout(FILE_TIMEOUT, rx).await {
-                Ok(Ok(answer)) => answer,
-                Ok(Err(_)) => Err("the request was dropped".into()),
-                Err(_) => Err("the child did not answer in time".into()),
-            },
-        };
-        self.pending_files.lock().unwrap().remove(&request_id);
-        answer
+        self.pending_files.ask(self, child_id, FILE_TIMEOUT, build).await
     }
 
     /// Is an answer about files awaited from this child, under this request?
     pub fn file_awaited(&self, child_id: &str, request_id: &str) -> bool {
-        self.pending_files.lock().unwrap().get(request_id).is_some_and(|(asked, _)| asked == child_id)
+        self.pending_files.awaited(child_id, request_id)
     }
 
     /// The answer of a child about its files. Only the child that was asked may give it.
     pub fn file_answer(&self, child_id: &str, request_id: &str, answer: Result<FileAnswer, String>) {
-        let mut pending = self.pending_files.lock().unwrap();
-        if pending.get(request_id).is_some_and(|(asked, _)| asked == child_id) {
-            if let Some((_, tx)) = pending.remove(request_id) {
-                let _ = tx.send(answer);
-            }
-        }
+        self.pending_files.answer(child_id, request_id, answer);
     }
 
     /// Envoie un message à un enfant. `reliable` : il sera renvoyé après une coupure.
@@ -1054,7 +1108,7 @@ impl Node {
         if child.stopped {
             return Err(format!("l'agent {} est arrêté", child.name));
         }
-        if matches!(msg, Msg::Instruction { .. }) {
+        if matches!(msg, Msg::Instruction { .. } | Msg::InstructDescendant { .. }) {
             child.mission_open = true;
             child.reports = 0;
         }

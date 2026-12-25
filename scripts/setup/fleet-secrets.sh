@@ -9,23 +9,27 @@ set -euo pipefail
 SETUP="${FLEET_SETUP:-/root/fleet-setup}"
 STATE="${FLEET_STATE:-/var/lib/talixio/.talixio}"
 URL="${FLEET_URL:-https://127.0.0.1:7700}"
+ACCOUNT="${FLEET_ACCOUNT:-talixio-agent}"
 after=""
 case "${1:-}" in "") ;; --after-update) after="${2:?a file of names}" ;; *) echo "unknown option: $1" >&2; exit 2 ;; esac
 [ -r "$SETUP/fleet.env" ] || { echo "STOP: fill $SETUP/fleet.env first (model: fleet.env.example)" >&2; exit 1; }
 [ -r "$SETUP/fleet-code" ] || { echo "STOP: no ssh key $SETUP/fleet-code (run fleet-master.sh)" >&2; exit 1; }
-[ -r "$STATE/api-token" ] || { echo "STOP: no $STATE/api-token: is the master installed and started?" >&2; exit 1; }
+# read by the master's own account: a link in its folder would otherwise have root read any file for it
+as_account() { if id "$ACCOUNT" >/dev/null 2>&1; then runuser -u "$ACCOUNT" -- "$@"; else "$@"; fi; }
+FLEET_TOKEN="$(as_account cat "$STATE/api-token" 2>/dev/null)" || { echo "STOP: no $STATE/api-token: is the master installed and started?" >&2; exit 1; }
+export FLEET_TOKEN
 chmod 600 "$SETUP/fleet.env"
-exec python3 -I - "$SETUP" "$STATE" "$URL" "$after" <<'PY'
-import base64, json, ssl, sys, urllib.error, urllib.request
+exec python3 -I - "$SETUP" "$URL" "$after" <<'PY'
+import base64, json, os, ssl, sys, urllib.error, urllib.request
 
-setup, state, url, after = sys.argv[1:5]
+setup, url, after = sys.argv[1:4]
 env = {}
 for line in open(f"{setup}/fleet.env", encoding="utf-8"):
     line = line.strip()
     if line and not line.startswith("#") and "=" in line:
         k, v = line.split("=", 1)
         env[k.strip()] = v.strip()
-token = open(f"{state}/api-token").read().strip()
+token = os.environ.pop("FLEET_TOKEN").strip()
 key = base64.b64encode(open(f"{setup}/fleet-code", "rb").read()).decode()
 ctx = ssl.create_default_context()
 ctx.check_hostname = False            # the master's own certificate, on this machine's loopback
@@ -80,10 +84,20 @@ if env.get("INFRA_MONIT_TOKEN") and env.get("INFRA_MONIT_URL"):
                      {"roles": ["infra/watcher"], "master": False}, {"INFRA_MONIT_URL": env["INFRA_MONIT_URL"]}))
 if env.get("DEBIAN_SSH_KEY") and env.get("DEBIAN_SSH_HOST") and env.get("DEBIAN_SSH_HOSTKEY"):
     debian_env = {"DEBIAN_SSH_HOST": env["DEBIAN_SSH_HOST"], "DEBIAN_SSH_HOSTKEY": env["DEBIAN_SSH_HOSTKEY"]}
-    for prog in ("debian-look", "debian-discover", "debian-simulate", "debian-run"):
-        extra = {"DEBIAN_ROOT": env["DEBIAN_ROOT"]} if prog == "debian-look" and env.get("DEBIAN_ROOT") else {}
+    for prog in ("debian-look", "debian-discover", "debian-simulate", "debian-run", "debian-propose", "debian-apply"):
+        extra = {"DEBIAN_ROOT": env["DEBIAN_ROOT"]} if prog in ("debian-look", "debian-propose", "debian-apply") and env.get("DEBIAN_ROOT") else {}
         plan.append((prog, f"debian/{prog}", "DEBIAN_SSH_KEY", env["DEBIAN_SSH_KEY"],
                      {"roles": ["debian/operator"], "master": False}, dict(debian_env, **extra)))
+if env.get("PARK_SSH_KEY") and env.get("PARK_TOKEN") and env.get("PARK_API"):
+    need("PARK_API_HOSTKEY")
+    if env.get("PARK_JUMP"):
+        need("PARK_JUMP_HOSTKEY")
+    for prog in ("park-status", "park-create", "park-run", "park-put", "park-extend", "park-remove"):
+        names = ("PARK_API", "PARK_API_HOSTKEY") + (("PARK_JUMP", "PARK_JUMP_HOSTKEY") if prog in ("park-run", "park-put") else ())
+        where = {k: env[k] for k in names if env.get(k)}
+        only = {"roles": ["park/builder"], "master": False}
+        plan.append((f"{prog}-ssh", f"park/{prog}", "PARK_SSH_KEY", env["PARK_SSH_KEY"], only, where))
+        plan.append((f"{prog}-token", f"park/{prog}", "PARK_TOKEN", env["PARK_TOKEN"], only, {}))
 
 # The publish pack (the visibility objective): each secret goes to publish/publisher alone, with the
 # settings of its command; a channel left empty in fleet.env is left alone.

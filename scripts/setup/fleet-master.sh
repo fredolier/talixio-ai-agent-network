@@ -21,7 +21,7 @@ REPO="${TALIXIO_REPO:-fredolier/talixio-ai-agent-network}"   # owner/name
 # passes it on standard input). It goes to api.github.com and to git over https, from a file or the environment, never
 # on a command line.
 BRANCH="${FLEET_BRANCH:-main}"   # for --from-source
-PACKS=(code assistant watch oversight publish infra prospect staffing debian)
+PACKS=(code assistant watch oversight publish infra prospect staffing debian park)
 SETUP=/root/fleet-setup
 EXE=/opt/talixio/talixio-agent
 CONFIG=/etc/talixio/talixio.toml
@@ -213,7 +213,7 @@ echo "ok: $SETUP/assistant-token"
 [ -z "${FLEET_BIN:-}" ] || exit 0
 
 ip4="$(hostname -I 2>/dev/null | awk '{ print $1 }')"
-fp="$(tr -d ' \n' < "$STATE/tls-fingerprint")"
+fp="$(runuser -u "$ACCOUNT" -- cat "$STATE/tls-fingerprint" | tr -d ' \n')"
 cat <<DONE
 
 ==================================================================================

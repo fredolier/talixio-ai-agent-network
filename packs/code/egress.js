@@ -24,11 +24,12 @@ function allowed(host, p) {
 function inside(ip) {
   if (net.isIPv6(ip)) {
     const v = ip.toLowerCase();
-    if (v.startsWith('::ffff:')) return inside(v.slice(7));
-    return v === '::1' || v === '::' || /^f[cd]/.test(v) || /^fe[89ab]/.test(v);
+    if (/^::ffff:\d+\.\d+\.\d+\.\d+$/.test(v)) return inside(v.slice(7));
+    // only the public range (2000::/3), less the forms that carry an IPv4 address (6to4, Teredo)
+    return !/^[23][0-9a-f]{3}:/.test(v) || v.startsWith('2002:') || /^2001:(0{1,4})?:/.test(v);
   }
   const [a, b] = ip.split('.').map(Number);
-  return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b < 128);
+  return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b < 128) || (a === 198 && (b === 18 || b === 19)) || a >= 224;
 }
 
 function log(line) {

@@ -9,7 +9,7 @@
 //! their requests are shown as `expired`.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -24,6 +24,8 @@ pub const MAX_PENDING: usize = 50;
 /// Requests waiting at once, at most, coming through one child (at every level of the tree): a
 /// looping or hostile branch cannot take every slot nor flood the person.
 pub const MAX_PER_CHILD: usize = 5;
+/// How long after a person's yes the run may still ask for its secrets: it starts at once.
+const GRANT: Duration = Duration::from_secs(120);
 /// Requests kept and listed, answered or not.
 const KEPT: usize = 500;
 
@@ -55,6 +57,25 @@ impl Ask {
     pub fn faithful(&self) -> bool {
         let shown = self.clone().bounded();
         shown.program == self.program && shown.args == self.args
+    }
+}
+
+/// At the master: the runs a person just approved, per branch and program. A gated command's secret is given once for
+/// each of them, and never without one: the process that asks may lie about having asked for the approval.
+#[derive(Default)]
+pub struct Grants(Vec<(String, String, Instant)>);
+
+impl Grants {
+    pub fn add(&mut self, child_id: &str, program: &str) {
+        self.0.retain(|(_, _, at)| at.elapsed() < GRANT);
+        self.0.push((child_id.to_string(), program.to_string(), Instant::now()));
+    }
+
+    /// Uses up one approval of that program for that branch, if there is one.
+    pub fn take(&mut self, child_id: &str, program: &str) -> bool {
+        self.0.retain(|(_, _, at)| at.elapsed() < GRANT);
+        let found = self.0.iter().position(|(child, granted, _)| child == child_id && granted == program);
+        found.map(|i| self.0.remove(i)).is_some()
     }
 }
 
@@ -168,10 +189,19 @@ pub fn list(node: &Node) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::Ask;
+    use super::{Ask, Grants};
 
     fn ask(args: Vec<String>) -> Ask {
         Ask { agent: "a".into(), program: "/opt/packs/mail/send".into(), args, reason: String::new() }
+    }
+
+    #[test]
+    fn an_approval_opens_one_run_of_one_program_in_one_branch() {
+        let mut grants = Grants::default();
+        assert!(!grants.take("a-1", "/p/send"));
+        grants.add("a-1", "/p/send");
+        assert!(!grants.take("a-2", "/p/send") && !grants.take("a-1", "/p/other"));
+        assert!(grants.take("a-1", "/p/send") && !grants.take("a-1", "/p/send"));
     }
 
     #[test]

@@ -80,7 +80,7 @@ fn a_session_pushes_its_branch_and_the_model_never_holds_the_git_token() {
          git config remote.file://{origin}.pushurl file://{evil}\n\
          git config core.hooksPath /tmp\n\
          (sleep 600 &) >/dev/null 2>&1\n\
-         printf '{{\"is_error\":false,\"num_turns\":3,\"duration_ms\":60000,\"total_cost_usd\":0.42,\"result\":\"Notes written.\"}}'\n",
+         printf '{{\"type\":\"result\",\"is_error\":false,\"num_turns\":3,\"duration_ms\":60000,\"total_cost_usd\":0.42,\"result\":\"Notes written.\"}}'\n",
         run = t.join("run").display(),
         work = t.join("work").display(),
         evil = t.join("evil.git").display(),
@@ -104,6 +104,7 @@ fn a_session_pushes_its_branch_and_the_model_never_holds_the_git_token() {
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/session.sh"))
         .env("TALIXIO_CODE_RUN", t.join("run"))
         .env("TALIXIO_CODE_WORK", t.join("work"))
+        .env("TALIXIO_CODE_LIB", Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code"))
         .env("TALIXIO_CODE_PATH", format!("{}:{}:/usr/local/bin:/usr/bin:/bin", t.join("bin").display(), node_dir.display()))
         .output()
         .unwrap();
@@ -152,6 +153,7 @@ fn a_session_pushes_its_branch_and_the_model_never_holds_the_git_token() {
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/session.sh"))
         .env("TALIXIO_CODE_RUN", t.join("run"))
         .env("TALIXIO_CODE_WORK", t.join("work2"))
+        .env("TALIXIO_CODE_LIB", Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code"))
         .env("TALIXIO_CODE_PATH", format!("{}:{}:/usr/local/bin:/usr/bin:/bin", t.join("bin").display(), node_dir.display()))
         .output()
         .unwrap();
@@ -223,7 +225,7 @@ function done() { if (finished) return; finished = true; require('fs').writeFile
     let fake = format!(
         "#!/bin/sh\ncat > /dev/null\nnode {check} {probe}\niptables -F OUTPUT 2>/dev/null && echo FLUSHED-BY-MODEL >> {probe}\n\
          echo done > done.txt\ngit add done.txt && git -c user.name=a -c user.email=a@a commit -qm 'done'\n\
-         printf '{{\"is_error\":false,\"num_turns\":1,\"duration_ms\":1000,\"result\":\"ok\"}}'\n",
+         printf '{{\"type\":\"result\",\"is_error\":false,\"num_turns\":1,\"duration_ms\":1000,\"result\":\"ok\"}}'\n",
         check = t.join("bin/check.js").display(),
         probe = probe.display()
     );
@@ -245,6 +247,7 @@ function done() { if (finished) return; finished = true; require('fs').writeFile
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/session.sh"))
         .env("TALIXIO_CODE_RUN", t.join("run"))
         .env("TALIXIO_CODE_WORK", t.join("work"))
+        .env("TALIXIO_CODE_LIB", Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code"))
         .env("TALIXIO_CODE_EGRESS", Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/egress.js"))
         .env("TALIXIO_CODE_PATH", format!("{}:{}:/usr/local/bin:/usr/bin:/bin", t.join("bin").display(), node_dir.display()))
         .output()

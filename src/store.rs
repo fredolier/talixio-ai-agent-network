@@ -116,6 +116,9 @@ impl Store {
              CREATE TABLE IF NOT EXISTS missions (
                  id TEXT PRIMARY KEY, mission TEXT NOT NULL, created_ms INTEGER NOT NULL
              );
+             CREATE TABLE IF NOT EXISTS delivered (
+                 id TEXT PRIMARY KEY, mission TEXT NOT NULL, file TEXT NOT NULL, created_ms INTEGER NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS improvements (
                  id INTEGER PRIMARY KEY AUTOINCREMENT, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL,
                  target TEXT NOT NULL, proposal TEXT NOT NULL, evidence TEXT NOT NULL, created_ms INTEGER NOT NULL,
@@ -433,6 +436,28 @@ impl Store {
         let Ok(mut query) = db.prepare("SELECT mission FROM missions ORDER BY created_ms DESC, id LIMIT ?1") else { return Vec::new() };
         let rows = query.query_map(params![limit as i64], |row| row.get::<_, String>(0));
         rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    /// Writes what the master knows of a file an agent delivered (decision 84).
+    pub fn delivered_save(&self, id: &str, mission: &str, file: &str, created_ms: u64) -> Result<(), String> {
+        let db = self.db.lock().unwrap();
+        db.execute("INSERT INTO delivered (id, mission, file, created_ms) VALUES (?1, ?2, ?3, ?4)", params![id, mission, file, created_ms as i64]).map(|_| ()).map_err(err)
+    }
+
+    /// The files of a mission, or all of them, newest first.
+    pub fn delivered(&self, mission: Option<&str>, limit: usize) -> Vec<String> {
+        let db = self.db.lock().unwrap();
+        let Ok(mut query) = db.prepare("SELECT file FROM delivered WHERE ?1 IS NULL OR mission = ?1 ORDER BY created_ms DESC, rowid DESC LIMIT ?2") else { return Vec::new() };
+        let rows = query.query_map(params![mission, i64::try_from(limit).unwrap_or(i64::MAX)], |row| row.get::<_, String>(0));
+        rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    pub fn delivered_one(&self, id: &str) -> Option<String> {
+        self.db.lock().unwrap().query_row("SELECT file FROM delivered WHERE id = ?1", params![id], |row| row.get(0)).ok()
+    }
+
+    pub fn delivered_forget(&self, id: &str) {
+        let _ = self.db.lock().unwrap().execute("DELETE FROM delivered WHERE id = ?1", params![id]);
     }
 
     /// The improvement notebook (J7-2): a proposal kept at the master; the 500 latest stay.

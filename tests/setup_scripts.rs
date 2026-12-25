@@ -44,7 +44,7 @@ fn the_setup_scripts_parse_and_ask_for_a_version_that_exists() {
         assert!(check.contains(&format!("\"{p}\"")), "fleet-check.sh does not check the pack {p}");
     }
     // and the packs of the person's agent team are all installed (the infra pack was left out when it came after the script)
-    for name in ["code", "assistant", "watch", "oversight", "publish", "infra", "prospect", "staffing", "debian"] {
+    for name in ["code", "assistant", "watch", "oversight", "publish", "infra", "prospect", "staffing", "debian", "park"] {
         assert!(packs.split_whitespace().any(|p| p == name), "fleet-master.sh does not install the pack {name}");
     }
     // the python parts of the two scripts that call the master's API compile
@@ -102,7 +102,7 @@ fn the_one_command_installation_carries_every_script_and_keeps_secrets_off_comma
     }
     // the jump host's account opens ssh to the sessions' machine and nothing else, and never logs in
     let jump = std::fs::read_to_string(dir.join("fleet-jump-host.sh")).unwrap();
-    for word in ["restrict,port-forwarding,permitopen=", "nologin", "passwd -l", "allowusers", "allowtcpforwarding"] {
+    for word in ["restrict,port-forwarding,permitopen=", "permitlisten=\\\"localhost:1\\\"", "nologin", "passwd -l", "allowusers", "allowtcpforwarding"] {
         assert!(jump.contains(word), "fleet-jump-host.sh lost: {word}");
     }
     assert!(!jump.contains("sshd_config.d"), "fleet-jump-host.sh must leave the ssh server's configuration alone");
@@ -114,6 +114,9 @@ fn the_one_command_installation_carries_every_script_and_keeps_secrets_off_comma
     for (args, why) in [
         (vec!["not-a-key", "--to", "10.10.20.10"], "a key that is not ed25519"),
         (vec!["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGzeK607A0ZVcON+DfjzwE/MbYisR+tcymjiXJcAEO3D x", "--to", "10.10.20.10\",x"], "a quote in --to"),
+        (vec!["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGzeK607A0ZVcON+DfjzwE/MbYisR+tcymjiXJcAEO3D x", "--to", "10.10.20.10", "--to", "10.10.20.11\",x"], "a quote in a second --to"),
+        (vec!["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGzeK607A0ZVcON+DfjzwE/MbYisR+tcymjiXJcAEO3D x", "--account", "root", "--to", "10.10.20.10"], "another account than fleet-..."),
+        (vec!["--revoke", "--account", "root"], "revoking another account than fleet-..."),
         (vec!["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGzeK607A0ZVcON+DfjzwE/MbYisR+tcymjiXJcAEO3D x"], "no --to"),
         (vec!["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGzeK607A0ZVcON+DfjzwE/MbYisR+tcymjiXJcAEO3D x", "--to", "h", "--from", "1.2.3.4\""], "a quote in --from"),
     ] {
@@ -178,5 +181,58 @@ fn a_public_key_is_checked_whole_before_it_is_quoted_and_revoking_ends_every_con
     for (line, ok) in [(key.clone(), true), (format!("{key}';id;'"), false), (format!("{key}\tx"), false)] {
         let out = Command::new("bash").args(["-c", &format!(r#"re='^ssh-ed25519\ {strict}'; [[ "$1" =~ $re ]]"#), "_", &line]).status().unwrap();
         assert_eq!(out.success(), ok, "{line:?}");
+    }
+}
+
+/// Runs a script of `scripts/setup` as root, on a master whose service account put a link to a file of root's in place
+/// of its own token; returns what the script printed and what the master's address received.
+fn with_a_linked_token(script: &str) -> Option<(String, String)> {
+    use std::os::unix::fs::PermissionsExt;
+    if unsafe { libc::geteuid() } != 0 || !Command::new("id").arg("nobody").output().is_ok_and(|o| o.status.success()) {
+        eprintln!("skipped: needs root and an account nobody");
+        return None;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let (setup, state) = (tmp.path().join("setup"), tmp.path().join("state"));
+    std::fs::set_permissions(tmp.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::create_dir(&setup).unwrap();
+    std::fs::create_dir(&state).unwrap();
+    for (name, text) in [("fleet.env", ""), ("fleet-code", "key"), ("root-only", "words-only-root-reads")] {
+        std::fs::write(setup.join(name), text).unwrap();
+        std::fs::set_permissions(setup.join(name), std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    std::os::unix::fs::symlink(setup.join("root-only"), state.join("api-token")).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let heard = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let kept = heard.clone();
+    std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        for mut stream in listener.incoming().flatten() {
+            let mut buffer = [0u8; 4096];
+            let n = stream.read(&mut buffer).unwrap_or(0);
+            kept.lock().unwrap().push_str(&String::from_utf8_lossy(&buffer[..n]));
+            let _ = stream.write_all(b"HTTP/1.1 401 X\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+        }
+    });
+    let out = Command::new("bash")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/setup").join(script))
+        .args(["--after-update", "/dev/null"].iter().filter(|_| script == "fleet-secrets.sh"))
+        .envs([("FLEET_SETUP", setup.to_str().unwrap()), ("FLEET_STATE", state.to_str().unwrap()), ("FLEET_URL", &url), ("FLEET_ACCOUNT", "nobody"), ("FLEET_EXE", "/bin/true")])
+        .env("no_proxy", "127.0.0.1")
+        .output()
+        .unwrap();
+    let heard = heard.lock().unwrap().clone();
+    Some((format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)), heard))
+}
+
+#[test]
+fn a_link_in_place_of_the_masters_token_does_not_have_root_read_its_own_files() {
+    // the attack (39th pass X2, closed by the 42nd): the service's account owns the folder that root's scripts read
+    if let Some((printed, heard)) = with_a_linked_token("fleet-secrets.sh") {
+        assert!(printed.contains("STOP: no ") && printed.contains("api-token") && heard.is_empty(), "{printed}\n{heard}");
+    }
+    if let Some((printed, heard)) = with_a_linked_token("fleet-check.sh") {
+        assert!(!heard.contains("words-only-root-reads") && !printed.contains("words-only-root-reads") && heard.contains("/api/health"), "{printed}\n{heard}");
     }
 }

@@ -75,6 +75,8 @@ bash fleet-install.sh --master root@192.168.1.20 --sessions root@203.0.113.7 --f
   talixio-debian's `pve-host` role does), it stops and says to add `fleet-jump` there (`security.ssh.allow_users` of
   the host's declaration). `CODE_SSH_HOST` and `CODE_SSH_HOSTKEY` then hold two entries, comma-separated: the
   sessions' machine, then the host to go through; both host keys are checked. `fleet-jump-host.sh --revoke` cuts it.
+- Machines of its own for the team (pack `park`): `fleet-jump-host.sh` makes the two doors it goes through, under an
+  account `fleet-park`; the steps are in the pack's guide (`talixio-agent pack show park --file guide.md`).
 - `--admin local` (or `--admin root@host`) prepares the fleet's talixio-debian admin machine with
   `fleet-admin-host.sh` (below) and gives the master the `debian` pack's four settings; the master's key for it never
   leaves the master. `--admin-like <user>` names whose talixio-cli settings to copy there (local: you),
@@ -203,7 +205,7 @@ On the master's interface, **Secrets**, for `code/code-start` (and the ssh ones 
 | `CODE_SSH_HOSTKEY` | the `ssh-ed25519 AAAA…` line from `ssh-keyscan` |
 | `CODE_GIT_TOKEN` | the branch-only git token |
 | `CODE_CLAUDE_TOKEN` | the `claude setup-token` token |
-| `CODE_PROJECTS` | `demo=https://github.com/owner/demo;site=https://github.com/owner/site`; a project may add rules: `\|client`, `\|europe` (never to Claude Code), `\|max=N`, `\|pr=draft`, `\|gitlab` (see the code pack's guide) |
+| `CODE_PROJECTS` | `demo=https://github.com/owner/demo;site=https://github.com/owner/site`; a project may add rules: `\|client` (a client's code: refused, unless `\|client=claude`), `\|europe` (never to Claude Code), `\|ask=N` (minutes a question waits for you), `\|max=N`, `\|live` (sessions you talk to from the Claude app), `\|pr=draft`, `\|gitlab` (see the code pack's guide) |
 | `CODE_MAX_PARALLEL` | `2` (sessions at once on that Docker) |
 | `CODE_MAX_MINUTES` | `120` |
 | `CODE_BOARD_URL`, `CODE_BOARD_TOKEN` | optional: the assistant's address and a board token, so each session shows on the assistant's agent board and burndown, with what it cost (step 6) |
@@ -225,6 +227,15 @@ sed -n 's/^Authorization: Bearer //p' ~/.talixio/agent.auth
 Set it as `CODE_BOARD_TOKEN`, with `CODE_BOARD_URL` = the assistant's https address. Each session
 then shows on the board when it starts, with its brief, and when it ends, with its result and
 the branch it pushed. The token stays in the session script's hands: Claude Code never sees it.
+
+A session that needs a decision asks it there and waits, 30 minutes by default: answer it from the board (Pilotage → Agents)
+and it goes on. Without an answer, it ends with its branch pushed. Details: the code pack's guide, "Answer a session".
+
+### Sessions you can talk to (optional)
+
+`sudo bash fleet-live-login.sh demo` on the sessions machine signs Claude Code in with your own subscription for the
+project `demo`; with the rule `|live`, the team can then open sessions you follow and steer from the Claude app. What it
+gives a session, and its limits: the code pack's guide, "Talk to a session".
 
 ## 7. A first trial
 

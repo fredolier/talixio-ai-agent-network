@@ -1,0 +1,16 @@
+{
+  "lignes": [
+    {"reference": "CH-OSL", "quantite": 40, "total_ht": 1800.0},
+    {"reference": "TA-BER", "quantite": 6, "total_ht": 1260.0}
+  ],
+  "remise": 180.0,
+  "livraison": 0,
+  "total_ht": 2880.0,
+  "tva": 576.0,
+  "total_ttc": 3456.0,
+  "a_verifier": [
+    "La lampe Riga n'est pas en stock : réassort en 6 semaines.",
+    "La remise est de 10 % sur les chaises, et non de 15 %.",
+    "La livraison demande 3 semaines : la commande doit arriver à temps pour le 15 novembre."
+  ]
+}

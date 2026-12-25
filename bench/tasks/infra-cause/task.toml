@@ -1,0 +1,5 @@
+subject = "infra"
+objective = """
+Last night the shop answered with errors. logs/ holds the logs of the three machines (web, app, db; the clocks agree). Find the first cause, not its consequences. Write cause.json: {"machine": …, "service": …, "first_sign": "HH:MM:SS", "cause": "disk_full" | "out_of_memory" | "network" | "certificate" | "bad_deploy", "evidence": the log line, copied exactly, that shows the cause}. Change nothing else.
+"""
+criterion = "cause.json names the machine and service where it started, the time of its first sign, and quotes the line that proves it."

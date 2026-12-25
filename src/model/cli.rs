@@ -192,6 +192,7 @@ fn apply_env(command: &mut tokio::process::Command, setup: &Setup) {
             command.env(name, value);
         }
     }
+    crate::spawn::count_child(command);
 }
 
 /// Ce que `claude` nous fait savoir pendant un tour.
