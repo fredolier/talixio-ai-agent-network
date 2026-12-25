@@ -40,7 +40,7 @@ summary = "Les agents peuvent échanger entre eux sous le contrôle de leur pare
 
 [[release.changes]]
 kind = "attention"
-text = "Refais l'image des sessions (`code-image`) après la mise à jour : le script des sessions a changé. Relance aussi `fleet-secrets.sh`, pour donner la clé de la machine d'admin aux deux nouvelles commandes du paquet `debian`."
+text = "Avec le paquet `talixio-fleet`, la mise à jour refait seule l'image des sessions et donne leur clé aux deux nouvelles commandes du paquet `debian`. Sans lui : relance `fleet-secrets.sh`, puis `code-image`."
 
 [[release.changes]]
 kind = "attention"
