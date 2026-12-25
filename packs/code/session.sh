@@ -23,7 +23,7 @@ CI_PATHS=(.github/workflows .github/actions .gitlab-ci.yml .gitlab/ci .circleci 
 AGENT_HOME="${TALIXIO_CODE_HOME:-/home/agent}"
 # told to Claude Code; the role code/worker says the same in pack.toml
 DATABASE_RULE="PostgreSQL is installed, not started: when the tests need a database, « postgres-start <database>… » starts one for this container alone and prints its address."
-BROWSER_RULE="When you change what a page shows or does, open it before you finish: Chromium is here, and a script finds Playwright with require('playwright') and starts it with chromium.launch({ executablePath: process.env.CHROME_BIN }). Open only pages served from this container, never an outside address. Do what a user would do there and read the page's errors: tests that only read the code do not see a page that no longer opens."
+BROWSER_RULE="When you change what a page shows or does, open it before you finish: Chromium is here, and a script finds Playwright with require('playwright') and starts it with chromium.launch({ executablePath: process.env.CHROME_BIN }). Open only pages served from this container, never an outside address, and start the script with « timeout 120 »: one that fails with its server open never ends. Do what a user would do there and read the page's errors: tests that only read the code do not see a page that no longer opens."
 say() { echo "[talixio-code] $*"; }
 result() {
     echo "=== talixio-code result ==="
@@ -97,7 +97,7 @@ board() { [ -z "$boardurl" ] || timeout 20 "${board_js[@]}" "$@" 2>/dev/null || 
 
 # where a project's tests, or the agent's own scripts, find the image's Playwright and its browser
 # npm_config_nodedir: npm builds a module in C++ against this node's own headers, instead of asking nodejs.org for them
-tools=(npm_config_nodedir=/usr/local NODE_PATH=/usr/local/lib/node_modules CHROME_BIN=/usr/bin/chromium PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium)
+tools=(npm_config_nodedir=/usr/local NODE_PATH=/usr/local/lib/node_modules CHROME_BIN=/usr/local/bin/page-browser PUPPETEER_EXECUTABLE_PATH=/usr/local/bin/page-browser)
 # what runs as the account without rights: no capability, nothing of root's environment
 as_agent() {
     setpriv --reuid="$AGENT_UID" --regid="$AGENT_UID" --clear-groups --inh-caps=-all --bounding-set=-all \
@@ -387,7 +387,28 @@ report() {
     rm -f "$S/reply-text"
 }
 
-status=0; stopped=""; follower=""; left=0; live_told=""; live_ended=""; ci_back=""; ci_commit=""
+# what a page is made of: files that are one, and scripts whose text touches one; tests are neither
+PAGE_FILES='\.(html?|css|scss|less|vue|svelte|astro|[jt]sx)$'; SCRIPT_FILES='\.(m?js|ts)$'; TOUCHES_A_PAGE='document\.|innerHTML|addEventListener'
+TEST_FILES='(^|/)(tests?|__tests__|spec|e2e)/|\.(test|spec)\.[a-z]+$'
+# page_unseen: true, once, when the work changed files of a page and no browser was started (page-browser notes it): being
+# told so at the start is not enough, Claude Code ends all the same. Writes what to tell it in $S/reply.
+page_unseen() {
+    local changed pages scripts=()
+    [ "$status" -eq 0 ] && [ "$left" -eq 0 ] && [ -z "$live$stopped$page_told" ] && [ -n "$commits" ] && [ -s "$S/answer-session" ] \
+        && [ ! -s "$S/answer-question" ] && [ $((deadline - SECONDS)) -gt $((2 * MARGIN)) ] && ! as_agent test -e "$AGENT_HOME/.page-opened" || return 1
+    changed="$(git_root -C "$R" diff --name-only --no-renames --diff-filter=d "$base" "refs/heads/$branch" | grep -vE "$TEST_FILES" | head -n 500)"
+    mapfile -t scripts < <(grep -E "$SCRIPT_FILES" <<< "$changed")
+    pages="$({ grep -E "$PAGE_FILES" <<< "$changed"
+               [ ${#scripts[@]} -eq 0 ] || GIT_LITERAL_PATHSPECS=1 git_root -C "$R" grep -lE "$TOUCHES_A_PAGE" "refs/heads/$branch" -- "${scripts[@]}" | sed "s|^refs/heads/$branch:||"; } \
+             | head -n 10 | cut -c1-200 | tr -c '\12\40-\176' '?')"
+    [ -n "$pages" ] || return 1
+    page_told=1
+    printf '%s\n' "You changed files a page is made of, and no browser was started in this session:" "$pages" "" \
+        "Open that page now, as said in your rules, and use what you changed as a person would. Correct what you find, and commit it (what you committed so far is pushed: add new commits, never rewrite those). If no page of this project can be opened here, say why." \
+        "Then write your whole final message again, with what the browser showed." > "$S/reply"
+}
+
+status=0; stopped=""; page_told=""; follower=""; left=0; live_told=""; live_ended=""; ci_back=""; ci_commit=""
 rm -f "$S/claude.json"
 [ -z "$worker" ] || { "worker_$worker"; exit; }
 if [ -n "$live" ]; then
@@ -404,6 +425,11 @@ while :; do
     elif [ "$status" -eq 0 ]; then outcome="ended"
     elif [ "$status" -eq 124 ]; then outcome="stopped at the time limit"; say "stopped after $minutes minutes"
     else outcome="claude exited with $status"; fi
+    if page_unseen; then
+        say "a page was changed and not opened: Claude Code goes on"
+        turn "$S/reply" "$(cat "$S/answer-session")"
+        continue
+    fi
     [ -z "$live_told" ] || break   # a live session: the board heard its last answer already
     report && [ "$left" -eq 0 ] || break
     say "a reply came from the agent board: Claude Code goes on"

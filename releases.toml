@@ -7,6 +7,20 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.74.0"
+date = "2026-12-25"
+title = "Claude Code ouvre vraiment la page qu'il a changée"
+summary = "Une session de code qui change une page sans l'ouvrir dans le navigateur repart pour un tour, avant de rendre son travail."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Quand une session Claude Code a changé une page sans démarrer le navigateur, elle est relancée une fois pour l'ouvrir, s'en servir et corriger. Son premier travail est déjà poussé. Ne vaut pas pour une session où une personne lui parle."
+
+[[release.changes]]
+kind = "correction"
+text = "Un essai de page dont le script échouait pouvait attendre dix minutes pour rien : les consignes demandent de le borner à deux minutes."
+
+[[release]]
 version = "0.73.0"
 date = "2026-12-25"
 title = "Chercher une nouvelle version tout de suite"

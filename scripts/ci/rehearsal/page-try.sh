@@ -43,10 +43,11 @@ const { chromium } = require('playwright');
 })();
 JS
 node /tmp/page.cjs
+[ -e "$HOME/.page-opened" ] && echo 'browser noted'
 SH
 said="$(env -i PATH="$PATH" TMPDIR="$dir" TALIXIO_AGENT=/opt/talixio/talixio-agent CODE_SSH_KEY=this-machine \
     CODE_PROJECTS='page=https://forge.invalid/page|worker' CODE_EGRESS_HOSTS=registry.npmjs.org bash "$try" "$dir/repo" "$dir/try.sh" 2>&1)" || { echo "$said"; exit 1; }
 echo "$said"
-for line in 'php ok' 'database page_test' 'native module: true' 'page error: missing is not defined' 'output: 1' 'picture: true' 'outside: refused' 'past the proxy: refused' 'ended with status 0'; do
+for line in 'browser noted' 'php ok' 'database page_test' 'native module: true' 'page error: missing is not defined' 'output: 1' 'picture: true' 'outside: refused' 'past the proxy: refused' 'ended with status 0'; do
     grep -qF "$line" <<< "$said" || { echo "page-try: \"$line\" is missing" >&2; exit 1; }
 done

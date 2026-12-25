@@ -91,6 +91,7 @@ const EMBEDDED: &[(&str, Files)] = &[(
         ("code-stop", include_bytes!("../packs/code/code-stop")),
         ("session.sh", include_bytes!("../packs/code/session.sh")),
         ("postgres-start", include_bytes!("../packs/code/postgres-start")),
+        ("page-browser", include_bytes!("../packs/code/page-browser")),
         ("egress.js", include_bytes!("../packs/code/egress.js")),
         ("answer.js", include_bytes!("../packs/code/answer.js")),
         ("board.js", include_bytes!("../packs/code/board.js")),
@@ -961,6 +962,19 @@ fn read_installed(path: &Path) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file left out of `EMBEDDED` is only noticed on the person's machine, when the image is built.
+    #[test]
+    fn every_file_of_a_pack_is_embedded() {
+        for (name, files) in EMBEDDED {
+            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("packs").join(name);
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let entry = entry.unwrap();
+                let file = entry.file_name().into_string().unwrap();
+                assert!(!entry.file_type().unwrap().is_file() || files.iter().any(|(f, _)| *f == file), "packs/{name}/{file} is not embedded");
+            }
+        }
+    }
 
     #[test]
     fn les_paquets_embarques_sont_valides() {
