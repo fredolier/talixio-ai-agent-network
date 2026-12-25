@@ -512,7 +512,7 @@ fn a_file_replaced_after_the_announcement_is_not_installed() {
     write(&w.path("notice"), "86400", 0o644);
     w.auto("auto");
     w.turn();
-    let old = w.read("setup/update-announced").replace(|c: char| c == '\n', "");
+    let old = w.read("setup/update-announced").replace('\n', "");
     let long_ago = format!("{} 1000\n", old.rsplit_once(' ').unwrap().0);
     write(&w.path("setup/update-announced"), &long_ago, 0o600);
     // another package, with the checksum that goes with it
