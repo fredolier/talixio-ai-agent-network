@@ -1881,6 +1881,29 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Limites : un projet qui lance son propre navigateur, sans `CHROME_BIN`, est relancé pour rien, une fois ; la description de
       la pull request reste celle du premier tour ; effet pas encore mesuré par un essai.
     - Revue de sécurité : cinquante-sixième passe, section 7.
+97. **Les dépôts des sessions se choisissent depuis l'assistant** (2026-12-25, v0.75.0, paquet `code` v24). Demandé par Fred après
+    avoir ouvert son compte GitHub par un bloc collé dans un terminal : un bouton « + Dépôt Git », GitLab compris.
+    - Le maître tient les choix (`src/projects.rs`, `code-projects.json`), à part de `CODE_PROJECTS`, et les pose par-dessus à chaque
+      remise du réglage à une commande. `fleet-secrets.sh` relancé ne les efface donc pas.
+    - La liste vient des jetons (`code-repos --all`). On ne choisit que dans cette liste : jamais une adresse donnée par la demande.
+    - Trois états : ouvert (`companion|pr=draft`), fermé, à un client. Un refus écrit par l'opérateur ne se lève que dans ses réglages.
+    - GitLab gratuit n'a pas de jeton par projet : le jeton personnel donné pour un projet sert à un autre dépôt de la même forge
+      quand la personne l'ouvre (`token=<projet>`), et l'écran le dit.
+    - Écartés : écrire dans `fleet.env` depuis l'API (fichier de root) ; donner la liste entière aux agents (noms de clients) ;
+      saisir le jeton d'une nouvelle forge dans l'assistant (il passerait par lui : à faire sur la page du maître, plus tard).
+    - Limites : une session déjà ouverte continue quand on ferme son dépôt ; 64 Kio de liste, soit environ 500 dépôts.
+    - Revue de sécurité : cinquante-septième passe, section 7.
+98. **Le maître dit de quoi il est fait** (2026-12-25, v0.76.0). Demandé par Fred : modèles, cloud et failles dans une seule liste
+    de ce qui est à mettre à jour dans les outils.
+    - Avec `[inventory]`, après la question sur les modèles, le maître envoie sa version et ses bibliothèques publiques
+      (`src/components.rs` : `Cargo.lock` et `web/package-lock.json`, embarqués). L'inventaire (1.4.0) lit leurs failles chez OSV.
+    - Les modèles derrière un alias partent avec `used` : la page de l'inventaire met les autres du catalogue à part.
+    - Rien ne change tout seul : une bibliothèque se met à jour par une nouvelle version de la flotte.
+    - Écartés : interroger OSV depuis le maître (une sortie de plus, et une liste par outil) ; `cargo audit` dans la CI seulement
+      (une faille publiée après la construction resterait inconnue).
+    - Limites : les bibliothèques des essais et des autres systèmes comptent aussi ; les images des enfants et des sessions
+      (Chromium, Node, PHP) ne sont pas dans la liste.
+    - Revue de sécurité : cinquante-huitième passe, section 7.
 
 ## 5. Architecture
 
@@ -2155,6 +2178,39 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 | AH13 | Basse | Un maître qui se tait après le premier contrôle était mis à jour à l'aveugle. | ✅ Refusé quand personne ne regarde. Test. |
 | AH14 | Basse | Une version publiée entre les deux lectures faisait passer une réussite pour un échec. | ✅ La version choisie est celle qui est installée (`--only`). |
 | AH15 | Basse | Un texte du maître dans le journal faisait passer un échec pour « occupé », donc retenté chaque heure. | ✅ Dit par un fichier de root, plus par le journal. Test. |
+
+### Cinquante-huitième passe (2026-12-25) : ce dont le maître est fait (décision 98)
+
+Passe de l'auteur. Hypothèse : l'inventaire est compromis, ou sa clé a fui.
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| AQ1 | Moyenne | La liste des bibliothèques dit à un attaquant quelles failles essayer. | 📌 Elle part en HTTPS vers le seul inventaire réglé, avec sa clé, sans redirection. Le dépôt public donne déjà la même liste pour chaque version. |
+| AQ2 | Basse | La configuration ou le parc fuirait avec. | ✅ Deux champs, version et bibliothèques, tirés de fichiers embarqués à la construction ; rien n'est lu sur la machine. Test. |
+| AQ3 | Basse | La réponse de l'inventaire agirait sur le maître. | ✅ Seul son code HTTP est lu ; un refus va au journal et ne touche pas aux modèles. Test. |
+
+### Cinquante-septième passe (2026-12-25) : les dépôts choisis depuis l'assistant (décision 97)
+
+Passe de l'auteur (AP1 à AP8), puis deux lectures par une autre session, qui a rejoué les attaques (AP9 à AP13, puis AP14 et AP15). Hypothèses : le jeton « approve » de l'assistant a fui ; un nom de dépôt est hostile.
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| AP1 | Haute | L'écran lèverait la règle `client` ou `europe` posée par l'opérateur. | ✅ Refusé ; ce qui est choisi ne fait qu'ajouter un refus à sa ligne. Tests. |
+| AP2 | Haute | Une demande ouvrirait une adresse de son choix, ou glisserait une règle (`worker`) ou une ligne. | ✅ Seulement un dépôt rendu par les jetons, forme stricte, règles fixes. Tests. |
+| AP3 | Moyenne | Un jeton « approve » volé ouvre tous les dépôts que les jetons git atteignent. | 📌 Il peut déjà approuver et lancer. Borné : une branche et une demande de fusion en brouillon, ligne au journal, refus de l'opérateur intacts. Écrire `client` dans `CODE_PROJECTS` pour ce qui ne doit jamais s'ouvrir. |
+| AP4 | Moyenne | Des choix illisibles rouvriraient un dépôt fermé. | ✅ Aucun projet tant que le fichier ne se lit pas. Test. |
+| AP5 | Moyenne | Un dépôt fermé, renommé chez la forge, s'ouvrirait par la ligne du compte. | ✅ Son numéro est noté avec le choix. Test. |
+| AP6 | Moyenne | Le jeton d'un projet irait à une autre forge. | ✅ Seulement si ce projet est encore sur la même. Tests. |
+| AP7 | Moyenne | Un jeton GitLab personnel peut pousser sur `main` des dépôts qu'on ouvre. | 📌 La session ne voit pas le jeton et root ne pousse que sa branche. Protéger `main` chez GitLab reste la vraie barrière. |
+| AP8 | Basse | Un agent lirait les noms des dépôts non ouverts, clients compris. | ✅ Aucune forme de commande ne le permet. |
+| AP9 | Haute | Une ligne `client` écrite après une ouverture ne l'emportait pas (adresse écrite autrement, compte entier). | ✅ Relevé à la relecture. `shield` compare adresse, numéro, compte et jeton avant chaque départ. Test qui rejoue. |
+| AP10 | Haute | Des dépôts d'un client paraissaient à ouvrir : atteints par le seul jeton de son projet, ou dans un sous-groupe de son compte. | ✅ Relevé à la relecture. Le refus est hérité et verrouillé. Test. |
+| AP11 | Moyenne à haute | Un dépôt qui prenait le nom d'un autre recevait la mémoire de ses sessions. | ✅ Relevé à la relecture. Le nom d'un choix ne change plus, même fermé ; le volume porte le dépôt et un autre est refusé. Tests. 📌 Une mémoire d'avant la 0.75.0 n'a pas de marque : elle reste à son projet, jamais à un dépôt choisi. |
+| AP12 | Moyenne | La ligne de l'opérateur retirée, ses règles (`worker`, `ci`) survivaient dans le choix ; de deux lignes d'un même dépôt, une seule était fermée. | ✅ Relevé à la relecture. Seul l'état est gardé, posé sur toutes ses lignes. Test. |
+| AP13 | Basse | Le jeton d'un projet retiré partait vers la forge d'un dépôt choisi du même nom ; un dépôt renommé ne se fermait plus ; une liste coupée se lisait de travers ; la liste était ouverte aux jetons `read`. | ✅ Relevé à la relecture. Jeton de projet réservé aux lignes de l'opérateur, dépôt retrouvé par son numéro, liste coupée refusée, portée `approve`. Tests. |
+| AP14 | Moyenne (usage) | Fermer un projet fermait aussi tous les dépôts que son jeton atteint. | ✅ Relevé à la seconde lecture. Par le jeton, seuls `client` et `europe` s'héritent. Test. |
+| AP15 | Basse | Un dépôt ouvert, renommé, puis remplacé par un autre à son ancienne adresse : la session s'ouvrait sur le remplaçant. | ✅ Relevé à la seconde lecture. Le numéro donné par la forge est comparé à celui du choix avant chaque départ. Test. |
+| AP16 | Info | `/tmp` d'une session accepte les programmes : Claude Code y écrit des scripts, qui échouaient (code 126). | 📌 Rien de perdu : `/work` et le dossier personnel en acceptaient déjà ; `nosuid` et `nodev` restent. |
 
 ### Cinquante-sixième passe (2026-12-25) : le tour ajouté pour une page pas ouverte (décision 96)
 

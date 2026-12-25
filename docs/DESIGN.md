@@ -260,6 +260,7 @@ Everything lives under `state_dir` (mode 0700), which no agent tool can reach.
 | `agents/<id>.db` | A child's database: its memory notes and embedding vectors. |
 | `api-token`, `tls-fingerprint` | The API token (unless `TALIXIO_API_TOKEN` is set) and the master certificate's fingerprint, read by the CLI. |
 | `keys/<provider>.key` | Keys entered through the UI, readable by the master's account only. |
+| `code-projects.json` | The repositories a person opened to code sessions, closed or marked as a client's. No secret. |
 | `connections.json` | Providers connected and models activated from the UI, and the master's chosen model. No secret. |
 
 An agent's memory is re-read into its prompt at start; the beginning of a conversation then never
@@ -358,7 +359,9 @@ for at most a quarter more. Otherwise nothing is replaced, the journal says so a
 chooses; a reseller (OpenRouter) or an unknown price always takes a yes. The answer is never trusted beyond names and prices: only models asked
 about are kept, and a replacement must be called the same way, be processed in the same place (AKI.IO's `-tl5`) and is never an
 embedding model. Without `[inventory]` the catalogue's own dates (`ends`) serve and the person is always asked. The page
-« Models » shows each case, with another choice and the way back.
+« Models » shows each case, with another choice and the way back. The models behind an alias are marked `used`. The same visit tells
+the inventory what the master is made of (`components.rs`, Decision 98): its version and the public libraries of its two lock files,
+whose published flaws the inventory watches. Only the HTTP status of that answer is read.
 
 **Claude subscription** (Decision 32). The `claude-code` connector runs the official `claude`
 command, unmodified, under the master's account; `claude` performs its own authentication. The
@@ -818,6 +821,15 @@ asks the forge, with its token, for the repository of that name; a line of its o
 **Sessions without a model**: `GET` and `POST /api/sessions`, `GET /api/sessions/projects`, `POST /api/sessions/{id}/stop`
 (`src/sessions.rs`) run those commands with the secrets of the role `code/lead`, as a person's own act: listing takes the scope `read`,
 opening and stopping `message`. They run nothing but these four commands, with checked arguments, and are written in the journal.
+**The repositories a person chooses** (`src/projects.rs`): `GET /api/sessions/repositories` runs `code-repos --all`, an argument no form
+of the pack gives an agent: the projects, then whatever else the git tokens reach. `POST` takes one of those addresses, never another, and
+a state (`open`, `closed`, `client`), with the scope `approve`. The master keeps the choices in `code-projects.json` and lays them over `CODE_PROJECTS`
+each time it hands that setting to a command: one rule more on every line of the operator's for that repository, else a line with fixed rules
+(`companion|pr=draft|chosen`). A refusal of the operator's (`client`, `europe`, `closed`), written before or since, wins (`shield` in `code-repos`): by the
+address however it is written, the forge's number, the whole account with its sub-groups, or the project whose token serves the repository. Rules only the
+master writes: `closed`; `chosen`, whose name stays its own once given;
+`id=<n>`, the forge's number, which a new name does not change; `token=<project>`, when the forge's only token was given for that project, checked
+to be on the same forge. The volume of a session's memory is marked with its repository: another one under the same name is refused it. If the file cannot be read, the commands get no list, so no project.
 `CODE_GIT_TOKEN` may be a list, by project or by forge: `git_token` (`project.sh`) hands a container that one token only.
 First setup, in order: `docs/GETTING-STARTED.md`. Tested with a fake `claude` and a local repository; not yet with a real Docker and
 subscription.
@@ -904,6 +916,7 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | POST | `/api/update/check` | Looks for a new version now instead of within the hour, without any parameter (scope `approve`; refused while an update runs or less than five minutes after the last look). |
 | GET, POST | `/api/sessions` | The open code sessions, with their project, branch and address in the Claude app (scope `read`); opens one: `project`, and if wanted `name`, `branch` (where it starts), `task` (scope `message`). 400 with the command's own reason when refused. |
 | GET | `/api/sessions/projects` | The projects a session can be opened on, with their rules, those of a whole account included (scope `read`). |
+| GET, POST | `/api/sessions/repositories` | Every repository the git tokens reach: name, address, `state` (`open`, `closed`, `client`, `europe`, `listed`, `new`), `via`, `locked`; and the forges that did not answer. Sets one: `address`, `state`. Scope `approve` for both: clients' names are among them. |
 | POST | `/api/sessions/{id}/stop` | Ends an open session once its work is pushed (scope `message`). |
 | GET | `/api/models` | The master's models, its default model, and the catalogue of providers and models with their connection and activation state. Never a key. |
 | POST | `/api/providers/{id}/connect` | Tries a key (`key`) at the catalogue's address for the provider, then stores it. |
@@ -991,6 +1004,7 @@ asking for an update need `approve`; everything else needs `admin`.
 | 93 | One Claude sign-in and one line for a whole account; open sessions by name, as many as asked, started and stopped by a person through the API without a model. | The person says "open a session on X" and nothing else: a setting, a token or a sign-in per project was what stood in the way. The price, a sign-in shared by sessions that could spoil it, is bounded by the list of hosts and by a check of whose account it is. |
 | 94 | The master's service is `talixio-fleet`, and `fleet-update` can be told which version, with which checksum. | It shared its name with another Talixio program's service, so one machine could not have both. A tool that manages a fleet of machines must be the only one to decide, and keep the way back and the wait for work in progress. |
 | 96 | A session that changed a page and opened no browser gets one more turn. | Told at the start, Claude Code still handed over a broken page and said that it had not opened it; a check is not forgotten. |
+| 98 | The master tells the model inventory which public libraries it is made of. | A flaw is often published after a version was built; one list then shows what to update in every tool, and only the inventory asks the public base. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews

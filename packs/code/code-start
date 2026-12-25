@@ -68,6 +68,7 @@ if [ -n "$companion" ]; then
     open_place
 fi
 [ -z "$live" ] || { share_sign_in; known_account; }
+[ -z "$companion" ] || keep_memory
 
 id="cs-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 [ "$continue" = 0 ] || [ -z "$(docker ps --all --quiet --filter label=talixio.code-branch="$branch")" ] || die "a session already works on $branch: wait for it to end"

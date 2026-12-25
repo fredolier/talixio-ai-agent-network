@@ -17,6 +17,7 @@ case "$1" in
   image) sed -n 's/^version = "\(.*\)"$/\1/p' {pack} | head -n 1 ;;
   volume) case "$2 $*" in
       *talixio-code-account*) case "$2" in inspect) cat {account} 2>/dev/null ;; create) sed 's/.*account=\([^ ]*\) .*/\1/' <<< "$*" > {account} ;; esac ;;
+      *talixio-code-memory*) case "$2" in inspect) cat {memory} 2>/dev/null ;; create) sed 's/.*repository=\([^ ]*\) .*/\1/' <<< "$*" > {memory} ;; esac ;;
       inspect*) [ -f {signed} ] ;;
       ls*) cat {volumes} 2>/dev/null || true ;;
     esac ;;
@@ -39,6 +40,7 @@ esac
         calls_inspect = dir.join("inspected").display(),
         signed = dir.join("signed-in").display(),
         account = dir.join("account").display(),
+        memory = dir.join("memory").display(),
         whose = dir.join("whose").display(),
         volumes = dir.join("volumes").display(),
         moves = dir.join("moves").display(),
@@ -52,6 +54,23 @@ esac
     std::fs::create_dir_all(dir.join("copied")).unwrap();
     std::fs::write(dir.join("bin/docker"), script).unwrap();
     std::fs::set_permissions(dir.join("bin/docker"), std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// A forge that gives every repository the number at the end of its name, whoever asks.
+fn numbering_forge() -> String {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let lines: Vec<String> = BufReader::new(stream.try_clone().unwrap()).lines().map(|l| l.unwrap()).take_while(|l| !l.is_empty()).collect();
+            let number = lines[0].split(' ').nth(1).unwrap().rsplit('-').next().unwrap().to_string();
+            let body = format!("{{\"id\":{number}}}");
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        }
+    });
+    address
 }
 
 const OWNER: &str = "1290270d-985b-401b-8511-7a96c5755dc3";
@@ -351,6 +370,21 @@ fn a_forge_receives_its_own_token_and_never_another_ones() {
     fake_docker(t.path(), 0);
     let (ok, out) = start_with(t.path(), projects, "far", &[], &tokens);
     assert!(!ok && out.contains("no git token for project \"far\" nor for git.example.org") && !out.contains("tok-") && !calls(t.path()).lines().any(|l| l.starts_with("create")), "{out}");
+    // a repository a person opened with the token of another project: that token, on its forge only; never one given to a
+    // project of the operator's that is gone and had its name
+    let chosen = format!("{projects};more=https://gitlab.com/acme/more-12|companion|pr=draft|chosen|id=12|token=own;away=https://git.example.org/a/c|token=own;off=https://github.com/acme/off|companion|closed|id=6;gone=https://github.com/acme/gone-5|companion|chosen|id=5");
+    let api = numbering_forge();
+    let tokens = [("CODE_GIT_TOKEN", "github.com=tok-hub;gitlab.com=tok-lab;own=tok-own;gone=tok-old"), ("TALIXIO_CODE_FORGE_API", api.as_str())];
+    for (project, wanted) in [("more", Ok("tok-own")), ("away", Err("no longer a project on git.example.org")), ("off", Err("closed to sessions")), ("gone", Ok("tok-hub"))] {
+        let t = tempfile::tempdir().unwrap();
+        fake_docker(t.path(), 0);
+        let (ok, out) = start_with(t.path(), &chosen, project, &[], &tokens);
+        let env = std::fs::read_to_string(t.path().join("copied/session.env")).unwrap_or_default();
+        match wanted {
+            Ok(token) => assert!(ok && env.contains(&format!("CODE_GIT_TOKEN={token}\n")) && env.matches("tok-").count() == 1, "{project}: {out}\n{env}"),
+            Err(why) => assert!(!ok && out.contains(why) && !out.contains("tok-") && env.is_empty(), "{project}: {out}\n{env}"),
+        }
+    }
     // a branch name git or a program would read otherwise
     for bad in ["--upload-pack=x", "a..b", "/a", "a b", ""] {
         let t = tempfile::tempdir().unwrap();
@@ -408,6 +442,32 @@ fn a_project_has_as_many_open_sessions_as_the_machine_holds_each_with_its_own_me
     // a client's code: never
     let (ok, out, ..) = go("companion", &["live"], "cards=https://github.com/acme/cards|companion|client=claude", &[]);
     assert!(!ok && out.contains("belongs to a client"), "{out}");
+}
+
+/// The attack of the review of 2026-12-25: a second repository that takes a project's name read the first one's conversation.
+#[test]
+fn a_session_never_takes_up_the_memory_of_another_repository() {
+    let t = tempfile::tempdir().unwrap();
+    fake_docker(t.path(), 0);
+    signed_in_as(t.path(), OWNER);
+    let api = numbering_forge();
+    let go = |projects: &str| start_on(t.path(), projects, "cards", "export", &["live"], &[("TALIXIO_CODE_FORGE_API", api.as_str())]);
+    let mark = || std::fs::read_to_string(t.path().join("memory")).unwrap_or_default();
+    let mine = "cards=https://github.com/Acme/Cards.git|companion";
+    assert!(go(mine).0 && mark() == "github.com/acme/cards\n", "{}", mark());
+    assert!(go(mine).0);
+    let theirs = "cards=https://gitlab.com/shared/cards-12|companion|chosen|id=12";
+    for projects in [theirs, "cards=https://github.com/else/cards|companion"] {
+        let (ok, out) = go(projects);
+        assert!(!ok && out.contains("is about another repository") && out.contains("--forget cards"), "{out}");
+    }
+    // a memory made before it was marked: its own project's goes on, a repository chosen since does not get it
+    std::fs::write(t.path().join("memory"), "\n").unwrap();
+    assert!(go(mine).0 && !go(theirs).0);
+    // a chosen one's goes by the forge's number, whatever its new name
+    std::fs::remove_file(t.path().join("memory")).unwrap();
+    assert!(go(theirs).0 && mark() == "gitlab.com#12\n", "{}", mark());
+    assert!(go("cards=https://gitlab.com/shared/decks-12|companion|chosen|id=12").0 && !go("cards=https://gitlab.com/shared/cards-13|companion|chosen|id=13").0);
 }
 
 #[test]
