@@ -169,7 +169,8 @@ refused on a whole account. A GitLab group or account is opened the same way (`h
 
 **Repository by repository, from the assistant**: Pilotage → Agents, "+ Git repository" lists every repository your git tokens reach,
 GitHub and GitLab, and opens, closes or marks as a client's the one you choose. Nothing to write here: the master keeps those choices apart, and
-running `fleet-secrets.sh` again does not lose them. A line above marked `client` or `europe` is only changed here. A personal GitLab token given for one project
+running `fleet-secrets.sh` again does not lose them. A line above marked `client` or `europe` is only changed here. After you mark one, look again at the repositories
+already open in that list: one opened earlier with the forge's token stays open, even if it is that client's too. A personal GitLab token given for one project
 shows every repository of that account; opening one uses that token for it too. A repository that is missing from the list is one no
 token reaches.
 
