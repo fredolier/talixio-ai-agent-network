@@ -1,6 +1,7 @@
 //! What a parent may hand down, right by right: a child gets at most what its parent holds, and a
 //! right that is not well-formed is refused as a whole.
 
+#[cfg(unix)]
 use std::path::Path;
 
 use serde_json::{json, Value};
@@ -12,6 +13,7 @@ fn rights(value: Value) -> Capabilities {
 }
 
 /// The refusal of these rights, which must be refused.
+#[cfg(unix)]
 fn refused(value: Value) -> String {
     rights(value.clone()).validate().expect_err(&format!("accepted: {value}"))
 }

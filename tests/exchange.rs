@@ -311,11 +311,13 @@ async fn a_file_that_may_not_be_read_or_kept_is_refused() {
     std::fs::write(a.dir.join(".env"), "KEY=1").unwrap();
     std::fs::write(a.dir.join("big.bin"), vec![0u8; delivery::MAX_FILE as usize + 1]).unwrap();
     std::fs::write(a.dir.join("ok.txt"), "fine").unwrap();
+    #[cfg(unix)]
     std::os::unix::fs::symlink(base.join("elsewhere.txt"), a.dir.join("link.txt")).unwrap();
     let deliver = |path: std::path::PathBuf, mission: &'static str| {
         let node = a.node.clone();
         async move { delivery::deliver(&node, path.to_str().unwrap(), "t", mission).await }
     };
+    // where links need no privilege; elsewhere « link.txt » is refused as absent
     for path in [base.join("elsewhere.txt"), a.dir.join("empty.txt"), a.dir.join(".env"), a.dir.join("big.bin"), a.dir.join("link.txt"), a.dir.clone(), a.dir.join("state")] {
         assert!(deliver(path.clone(), "").await.is_err(), "{path:?}");
     }
