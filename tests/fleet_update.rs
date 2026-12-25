@@ -350,7 +350,7 @@ impl World {
 
     fn turn(&self) -> serde_json::Value {
         let (_, text) = self.script("fleet-auto.sh", &["run"]);
-        assert!(!["wanted", "hold"].iter().any(|r| self.path(&format!("home/.talixio/update-{r}")).exists()), "the request is still there, systemd would run this again at once: {text}");
+        assert!(!["wanted", "hold", "check"].iter().any(|r| self.path(&format!("home/.talixio/update-{r}")).exists()), "the request is still there, systemd would run this again at once: {text}");
         serde_json::from_str(&self.read("status/update.json")).unwrap_or_default()
     }
 
@@ -797,12 +797,31 @@ fn a_failure_cannot_pass_for_something_at_work() {
     assert_eq!(w.read("setup/update-refused").trim(), "2.0.0");
 }
 
+/// « Check now »: the hourly look, at once. It installs nothing the hourly one would not.
+#[test]
+fn a_look_asked_for_installs_nothing() {
+    let w = World::new();
+    write(&w.path("notice"), "86400", 0o644);
+    let check = || write(&w.path("home/.talixio/update-check"), "", 0o600);
+    check();
+    assert!(w.turn().is_null() && !w.path("home/.talixio/update-check").exists(), "off");
+    for mode in ["button", "auto"] {
+        check();
+        w.auto(mode);
+        assert!(!w.path("home/.talixio/update-check").exists(), "one from before does not count");
+        check();
+        let status = w.turn();
+        assert!(status["available"] == "2.0.0" && status["checked_at"].as_u64() > Some(0) && w.installed("1.0.0"), "{mode}: {status}");
+        assert_eq!(status["planned_at"].as_u64() > Some(0), mode == "auto", "the day's notice starts");
+    }
+}
+
 /// The three places that name the request and the status agree: the unit, the script, the master.
 #[test]
 fn everyone_means_the_same_files() {
     let read = |p: &str| std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(p)).unwrap();
     let script = read("scripts/setup/fleet-auto.sh");
-    for request in ["update-wanted", "update-hold"] {
+    for request in ["update-wanted", "update-hold", "update-check"] {
         assert!(read("packaging/systemd/talixio-fleet-update.path").contains(&format!("PathExists=/var/lib/talixio/.talixio/{request}\n")));
         assert!(script.contains(&format!("${{FLEET_HOME:-/var/lib/talixio}}/.talixio/{request}")) && read("src/update.rs").contains(&format!("\"{request}\"")));
     }
