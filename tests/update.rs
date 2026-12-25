@@ -131,3 +131,26 @@ async fn how_the_last_one_went_is_told_in_plain_text() {
     assert_eq!(view["available"], Value::Null);
     assert_eq!(view["last"], json!({ "state": "failed", "from": "1.0.0", "to": "99.1.0", "at": 7, "detail": "the master does notanswer" }));
 }
+
+#[tokio::test]
+async fn a_version_announced_can_be_stopped_by_who_may_approve() {
+    let m = Master::start().await;
+    let hold = |token: String| m.http.post(format!("{}/hold", m.base)).bearer_auth(token).send();
+    let file = m.node.state_dir.join("update-hold");
+    // nothing planned: off, by the button, or no newer version announced
+    for status in [json!({}), json!({ "mode": "button", "available": "99.1.0", "planned_at": 9 }), json!({ "mode": "auto", "available": "99.1.0" })] {
+        m.status(status);
+        assert_eq!(hold(OWNER.into()).await.unwrap().status(), StatusCode::BAD_REQUEST);
+        assert!(m.view().await["planned_at"].is_null() && !file.exists());
+    }
+    m.status(json!({ "mode": "auto", "available": "99.1.0", "planned_at": 9 }));
+    assert_eq!((&m.view().await["planned_at"], &m.view().await["holding"]), (&json!(9), &json!(false)));
+    let message = access::add(&m.node.state_dir, "claude", Scope::Message).unwrap();
+    assert_eq!(hold(message).await.unwrap().status(), StatusCode::FORBIDDEN);
+    assert!(!file.exists());
+    let approve = access::add(&m.node.state_dir, "assistant", Scope::Approve).unwrap();
+    assert_eq!(hold(approve.clone()).await.unwrap().status(), StatusCode::OK);
+    assert_eq!(std::fs::read(&file).unwrap(), b"");
+    assert_eq!(m.view().await["holding"], true);
+    assert_eq!(hold(approve).await.unwrap().status(), StatusCode::BAD_REQUEST);
+}

@@ -63,6 +63,7 @@ pub async fn start_listener(
             .route("/api/tree", get(tree))
             .route("/api/releases", get(releases))
             .route("/api/update", get(update).post(update_ask))
+            .route("/api/update/hold", post(update_hold))
             .route("/api/models", get(models))
             .route("/api/roles", get(roles))
             .route("/api/catalogue", get(catalogue))
@@ -280,6 +281,14 @@ async fn update(State(app): State<App>, headers: HeaderMap) -> Response {
 async fn update_ask(State(app): State<App>, headers: HeaderMap) -> Response {
     match authorize(&app, &headers, Scope::Approve) {
         Ok(caller) => changed(crate::update::ask(&app.node, &caller.name)),
+        Err(denied) => denied,
+    }
+}
+
+/// Stops the version announced from being installed by itself. No body is read either.
+async fn update_hold(State(app): State<App>, headers: HeaderMap) -> Response {
+    match authorize(&app, &headers, Scope::Approve) {
+        Ok(caller) => changed(crate::update::hold(&app.node, &caller.name)),
         Err(denied) => denied,
     }
 }

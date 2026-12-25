@@ -7,6 +7,20 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.67.0"
+date = "2026-12-25"
+title = "Un jour de préavis avant une mise à jour automatique"
+summary = "En automatique, la flotte annonce une nouvelle version, attend 24 heures, puis l'installe. Une version que personne n'a publiée se voit donc avant, et s'arrête."
+
+[[release.changes]]
+kind = "sécurité"
+text = "En mode automatique, une nouvelle version est annoncée un jour avant d'être installée. Un fichier remplacé après l'annonce fait repartir le délai, et seul le fichier annoncé est installé."
+
+[[release.changes]]
+kind = "nouveau"
+text = "La version annoncée peut être arrêtée (`POST /api/update/hold`). Elle attend alors qu'on la demande."
+
+[[release]]
 version = "0.66.0"
 date = "2026-12-25"
 title = "La flotte se met à jour sans terminal"

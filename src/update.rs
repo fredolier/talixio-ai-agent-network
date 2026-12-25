@@ -15,6 +15,8 @@ use crate::releases::VERSION;
 
 /// The request, in the state directory: the same name in `talixio-fleet-update.path` and `fleet-auto.sh`.
 const WANTED: &str = "update-wanted";
+/// The other request: not the version announced.
+const HOLD: &str = "update-hold";
 /// The status is a few short fields; anything longer is not ours.
 const STATUS_MAX: u64 = 16 * 1024;
 
@@ -26,6 +28,8 @@ struct Outcome {
     available: String,
     checked_at: u64,
     check_error: String,
+    /// When mode « auto » installs the version it announced; 0 when nothing is planned.
+    planned_at: u64,
     state: String,
     from: String,
     to: String,
@@ -52,8 +56,8 @@ fn newer(version: &str, than: &str) -> bool {
     matches!((parts(version), parts(than)), (Some(a), Some(b)) if a > b)
 }
 
-fn asked(node: &Node) -> bool {
-    node.state_dir.join(WANTED).symlink_metadata().is_ok()
+fn asked(node: &Node, what: &str) -> bool {
+    node.state_dir.join(what).symlink_metadata().is_ok()
 }
 
 /// The agents a restart would cut, by name. A child that is not permanent does not come back: alive, it counts even when
@@ -84,7 +88,9 @@ pub fn view(node: &Node) -> Value {
         "available": if newer(&s.available, VERSION) { json!(s.available) } else { Value::Null },
         "checked_at": s.checked_at,
         "check_error": crate::clean(&s.check_error, 400, false),
-        "asked": asked(node),
+        "asked": asked(node, WANTED),
+        "holding": asked(node, HOLD),
+        "planned_at": if s.planned_at > 0 && s.mode == "auto" && newer(&s.available, VERSION) { json!(s.planned_at) } else { Value::Null },
         "last": if s.state.is_empty() { Value::Null } else {
             json!({ "state": short(&s.state), "from": short(&s.from), "to": short(&s.to), "at": s.at, "detail": crate::clean(&s.detail, 400, false) })
         },
@@ -101,14 +107,29 @@ pub fn ask(node: &Node, who: &str) -> Result<Value, String> {
     if missions > 0 {
         return Err(format!("{missions} mission(s) running: an update would cut them. Ask again when they are over"));
     }
-    // created, never opened: a link left there is not followed
-    match std::fs::OpenOptions::new().write(true).create_new(true).open(node.state_dir.join(WANTED)) {
-        Ok(_) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err("an update was already asked for, the machine has not taken it yet".into()),
-        Err(e) => return Err(format!("the request could not be written: {e}")),
-    }
+    drop_request(node, WANTED)?;
     node.emit("input", format!("update asked for by {who}"));
     Ok(json!({ "asked": true }))
+}
+
+/// Stops the version announced from being installed by itself. Asking for it later still installs it.
+pub fn hold(node: &Node, who: &str) -> Result<Value, String> {
+    let status = Outcome::read(node).filter(|s| s.planned_at > 0 && s.mode == "auto").ok_or("no update is planned")?;
+    if status.running() {
+        return Err("the update has already begun".into());
+    }
+    drop_request(node, HOLD)?;
+    node.emit("input", format!("update {} stopped by {who}", crate::clean(&status.available, 40, false)));
+    Ok(json!({ "holding": true }))
+}
+
+/// Created, never opened: a link left there is not followed.
+fn drop_request(node: &Node, what: &str) -> Result<(), String> {
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(node.state_dir.join(what)) {
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err("already asked for, the machine has not taken it yet".into()),
+        Err(e) => Err(format!("the request could not be written: {e}")),
+    }
 }
 
 #[cfg(test)]

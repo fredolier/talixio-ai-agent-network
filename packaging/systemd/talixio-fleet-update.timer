@@ -1,4 +1,4 @@
-# Looks for a new version every hour; installs it by itself in mode « auto » only. Enabled by: sudo fleet-auto button|auto
+# Looks for a new version every hour; announces it, and installs it a day later, in mode « auto » only. Enabled by: sudo fleet-auto button|auto
 [Unit]
 Description=Talixio Fleet: look for a new version
 

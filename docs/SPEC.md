@@ -1777,8 +1777,19 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Écartés : une portée `update` à part (la portée `approve` donne déjà plus : décider des accords) ; donner sudo au maître ;
       `unattended-upgrades` (il faudrait un dépôt apt, il ne voit pas les missions).
     - Limites : `SHA256SUMS` vient de la même version que le paquet et n'est pas signé, donc qui prend le compte GitHub
-      installe chez le maître, sans personne en mode `auto`. Une signature hors de GitHub y répondra.
+      installe chez le maître, sans personne en mode `auto`. Réponse : décision 90.
     - Revue de sécurité : quarante-neuvième passe, section 7.
+90. **La mise à jour automatique prévient un jour avant** (2026-12-25, v0.67.0).
+    - En mode `auto`, une nouvelle version est d'abord annoncée (`planned_at` dans `GET /api/update`), puis installée 24 heures
+      après, si rien ne tourne. Le délai part du moment où cette machine a vu ce fichier-là : la date donnée par GitHub n'est
+      pas crue, et un fichier remplacé fait repartir le délai. Seule l'empreinte annoncée est installée, du bouton aussi.
+    - La personne peut l'arrêter (`POST /api/update/hold`, un second fichier vide) ou l'installer tout de suite (le bouton).
+    - Écartées : la signature avec une clé rangée chez GitHub (elle tombe avec le compte) ; avec une clé sur le PC de la
+      personne (un accord à chaque version, donc pas mieux que le bouton). À revoir le jour où d'autres que Fred installent
+      ces versions.
+    - Limites : le délai ne protège que si l'annonce est lue ; l'assistant doit donc la notifier. Un compte GitHub volé et un agent
+      retourné contre le maître, ensemble, le contournent (AI9).
+    - Revue de sécurité : cinquantième passe, section 7.
 
 ## 5. Architecture
 
@@ -2053,6 +2064,22 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 | AH13 | Basse | Un maître qui se tait après le premier contrôle était mis à jour à l'aveugle. | ✅ Refusé quand personne ne regarde. Test. |
 | AH14 | Basse | Une version publiée entre les deux lectures faisait passer une réussite pour un échec. | ✅ La version choisie est celle qui est installée (`--only`). |
 | AH15 | Basse | Un texte du maître dans le journal faisait passer un échec pour « occupé », donc retenté chaque heure. | ✅ Dit par un fichier de root, plus par le journal. Test. |
+
+### Cinquantième passe (2026-12-25) : le préavis des mises à jour automatiques (v0.67.0)
+
+Passe de l'auteur, relue le jour même par une autre session (AI5 à AI9, attaques rejouées). Hypothèse : le compte GitHub est volé, ou un agent dépose des fichiers dans le dossier du maître.
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| AI1 | Moyenne | Un fichier remplacé après l'annonce serait installé sans nouveau préavis, ou entre le regard et le téléchargement. | ✅ L'empreinte annoncée est gardée par root ; une autre fait repartir le délai et n'est jamais installée. Tests. |
+| AI2 | Moyenne | Une date de publication choisie par le voleur raccourcirait le délai. | ✅ Le délai part du premier regard de cette machine ; une date dans le futur est ignorée. Test. |
+| AI3 | Basse | Un arrêt demandé pendant que GitHub ne répond pas serait perdu, ou couvert par une demande déposée au même moment. | ✅ L'arrêt est noté avant tout ce qui peut échouer, et il l'emporte. Test. |
+| AI4 | Basse | Un agent qui dépose l'arrêt retarderait les mises à jour. | 📌 Visible dans l'assistant (« held »), et le bouton installe quand même. |
+| AI5 | Moyenne | Une version vue une heure, retirée ou cachée derrière une autre, puis remise le lendemain s'installait aussitôt : son annonce restait. | ✅ L'annonce gardée par root et celle que la personne voit s'effacent ensemble. Empreinte illisible : la version reste annoncée et peut être arrêtée. Test. |
+| AI6 | Moyenne | Deux lignes pour le même paquet dans `SHA256SUMS` : l'une annoncée, l'autre vérifiée. | ✅ Une seule ligne, de 64 chiffres hexadécimaux, comparée à l'empreinte du fichier téléchargé. Test. |
+| AI7 | Moyenne | Un arrêt impossible à effacer était ignoré, et un arrêt posé pendant le téléchargement arrivait trop tard. | ✅ Il compte même s'il reste là, et il est relu juste avant l'arrêt du maître. Trop tard, il ne dit plus « mis de côté ». Test. |
+| AI8 | Basse | Une version arrêtée puis republiée ne s'installait plus, même du bouton. | ✅ L'annonce est oubliée à l'arrêt. Test. |
+| AI9 | Haute | Les deux hypothèses réunies annulent le préavis : une version du voleur, et un agent qui écrit sous le compte du maître dépose la demande du bouton. La version s'installe tout de suite, en root. | 📌 Prix du bouton, dans les deux modes. Seule une signature hors de GitHub y répondrait. À dire à la personne avant qu'elle l'allume. |
 
 ### Quarante-huitième passe (2026-12-25) : ce que les premiers essais ont montré (décision 87, v0.65.2)
 

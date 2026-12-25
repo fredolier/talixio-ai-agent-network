@@ -18,7 +18,7 @@
 # everything is put back and apt reports the failure. Nothing starts while a mission is running. The work goes on if the
 # connection drops: its log is /root/fleet-setup/update.log.
 # FLEET_UNATTENDED=button|auto (fleet-auto.sh, through apt): nobody is looking, so never without the checks of before and after,
-# and with « auto » never while an agent is at work.
+# and with « auto » never while an agent is at work. FLEET_ANNOUNCED_SUM: the checksum it announced, the only one it accepts.
 # A private repository: TALIXIO_GITHUB_TOKEN (Contents: Read), with sudo --preserve-env.
 set -euo pipefail
 
@@ -244,7 +244,10 @@ apply() {
         api fine > "$SETUP/update-secrets"
         bash "$NEW/fleet-check.sh" > "$SETUP/check-before" 2>&1 || true
         refuse_if_busy   # asked last, right before the service stops
-        [ "${FLEET_UNATTENDED:-}" != auto ] || refuse_if_working
+        if [ "${FLEET_UNATTENDED:-}" = auto ]; then
+            refuse_if_working
+            ! { briefly test -e "$STATE/update-hold" || briefly test -L "$STATE/update-hold"; } || die "stopped from the assistant: nothing was changed"
+        fi
     elif [ -n "${FLEET_UNATTENDED:-}" ]; then
         die "the master stopped answering: nothing was changed"
     else
@@ -353,8 +356,16 @@ else:
 PY
 }
 
+package_name() { echo "talixio-fleet_$1_$(dpkg --print-architecture).deb"; }
+published_sum() {   # published_sum <folder of SHA256SUMS> <version>: one line for that name, or nothing at all
+    local line
+    line="$(awk -v n="$(package_name "$2")" '$2 == n' "$1/SHA256SUMS")"
+    [[ "$line" =~ ^([0-9a-f]{64})[[:space:]] ]] && [[ "$line" != *$'\n'* ]] || return 1
+    echo "${BASH_REMATCH[1]}"
+}
+
 main() {
-    local mode=update yes=0 only="" want have="" deb dir age
+    local mode=update yes=0 only="" want have="" deb dir sum age
     case "${1:-}" in   # called by the package, or by the lines above: never by hand
         --apply) apply "$2"; exit 0 ;;
         --ready) if [ -x "$EXE" ] && FLEET_WAIT=1 healthy; then refuse_if_busy; [ "${FLEET_UNATTENDED:-}" != auto ] || refuse_if_working; fi; exit 0 ;;
@@ -363,6 +374,7 @@ main() {
         case "$1" in
             --check) mode=check ;;
             --latest) mode=latest ;;   # the published version alone, for fleet-auto.sh
+            --sum) mode=sum ;;         # with --only: the published checksum of that version's package, for fleet-auto.sh
             --only) only="${2:-}"; [ $# -lt 2 ] || shift ;;   # the version --latest just gave, whatever is published since
             --rollback) mode=rollback ;;
             --from-package) mode=package ;;
@@ -398,6 +410,14 @@ main() {
     want="${only:-$(release latest)}" || die "the latest release of $REPO cannot be read"
     [[ "$want" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "unreadable version: ${want:-none}"
     if [ "$mode" = latest ]; then echo "$want"; exit 0; fi
+    if [ "$mode" = sum ]; then
+        dir="$(mktemp -d /var/tmp/talixio-fleet.XXXXXXXX)"
+        # shellcheck disable=SC2064
+        trap "rm -rf '$dir'" EXIT
+        release get "$want" SHA256SUMS "$dir" || die "the checksums of $want were not downloaded"
+        published_sum "$dir" "$want" || die "release $want has no checksum for this machine's package"
+        exit 0
+    fi
     if [ -n "$have" ] && newer_or_same "$have" "$want"; then
         echo "ok: version $have is installed, the latest published is $want: nothing to do"
         exit 0
@@ -406,12 +426,16 @@ main() {
     if [ "$mode" = check ]; then echo "to install it: sudo fleet-update"; exit 0; fi
 
     command -v apt-get >/dev/null || die "Debian or Ubuntu only"
-    deb="talixio-fleet_${want}_$(dpkg --print-architecture).deb"
+    deb="$(package_name "$want")"
     dir="$(mktemp -d /var/tmp/talixio-fleet.XXXXXXXX)"
     # shellcheck disable=SC2064
     trap "rm -rf '$dir'" EXIT
     release get "$want" "$deb" "$dir" && release get "$want" SHA256SUMS "$dir" || die "the package was not downloaded: nothing was changed"
-    ( cd "$dir" && awk -v n="$deb" '$2 == n' SHA256SUMS > one && [ -s one ] && sha256sum -c --quiet one ) || die "unexpected checksum for $deb: nothing was changed"
+    sum="$(sha256sum "$dir/$deb" | cut -d' ' -f1)"
+    [ -n "$sum" ] && [ "$sum" = "$(published_sum "$dir" "$want")" ] || die "unexpected checksum for $deb: nothing was changed"
+    if [ -n "${FLEET_ANNOUNCED_SUM:-}" ] && [ "$sum" != "$FLEET_ANNOUNCED_SUM" ]; then
+        die "the package of $want is not the one that was announced: nothing was changed"
+    fi
     chmod 755 "$dir"
     chmod 644 "$dir/$deb"
     unset TALIXIO_GITHUB_TOKEN
