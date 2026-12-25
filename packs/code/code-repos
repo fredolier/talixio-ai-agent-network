@@ -242,6 +242,7 @@ def everything():
     listed, seen, asked, rows, silent = list(projects()), {}, set(), [], []
     refused = {name: refusal(rules, SHARED) for name, _, rules in lines()}
     theirs = {}   # what the token given for a client's project reaches is that client's
+    kept = {(host, token): refused[project] for host, token, project in tokens() if refused.get(project)}   # the same one may be given twice
     for host, token, project in tokens():
         if (host, token) in asked:
             continue
@@ -249,8 +250,8 @@ def everything():
         try:
             for path, at, number in reached(host, token):
                 # reached by the forge's token and by a project's: the forge's, which comes first, is the one used
-                if refused.get(project):
-                    theirs[same(f"https://{host}/{path}")] = refused[project]
+                if (host, token) in kept:
+                    theirs[same(f"https://{host}/{path}")] = kept[host, token]
                 seen.setdefault(same(f"https://{host}/{path}"), (f"https://{host}/{path}", at, number, project))
         except SystemExit as why:
             silent.append(("", host, "", str(why).removeprefix("code-repos: "), "", ""))
