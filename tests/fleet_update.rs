@@ -676,7 +676,7 @@ fn the_service_changes_its_name_once_and_there_is_never_two() {
     write(&w.path("units/talixio-agent.service.d/override.conf"), "[Service]\nMemoryMax=2G\n", 0o644);
     write(&w.path("release/fleet-master.sh"), "exit 7\n", 0o755);
     assert!(!w.package().0.status.success());
-    assert!(w.read("systemctl.log").starts_with("stop talixio-agent\nstop talixio-fleet\n"), "{}", w.read("systemctl.log"));
+    assert!(w.read("systemctl.log").starts_with("daemon-reload\nstop talixio-agent\nstop talixio-fleet\n"), "{}", w.read("systemctl.log"));
     assert_eq!(units(&w), ["talixio-fleet.service", "talixio-fleet.service.d"]);
     assert!(w.read("units/talixio-fleet.service.d/override.conf").contains("2G") && w.path("up").exists());
     // the backup agent's own service, on a machine whose master has the new name: never touched

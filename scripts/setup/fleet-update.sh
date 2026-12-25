@@ -61,7 +61,10 @@ service() {
 }
 # Both names when an update or an older package left the two: none goes on writing in the state that is copied or put back.
 stop_service() {
-    if [ "$(service)" != "$FORMER" ] && former_is_ours; then systemctl stop "$FORMER" || return 1; fi
+    if [ "$(service)" != "$FORMER" ] && former_is_ours; then
+        systemctl daemon-reload || true   # the new name may be written and not yet known
+        systemctl stop "$FORMER" || return 1
+    fi
     systemctl stop "$(service)"
 }
 healthy() {
