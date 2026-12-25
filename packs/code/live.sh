@@ -144,7 +144,8 @@ live_type() {
 
 # live_doing: the last tool Claude Code started since it was written to, as its hook noted it; nothing before the first one
 live_doing() {
-    as_agent_bounded sh -c 'cd "$HOME/live" && [ -f doing ] && [ doing -nt asked ] && head -c 2000000 doing' > "$S/live-doing" 2>/dev/null || true
+    # a few seconds: a pipe put in its place must not hold back the checks around it
+    GIT_SECONDS=5 as_agent_bounded sh -c 'cd "$HOME/live" && [ -f doing ] && [ doing -nt asked ] && head -c 2000000 doing' > "$S/live-doing" 2>/dev/null || true
 }
 
 # live_look: what happened since the last look, in its order. False when the board asked to stop.

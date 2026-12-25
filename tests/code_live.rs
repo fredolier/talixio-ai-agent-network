@@ -414,10 +414,12 @@ fn a_companion_at_work_shows_its_tool_and_no_content() {
     }
     let settings: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/live-settings.json")).unwrap()).unwrap();
     let hook = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap();
+    let command = r#"{"tool_name":"Bash","tool_input":{"command":"cat > src/app.js <<X\nsecret words\nX"}}"#;
     // stopped once the board has seen the tool, or after the silence of a note that is a link to a file of root's
     let tool = r#"{"session_id":"x","tool_name":"Write","tool_input":{"content":"secret words","file_path":"src/app.js"}}"#;
     for (work, shown) in [
         (format!("prompt brief; sleep 1\ncat > \"$HOME/hook\" <<'HOOK'\n{hook}\nHOOK\necho '{tool}' | sh \"$HOME/hook\"; sleep 100\n"), Some("src/app.js")),
+        (format!("prompt brief; sleep 1; printf '%s' '{command}' > \"$HOME/live/doing\"; sleep 100\n"), Some("cat > src/app.js <<X")),
         ("prompt brief; sleep 1; ln -s \"$RUN_OF_ROOT\" \"$HOME/live/doing\"; sleep 100\n".into(), None),
         (format!("echo '{tool}' > \"$HOME/live/doing\"; sleep 1; prompt brief; sleep 100\n"), None),   // of the turn before
     ] {
@@ -436,7 +438,7 @@ fn a_companion_at_work_shows_its_tool_and_no_content() {
         let all = heard.lock().unwrap().join("\n");
         assert!(ok && !all.contains("secret words") && !all.contains("Bearer"), "{printed}\n{all}");
         match shown {
-            Some(path) => assert!(all.contains(r#""tool_name":"Write""#) && all.contains(&format!(r#""tool_input":{{"file_path":"{path}"}}"#)), "{all}"),
+            Some(what) => assert!(all.contains(&format!(r#""tool_input":{{"file_path":"{what}"}}"#)) || all.contains(&format!(r#""tool_input":{{"command":"{what}"}}"#)), "{all}"),
             None => assert!(all.contains(r#""tool_name":"Claude Code""#) && !all.contains("app.js"), "{all}"),
         }
     }
