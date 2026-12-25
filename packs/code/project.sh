@@ -100,7 +100,7 @@ project_rules() {
 
 # what a project's tools fetch from: a live session, which always has a list of hosts, gets these besides the operator's.
 # Without github.com nor api.github.com: writing there needs no more than a token someone planted.
-USUAL_HOSTS="registry.npmjs.org registry.yarnpkg.com cdn.playwright.dev pypi.org files.pythonhosted.org repo.packagist.org codeload.github.com raw.githubusercontent.com objects.githubusercontent.com crates.io index.crates.io static.crates.io proxy.golang.org sum.golang.org"
+USUAL_HOSTS="registry.npmjs.org registry.yarnpkg.com pypi.org files.pythonhosted.org repo.packagist.org codeload.github.com raw.githubusercontent.com objects.githubusercontent.com crates.io index.crates.io static.crates.io proxy.golang.org sum.golang.org"
 
 # way_out: the hosts a run may reach (CODE_EGRESS_HOSTS). Sets $egress and $netcap.
 way_out() {

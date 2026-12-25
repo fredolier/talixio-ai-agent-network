@@ -176,8 +176,9 @@ What to know:
 
 - Work is pushed after each answer, on the session's own branch only. You review and merge, as for any session. It reads the
   project's other branches as they were when it started.
-- It has no time limit and does not count in `CODE_MAX_PARALLEL`. As many may run as the sessions machine has gigabytes of
-  memory, less one (six gigabytes: five sessions). One that waits takes about 0.1 GB, one that works up to 4.
+- It has no time limit and does not count in `CODE_MAX_PARALLEL`. As many may be open as the sessions machine has gigabytes of
+  memory, less one (six gigabytes: five sessions). One that waits takes about 0.1 GB; one that installs and tests a real project
+  took 1.7, and may take 4: on six gigabytes, plan for two or three at work at the same time.
 - A restart of the machine ends them, and they do not start again by themselves. Ask for the same name again: a new container
   takes up the branch, the conversation and Claude Code's notes, and refreshes the other branches.
 - Kept between two containers, in a volume of that session: the last conversation and the notes (`*.md`). Everything else is

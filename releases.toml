@@ -44,7 +44,7 @@ text = "L'image des sessions est à reconstruire (`code-image`), et `fleet-secre
 version = "0.69.1"
 date = "2026-12-25"
 title = "Le compagnon, après son premier essai"
-summary = "Le compagnon d'un projet a été essayé avec une vraie connexion Claude, depuis l'appli et depuis l'assistant. Deux défauts vus pendant cet essai sont corrigés."
+summary = "Le compagnon d'un projet a été essayé avec une vraie connexion Claude, depuis l'appli et depuis l'assistant. Les défauts vus pendant cet essai et sur le premier projet sont corrigés."
 
 [[release.changes]]
 kind = "correction"
@@ -53,6 +53,10 @@ text = "Pendant la connexion d'un projet (`fleet-live-login.sh`), un message éc
 [[release.changes]]
 kind = "correction"
 text = "Une réponse envoyée depuis l'assistant n'y paraît plus une seconde fois, sans son texte."
+
+[[release.changes]]
+kind = "correction"
+text = "Les projets Node dont un module doit être compilé (`bcrypt`, par exemple) s'installent dans une session, sans autoriser d'hôte de plus."
 
 [[release.changes]]
 kind = "attention"

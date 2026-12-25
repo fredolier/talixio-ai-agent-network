@@ -95,7 +95,8 @@ board_js=(env BOARD_URL="$boardurl" BOARD_AUTH="$S/board-auth" SID="$session" WH
 board() { [ -z "$boardurl" ] || timeout 20 "${board_js[@]}" "$@" 2>/dev/null || true; }
 
 # where a project's tests, or the agent's own scripts, find the image's Playwright and its browser
-tools=(NODE_PATH=/usr/local/lib/node_modules CHROME_BIN=/usr/bin/chromium PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium)
+# npm_config_nodedir: npm builds a module in C++ against this node's own headers, instead of asking nodejs.org for them
+tools=(npm_config_nodedir=/usr/local NODE_PATH=/usr/local/lib/node_modules CHROME_BIN=/usr/bin/chromium PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium)
 # what runs as the account without rights: no capability, nothing of root's environment
 as_agent() {
     setpriv --reuid="$AGENT_UID" --regid="$AGENT_UID" --clear-groups --inh-caps=-all --bounding-set=-all \
