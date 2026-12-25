@@ -1695,7 +1695,8 @@ Demandé le 2026-11-20. Rien n'est codé.
     - `debian-simulate` connaît les essais à blanc de talixio-cli : `machine:apply`, `client:apply`, `apt:setup`, `apt:enable`,
       `mail:setup`.
     - La machine d'admin se prépare par une section de sa configuration (`team:`, talixio-security 1.10.0, préparé le 25/12,
-      pas publié) au lieu de `fleet-admin-host.sh` ; talixio-cli y tourne sous le compte de son service, jamais en root.
+      pas publié) au lieu de `fleet-admin-host.sh` ; talixio-cli y tourne sous le compte de son service, jamais en root,
+      par une liste fermée de commandes (`talixio-team-cli`).
       L'inventaire est lu à son emplacement actuel, `/var/lib/talixio-cli/inventory`.
     - Dans la ligne de la décision du 18/12 (un agent généraliste, pas une action par geste) et de celle du 24/12 (rien de plus
       en root : ce sont les droits du compte `fleet` qui limitent).
