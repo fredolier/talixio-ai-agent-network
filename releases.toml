@@ -7,6 +7,24 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.76.1"
+date = "2026-12-25"
+title = "Les comptes rendus des sessions gardent leurs accents"
+summary = "Trois défauts de lecture corrigés, vus en comparant les modèles sur un vrai projet."
+
+[[release.changes]]
+kind = "correction"
+text = "Le compte rendu d'une session de code garde ses accents, qui devenaient des points d'interrogation. Les caractères cachés restent retirés."
+
+[[release.changes]]
+kind = "correction"
+text = "Un compte rendu trop long dit que son début a été coupé."
+
+[[release.changes]]
+kind = "correction"
+text = "Quand Claude demande un texte à la flotte, le maître l'écrit dans son résultat, au lieu de l'annoncer sans le donner."
+
+[[release]]
 version = "0.76.0"
 date = "2026-12-25"
 title = "Les failles de sécurité des bibliothèques sont suivies"
@@ -33,6 +51,10 @@ text = "Le maître donne la liste de tous les dépôts que ses jetons git atteig
 [[release.changes]]
 kind = "sécurité"
 text = "Un dépôt marqué `client` ou `europe` dans les réglages du maître ne s'ouvre pas de cette façon, même si la ligne est écrite après. La mémoire d'une session ne passe plus à un autre dépôt du même nom. Seul un jeton « approve » décide ; un agent ne le peut pas et ne voit pas les dépôts non ouverts."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Le tableau de l'assistant dit ce que fait une session ouverte dans l'appli Claude (l'outil et sa cible), au lieu de « Claude Code: … »."
 
 [[release.changes]]
 kind = "correction"

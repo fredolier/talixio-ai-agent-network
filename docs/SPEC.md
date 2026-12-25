@@ -2179,6 +2179,15 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 | AH14 | Basse | Une version publiée entre les deux lectures faisait passer une réussite pour un échec. | ✅ La version choisie est celle qui est installée (`--only`). |
 | AH15 | Basse | Un texte du maître dans le journal faisait passer un échec pour « occupé », donc retenté chaque heure. | ✅ Dit par un fichier de root, plus par le journal. Test. |
 
+### Cinquante-neuvième passe (2026-12-25) : les accents d'un compte rendu (v0.76.1)
+
+Passe de l'auteur. Hypothèse : la session écrit ce qu'elle veut dans son compte rendu, que lisent un agent et une personne.
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| AR1 | Moyenne | Laisser passer les lettres accentuées laisserait aussi passer un texte caché ou retourné. | ✅ Contrôles C1, caractères invisibles, de sens d'écriture et étiquettes Unicode deviennent « ? » ; le terminal reste protégé. Test. |
+| AR2 | Basse | Des lettres qui se ressemblent peuvent tromper une personne. | 📌 Accepté : un compte rendu est une donnée, jamais une consigne ni un accord. |
+
 ### Cinquante-huitième passe (2026-12-25) : ce dont le maître est fait (décision 98)
 
 Passe de l'auteur. Hypothèse : l'inventaire est compromis, ou sa clé a fui.
@@ -2211,6 +2220,7 @@ Passe de l'auteur (AP1 à AP8), puis deux lectures par une autre session, qui a 
 | AP14 | Moyenne (usage) | Fermer un projet fermait aussi tous les dépôts que son jeton atteint. | ✅ Relevé à la seconde lecture. Par le jeton, seuls `client` et `europe` s'héritent. Test. |
 | AP15 | Basse | Un dépôt ouvert, renommé, puis remplacé par un autre à son ancienne adresse : la session s'ouvrait sur le remplaçant. | ✅ Relevé à la seconde lecture. Le numéro donné par la forge est comparé à celui du choix avant chaque départ. Test. |
 | AP16 | Info | `/tmp` d'une session accepte les programmes : Claude Code y écrit des scripts, qui échouaient (code 126). | 📌 Rien de perdu : `/work` et le dossier personnel en acceptaient déjà ; `nosuid` et `nodev` restent. |
+| AP17 | Basse | Le tableau reçoit l'outil en cours d'une session ouverte, noté par elle : contenu d'un fichier, ou lien vers un fichier de root. | ✅ Lu sous le compte de l'agent, dans un temps borné ; seuls l'outil et sa cible partent (300 caractères), comme pour les autres sessions. Tests. |
 
 ### Cinquante-sixième passe (2026-12-25) : le tour ajouté pour une page pas ouverte (décision 96)
 
