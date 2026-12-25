@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useState, type FormEvent } from 'react'
 import { X } from 'lucide-react'
 import { Connection, Mixed, natureLabel, NATURES, Origin, Price, Quality, Trust } from '@/components/catalog'
+import { Succession } from '@/components/succession'
 import { PageHeader } from '@/components/bits'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -9,7 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { count, flat } from '@/lib/format'
+import { count, day, flat } from '@/lib/format'
 import { t, tn } from '@/lib/i18n'
 import type { Cluster } from '@/lib/store'
 import type { Agent, CatalogModel, CatalogProvider, ModelsData } from '@/lib/types'
@@ -67,6 +68,8 @@ export function ModelsView({ cluster }: { cluster: Cluster }) {
           />
         </p>
       )}
+
+      <Succession cluster={cluster} />
 
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
         <div className="flex flex-wrap gap-1" role="group" aria-label={t('Model kind')}>
@@ -163,7 +166,7 @@ function ModelRow({ model, provider, data, agents, cluster }: { model: CatalogMo
       <TableCell className="px-4 py-2.5">
         <span className={cn('block', on && 'font-medium text-foreground')}>
           {model.name}
-          {model.deprecated && <span className="ml-2 text-xs font-normal text-st-off">{t('end of life')}</span>}
+          {model.deprecated && <span className="ml-2 text-xs font-normal text-st-off">{model.ends ? t('stops on {date}', { date: day(`${model.ends}T00:00:00`) }) : t('end of life')}</span>}
           {model.soon && <span className="ml-2 text-xs font-normal text-muted-foreground">{t('announced')}</span>}
           {!model.listed && <span className="ml-2 text-xs font-normal text-muted-foreground">{t('not in the catalog')}</span>}
         </span>

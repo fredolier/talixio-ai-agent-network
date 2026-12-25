@@ -83,7 +83,7 @@ export const natureLabel = (nature: string) => {
 export const NATURES = Object.keys(NATURE)
 
 const UNIT: Record<string, string> = { min: tx('per minute'), img: tx('per image'), Mtok: tx('per M tokens') }
-const money = (value: number, currency = '$') =>
+export const money = (value: number, currency = '$') =>
   value === 0 ? t('free') : `${value.toLocaleString(currentLang(), { minimumFractionDigits: 2, maximumFractionDigits: 3 })} ${currency}`
 
 /** The price of a model: input and output per million tokens, or a price per unit. Never made up. */

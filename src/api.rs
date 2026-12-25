@@ -90,6 +90,7 @@ pub async fn start_listener(
             .route("/api/providers/{id}/oauth", post(oauth_start))
             .route("/api/providers/{id}/oauth/finish", post(oauth_finish))
             .route("/api/models/activate", post(model_activate))
+            .route("/api/models/replace", post(model_replace))
             .route("/api/models/{alias}/deactivate", post(model_deactivate))
             .route("/api/models/{alias}/default", post(model_default))
             .route("/api/tasks", get(tasks).post(task_create))
@@ -157,6 +158,9 @@ async fn models(State(app): State<App>, headers: HeaderMap) -> Response {
     }
     let catalog = app.node.providers.as_ref().map(|p| p.catalog()).unwrap_or_default();
     let mut body = crate::catalog::view(&catalog, &crate::connect::linked(&app.node.state_dir));
+    crate::succession::mark(&app.node.state_dir, &mut body);
+    // the models in use that stop, and what replaces them
+    body["succession"] = crate::succession::view(&app.node);
     body["default"] = json!(app.node.model());
     // le modèle du maître vient de sa configuration : il ne se change pas d'ici
     body["default_fixed"] = json!(app.node.model_fixed);
@@ -439,6 +443,15 @@ async fn model_activate(State(app): State<App>, headers: HeaderMap, Json(body): 
     let text = |key: &str| body[key].as_str().unwrap_or("");
     let alias = body["alias"].as_str().filter(|a| !a.is_empty());
     changed(crate::connect::activate(&app.node, text("provider"), text("model"), alias, body["calls"].as_u64()).await)
+}
+
+/// Replaces a model that stops by one of those proposed (`to`), or keeps it (`to` absent).
+async fn model_replace(State(app): State<App>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    if let Err(denied) = authorize(&app, &headers, Scope::Admin) {
+        return denied;
+    }
+    let text = |key: &str| body[key].as_str().unwrap_or("");
+    changed(crate::succession::choose(&app.node, text("provider"), text("model"), body["to"].as_str(), "owner").await)
 }
 
 async fn model_deactivate(State(app): State<App>, headers: HeaderMap, Path(alias): Path<String>) -> Response {
