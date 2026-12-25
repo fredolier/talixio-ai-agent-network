@@ -44,11 +44,11 @@ async function event(kind, more = {}) {
 }
 
 const UNKNOWN = { tool_name: 'Claude Code', tool_input: { query: '…' } };   // at work, without knowing on what
-/** What a tool is doing, without the content it writes. */
+/** What a tool is doing, without the content it writes: of a command, its first line, since a file's text may follow. */
 function shown(name, given) {
   const input = given && typeof given === 'object' ? given : {};
   const key = SHOWN.find((k) => typeof input[k] === 'string');
-  return { tool_name: String(name || '').slice(0, 60), tool_input: key ? { [key]: input[key].slice(0, DETAIL_MAX) } : {} };
+  return { tool_name: String(name || '').slice(0, 60), tool_input: key ? { [key]: input[key].trim().split('\n', 1)[0].slice(0, DETAIL_MAX) } : {} };
 }
 function noted(file) {
   try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); return j.tool_name ? shown(j.tool_name, j.tool_input) : UNKNOWN; } catch { return UNKNOWN; }
