@@ -1844,6 +1844,21 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Limites : pas essayé avec un vrai compte à plusieurs sessions ; pas de relance seule après un redémarrage ; la connexion se
       refait dans un terminal quand elle expire ; une seule machine de sessions (répartition : après, dit par Fred).
     - Revue de sécurité : cinquante-troisième passe, section 7.
+94. **Le service s'appelle `talixio-fleet`, et la mise à jour accepte une version précise** (2026-12-25, v0.72.0). Demandé par
+    Fred : que la flotte se mette aussi à jour avec Talixio Debian. Celui-ci fixera la version dans son inventaire et la demandera.
+    - `talixio-agent.service` est aussi le service de l'agent de Talixio Backup : les deux ne pouvaient pas être sur la même
+      machine. Le service du système devient `talixio-fleet.service`. Compte, dossiers et programme gardent
+      leur nom, comme le service d'un utilisateur, de macOS et de Windows.
+    - Migration par `service install`, donc par la mise à jour elle-même : la nouvelle unité est écrite, puis l'ancienne arrêtée et
+      retirée, seulement si elle est à nous (sa ligne de commande). Un retour arrière rend l'ancienne définition sous le nouveau nom.
+    - `fleet-update --to <version>`, `--sha256 <empreinte>` (celle de l'inventaire, hors de GitHub), `--when-idle` (attend aussi
+      les agents au travail) ; code 75 quand quelque chose travaille. Même transaction, même retour arrière.
+    - Le paquet ne refuse plus d'être installé à côté de l'agent de sauvegarde.
+    - Écartés : un alias `talixio-agent.service` (il cacherait encore l'autre) ; revenir à l'ancien nom lors d'un retour arrière (de même) ;
+      installer une version plus ancienne avec `--to` (la mémoire du maître ne se relit pas en arrière : c'est `--rollback`).
+    - Limites : le journal d'avant reste sous l'ancien nom ; un paquet d'avant la 0.72.0 posé à la main par-dessus ajouterait
+      un second service. Un seul doit décider : `fleet-auto` à `off` quand Talixio Debian tient la version.
+    - Revue de sécurité : cinquante-quatrième passe, section 7.
 
 ## 5. Architecture
 
@@ -2118,6 +2133,20 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 | AH13 | Basse | Un maître qui se tait après le premier contrôle était mis à jour à l'aveugle. | ✅ Refusé quand personne ne regarde. Test. |
 | AH14 | Basse | Une version publiée entre les deux lectures faisait passer une réussite pour un échec. | ✅ La version choisie est celle qui est installée (`--only`). |
 | AH15 | Basse | Un texte du maître dans le journal faisait passer un échec pour « occupé », donc retenté chaque heure. | ✅ Dit par un fichier de root, plus par le journal. Test. |
+
+### Cinquante-quatrième passe (2026-12-25) : le service renommé et la version demandée (décision 94)
+
+Passe de l'auteur, relue le jour même par une autre session (AM6, AM7). Hypothèse : la machine porte aussi l'agent de sauvegarde, et le compte GitHub est volé.
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| AM1 | Haute | La migration arrêterait ou effacerait le service d'un autre programme du même nom : les sauvegardes cesseraient sans bruit. | ✅ Une unité n'est à nous que si sa ligne de commande l'est ; sinon elle n'est ni arrêtée, ni retirée, ni réécrite. Le service caché jusque-là est signalé à l'installation. Tests, répétition CI. |
+| AM2 | Moyenne | Interrompue entre les deux noms, la machine démarrerait deux maîtres sur la même mémoire. | ✅ Le retour arrière retire l'ancien dès que le nouveau existe. Test. |
+| AM3 | Moyenne | Un fichier remplacé chez GitHub serait installé puisque son empreinte vient du même endroit. | ✅ `--sha256` : seule l'empreinte demandée est installée. Test. 📌 Sans elle, comme avant. |
+| AM4 | Basse | `--to` ferait revenir à une version ancienne, avec ses failles. | ✅ Refusé si la version installée est plus récente. Test. |
+| AM5 | Basse | Un outil prendrait un travail en cours pour un échec, et forcerait. | ✅ Code 75, dit par le fichier de root et non par le texte du journal. Test. |
+| AM6 | Moyenne | Un paquet d'avant la 0.72.0 posé à la main par-dessus écrit l'ancien nom à côté du nouveau ; la désinstallation n'en retirait qu'un, et la copie se faisait pendant que l'autre écrivait. | ✅ Les deux sont arrêtés et retirés (relecture). Test. 📌 D'ici là, deux maîtres tournent : dit dans le guide. |
+| AM7 | Moyenne | Les réglages posés à côté du service (`systemctl edit`) étaient perdus, puis appliqués à l'agent de sauvegarde. | ✅ Ils suivent le service (relecture). Tests, répétition CI. |
 
 ### Cinquante-troisième passe (2026-12-25) : une connexion pour tous, un compte entier, les sessions par l'API (décision 93)
 

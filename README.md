@@ -338,7 +338,7 @@ sudo talixio-agent pack install catalogue
 ```
 
 ```bash
-sudo systemctl restart talixio-agent
+sudo systemctl restart talixio-fleet
 ```
 
 Changing the configuration: `sudo` on `/etc/talixio/talixio.toml`, then restart the service

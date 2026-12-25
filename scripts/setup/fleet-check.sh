@@ -55,9 +55,16 @@ if os.path.exists(f"{setup}/fleet.env"):
             env[k.strip()] = v.strip()
 
 print("== The master")
+service = "talixio-fleet"
 if shutil.which("systemctl") and url.startswith("https://127.0.0.1"):
-    code, _ = run("systemctl", "is-active", "talixio-agent")
-    report(code == 0, "service talixio-agent active", "journalctl -u talixio-agent -n 50")
+    # talixio-agent before 0.72.0
+    if not os.path.exists("/etc/systemd/system/talixio-fleet.service"):
+        service = "talixio-agent"
+    code, _ = run("systemctl", "is-active", service)
+    report(code == 0, "the master's service is active", f"journalctl -u {service} -n 50")
+    # hidden by the master's until 0.72.0. Said, not counted: it may be stopped on purpose
+    if service != "talixio-agent" and run("systemctl", "cat", "talixio-agent")[0] == 0 and run("systemctl", "is-enabled", "talixio-agent")[0] != 0:
+        print("note Talixio Backup's agent (service talixio-agent) does not start with this machine: sudo systemctl enable --now talixio-agent")
 code, out = run(exe, "--version")
 m = re.search(r"(\d+)\.(\d+)\.(\d+)", out)
 report(bool(m) and tuple(map(int, m.groups())) >= NEED, f"version {out}", "run fleet-master.sh again (it installs %d.%d.%d or newer)" % NEED)
@@ -66,10 +73,10 @@ as_master = ["runuser", "-u", account, "--"] if os.geteuid() == 0 and run("id", 
 code, token = run(*as_master, "cat", f"{state}/api-token")
 token = token if code == 0 else ""
 code, _ = call("/api/health", token)
-report(code == 200, f"answers on {url}", "the service is not listening: journalctl -u talixio-agent -n 50")
+report(code == 200, f"answers on {url}", f"the service is not listening: journalctl -u {service} -n 50")
 code, out = run(exe, "pack", "verify")
 for p in ("code", "assistant", "watch", "oversight", "publish", "infra", "prospect", "staffing", "debian", "park"):
-    report(code == 0 and re.search(rf"\b{p}\b", out) is not None, f"pack {p} installed and intact", f"sudo {exe} pack install {p} --replace && sudo systemctl restart talixio-agent")
+    report(code == 0 and re.search(rf"\b{p}\b", out) is not None, f"pack {p} installed and intact", f"sudo {exe} pack install {p} --replace && sudo systemctl restart {service}")
 code, out = run(*as_master, exe, "token", "list", "--state-dir", state)
 report(code == 0 and re.search(r"^assistant\tapprove", out, re.M) is not None, "token « assistant » (scope approve) for the assistant", "fleet-master.sh makes it")
 code, models = call("/api/models", token)

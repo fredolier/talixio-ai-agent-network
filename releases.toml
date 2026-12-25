@@ -7,6 +7,24 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.72.0"
+date = "2026-12-25"
+title = "Le service s'appelle talixio-fleet"
+summary = "Le maître ne porte plus le même nom que l'agent de Talixio Backup : les deux peuvent être sur la même machine. Un outil comme Talixio Debian peut demander une version précise."
+
+[[release.changes]]
+kind = "attention"
+text = "Le service `talixio-agent` devient `talixio-fleet`, tout seul pendant la mise à jour. Les commandes changent : `systemctl status talixio-fleet`, `journalctl -u talixio-fleet`. Le journal d'avant reste sous l'ancien nom."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`sudo fleet-update --to <version>` installe cette version et aucune autre, avec la même copie et le même retour arrière. `--sha256` fixe l'empreinte du fichier, `--when-idle` attend la fin du travail des agents."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Le paquet `talixio-fleet` s'installe à côté de l'agent de Talixio Backup, sans toucher à son service."
+
+[[release]]
 version = "0.71.0"
 date = "2026-12-25"
 title = "Une session à la demande"

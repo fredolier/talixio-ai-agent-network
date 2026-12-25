@@ -127,7 +127,7 @@ announced() {
     [ ! -s "$SEEN" ] || read -r version known since < "$SEEN" || true
     # another version took its place on the screen: the one before starts from nothing if it comes back
     if [ -n "$version" ] && [ "$version" != "$1" ]; then forget; version=""; fi
-    if ! sum="$(fleet_update --only "$1" --sum 2>"$LOG")"; then
+    if ! sum="$(fleet_update --to "$1" --sum 2>"$LOG")"; then
         status check_error="the checksum of $1 could not be read"   # still shown as coming, and still stoppable
         return 1
     fi
@@ -209,7 +209,7 @@ run() {   # by systemd: something was asked, or it is time to look
     fi
 
     status state=running from="$have" to="$want" at=@now detail=
-    if fleet_update --only "$want" > "$LOG" 2>&1 && [ "$(installed)" = "$want" ]; then
+    if fleet_update --to "$want" > "$LOG" 2>&1 && [ "$(installed)" = "$want" ]; then
         status state=updated at=@now detail=
         forget
         exit 0
