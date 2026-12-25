@@ -6,6 +6,7 @@
 #   sudo fleet-update --check         says whether there is a newer version, changes nothing
 #   sudo fleet-update --rollback      back to the version before the last update, by hand
 #   sudo fleet-update --force         even while missions are running (they would be cut)
+#   sudo fleet-auto button|auto|off   updates without this terminal, off until asked for: fleet-auto.sh
 #
 # On a machine that has no package yet, a new one or one set up by fleet-master.sh before 0.58.0:
 #   curl -fsSL https://raw.githubusercontent.com/fredolier/talixio-ai-agent-network/main/scripts/setup/fleet-update.sh | sudo bash
@@ -16,6 +17,8 @@
 # its version changed; fleet-check.sh. If a step fails, or if fleet-check.sh finds something that was fine before,
 # everything is put back and apt reports the failure. Nothing starts while a mission is running. The work goes on if the
 # connection drops: its log is /root/fleet-setup/update.log.
+# FLEET_UNATTENDED=button|auto (fleet-auto.sh, through apt): nobody is looking, so never without the checks of before and after,
+# and with « auto » never while an agent is at work.
 # A private repository: TALIXIO_GITHUB_TOKEN (Contents: Read), with sudo --preserve-env.
 set -euo pipefail
 
@@ -33,6 +36,8 @@ STATE="$HOME_DIR/.talixio"
 PREV="$SETUP/previous"      # what the master had before the update: holds its keys and secrets, root only
 NEW="${FLEET_PAYLOAD:-/usr/lib/talixio-fleet}"   # what the package brings: the executable and these scripts
 RUNNING="$SETUP/update-running"
+BUSY="$SETUP/update-busy"         # left when something at work is what stopped it, for fleet-auto.sh
+REFUSED="$SETUP/update-refused"   # the version the person went back from: fleet-auto.sh does not install it again by itself
 LOG="$SETUP/update.log"
 export FLEET_SETUP="$SETUP" FLEET_STATE="$STATE" FLEET_URL="$URL" FLEET_EXE="$EXE"
 
@@ -41,6 +46,8 @@ die() { printf 'STOP: %s\n' "$*" >&2; exit 1; }
 newer_or_same() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | sed -n 1p)" = "$2" ]; }   # $1 >= $2
 version_of() { "$1" --version 2>/dev/null | awk '{ print $2 }' || true; }
 as_account() { if id "$ACCOUNT" >/dev/null 2>&1; then runuser -u "$ACCOUNT" -- "$@"; else "$@"; fi; }
+# for a read: the clock is root's, since that account can freeze its own programs
+briefly() { if id "$ACCOUNT" >/dev/null 2>&1; then timeout -k 5 10 runuser -u "$ACCOUNT" -- "$@"; else timeout -k 5 10 "$@"; fi; }
 healthy() {
     local _
     for _ in $(seq "${FLEET_WAIT:-30}"); do
@@ -51,24 +58,28 @@ healthy() {
 }
 problems() { sed -n 's/^FAIL //p' "$1" | sed 's/[0-9][0-9.]*/N/g' | sort -u; }   # versions and figures left out
 
-# api <what>: "running" prints the missions at work, "fine" the names of the secrets in order
+# api <what>: "running" prints the missions at work, "working" the agents an update would cut, "fine" the names of the secrets in order
 # The token is read by the master's account: a link in its folder would otherwise have root read any file for it.
 api() {
     local token
-    token="$(as_account cat "$STATE/api-token")" || return 1
+    token="$(briefly cat "$STATE/api-token")" || return 1   # a pipe left in its place would be read for ever
     FLEET_TOKEN="$token" python3 -I - "$URL" "$1" <<'PY'
 import json, os, ssl, sys, urllib.request
 url, what = sys.argv[1:3]
 ctx = ssl.create_default_context()
 ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE   # the master's own certificate, on this machine's loopback
-path = "/api/missions" if what == "running" else "/api/secrets"
+path = {"running": "/api/missions", "working": "/api/update", "fine": "/api/secrets"}[what]
+plain = lambda text: "  - " + "".join(c if c.isprintable() else " " for c in str(text))[:120]
 req = urllib.request.Request(url + path, headers={"Authorization": "Bearer " + os.environ["FLEET_TOKEN"].strip()})
 with urllib.request.urlopen(req, context=ctx, timeout=20) as r:
     got = json.load(r)
 if what == "running":
     for m in got.get("missions", []):
         if m.get("state") == "running":
-            print("  - " + "".join(c if c.isprintable() else " " for c in str(m.get("objective", "")))[:120])
+            print(plain(m.get("objective", "")))
+elif what == "working":
+    for name in got["at_work"]:
+        print(plain(name))
 else:
     for s in got.get("secrets", []):
         if not s.get("stale"):
@@ -213,7 +224,13 @@ refuse_if_busy() {   # missions a restart would cut
     local busy
     [ -z "${FLEET_FORCE:-}" ] || return 0
     busy="$(api running)" || die "the missions could not be read: nothing was changed"
-    [ -z "$busy" ] || { printf 'missions are running:\n%s\n' "$busy"; die "nothing was changed. Do it again when they are over (or sudo fleet-update --force: they would be cut)"; }
+    [ -z "$busy" ] || { printf 'missions are running:\n%s\n' "$busy"; touch "$BUSY" 2>/dev/null || true; die "nothing was changed. Do it again when they are over (or sudo fleet-update --force: they would be cut)"; }
+}
+
+refuse_if_working() {   # also what is not a mission: a conversation, a scheduled task, an agent that waits for an answer
+    local busy
+    busy="$(api working)" || die "the agents could not be read: nothing was changed"
+    [ -z "$busy" ] || { printf 'agents are at work:\n%s\n' "$busy"; touch "$BUSY" 2>/dev/null || true; die "nothing was changed: agents are at work"; }
 }
 
 apply() {
@@ -227,11 +244,15 @@ apply() {
         api fine > "$SETUP/update-secrets"
         bash "$NEW/fleet-check.sh" > "$SETUP/check-before" 2>&1 || true
         refuse_if_busy   # asked last, right before the service stops
+        [ "${FLEET_UNATTENDED:-}" != auto ] || refuse_if_working
+    elif [ -n "${FLEET_UNATTENDED:-}" ]; then
+        die "the master stopped answering: nothing was changed"
     else
         blind=blind
         echo "the master does not answer now: installed all the same, without comparing"
     fi
 
+    touch "$SETUP/update-begun"   # for fleet-auto.sh: from here a failure is the version's
     systemctl stop "$SERVICE"
     # from here the service is stopped: whatever happens, it starts again
     set +e
@@ -298,7 +319,7 @@ release() {
     python3 -I - "$REPO" "$@" <<'PY'
 import json, os, sys, urllib.error, urllib.request
 repo, what, *rest = sys.argv[1:]
-api = f"https://api.github.com/repos/{repo}/"
+api = os.environ.get("FLEET_GITHUB_API", "https://api.github.com") + f"/repos/{repo}/"   # another address: the tests only
 token = os.environ.get("TALIXIO_GITHUB_TOKEN", "")
 
 class Stay(urllib.request.HTTPRedirectHandler):
@@ -333,14 +354,16 @@ PY
 }
 
 main() {
-    local mode=update yes=0 want have="" deb dir age
+    local mode=update yes=0 only="" want have="" deb dir age
     case "${1:-}" in   # called by the package, or by the lines above: never by hand
         --apply) apply "$2"; exit 0 ;;
-        --ready) if [ -x "$EXE" ] && FLEET_WAIT=1 healthy; then refuse_if_busy; fi; exit 0 ;;
+        --ready) if [ -x "$EXE" ] && FLEET_WAIT=1 healthy; then refuse_if_busy; [ "${FLEET_UNATTENDED:-}" != auto ] || refuse_if_working; fi; exit 0 ;;
     esac
     while [ $# -gt 0 ]; do
         case "$1" in
             --check) mode=check ;;
+            --latest) mode=latest ;;   # the published version alone, for fleet-auto.sh
+            --only) only="${2:-}"; [ $# -lt 2 ] || shift ;;   # the version --latest just gave, whatever is published since
             --rollback) mode=rollback ;;
             --from-package) mode=package ;;
             --force) export FLEET_FORCE=1 ;;
@@ -366,13 +389,15 @@ main() {
         echo "back from ${have:-nothing} to $(cat "$PREV/version"), as the master was $age hour(s) ago: what it did since (missions, conversations, secrets, settings) is lost"
         [ "$age" -lt 24 ] || [ "$yes" = 1 ] || die "that copy is more than a day old: add --yes if this is what you want"
         trap '' HUP INT
+        [ -z "$have" ] || echo "$have" > "$REFUSED"
         go_back || exit 3
         echo "The package keeps its own version number; the next one published will be offered. To install it again: sudo dpkg-reconfigure talixio-fleet"
         exit 0
     fi
 
-    want="$(release latest)" || die "the latest release of $REPO cannot be read"
+    want="${only:-$(release latest)}" || die "the latest release of $REPO cannot be read"
     [[ "$want" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "unreadable version: ${want:-none}"
+    if [ "$mode" = latest ]; then echo "$want"; exit 0; fi
     if [ -n "$have" ] && newer_or_same "$have" "$want"; then
         echo "ok: version $have is installed, the latest published is $want: nothing to do"
         exit 0
@@ -392,7 +417,9 @@ main() {
     unset TALIXIO_GITHUB_TOKEN
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq < /dev/null || true
-    apt-get install -y "$dir/$deb" < /dev/null || die "apt did not finish: what happened is above"
+    # another apt at work (unattended-upgrades) is waited for
+    # --reinstall: after going back, dpkg still holds the version that is wanted again
+    apt-get -o DPkg::Lock::Timeout=300 install -y --reinstall "$dir/$deb" < /dev/null || die "apt did not finish: what happened is above"
 }
 
 main "$@"

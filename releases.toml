@@ -7,6 +7,28 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.66.0"
+date = "2026-12-25"
+title = "La flotte se met à jour sans terminal"
+summary = "Une fois la commande « sudo fleet-auto button » ou « sudo fleet-auto auto » passée sur le maître, les mises à jour se lancent d'un bouton ou se font toutes seules. Éteint tant que personne ne l'a demandé."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Mise à jour demandée par l'API (`POST /api/update`), donc d'un bouton de l'assistant. Seule la dernière version publiée peut être installée, après contrôle de son empreinte ; si quelque chose ne marche plus, la version d'avant revient."
+
+[[release.changes]]
+kind = "nouveau"
+text = "En mode « auto », une nouvelle version s'installe seule, seulement quand aucune mission ne tourne et qu'aucun agent ne travaille. Une version qui a échoué, ou que l'on a annulée, n'est pas retentée toute seule."
+
+[[release.changes]]
+kind = "correction"
+text = "Après un retour en arrière, `sudo fleet-update` réinstalle bien la même version. Avant, apt répondait qu'il n'y avait rien à faire."
+
+[[release.changes]]
+kind = "attention"
+text = "Les paquets publiés ne sont pas signés : en mode « auto », le maître fait confiance à ce que publie le compte GitHub."
+
+[[release]]
 version = "0.65.2"
 date = "2026-12-25"
 title = "Des agents qui codent sans se perdre"

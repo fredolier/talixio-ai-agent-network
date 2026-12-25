@@ -62,6 +62,7 @@ pub async fn start_listener(
             .route("/api/health", get(|| async { Json(json!({ "ok": true })) }))
             .route("/api/tree", get(tree))
             .route("/api/releases", get(releases))
+            .route("/api/update", get(update).post(update_ask))
             .route("/api/models", get(models))
             .route("/api/roles", get(roles))
             .route("/api/catalogue", get(catalogue))
@@ -265,6 +266,22 @@ async fn releases(State(app): State<App>, headers: HeaderMap) -> Response {
         return response;
     }
     Json(json!({ "version": crate::releases::VERSION, "releases": crate::releases::all() })).into_response()
+}
+
+/// The installed version, the latest published one, and how the last update went.
+async fn update(State(app): State<App>, headers: HeaderMap) -> Response {
+    if let Err(denied) = authorize(&app, &headers, Scope::Read) {
+        return denied;
+    }
+    Json(crate::update::view(&app.node)).into_response()
+}
+
+/// Asks the machine for the latest published version. No body is read: there is nothing to choose.
+async fn update_ask(State(app): State<App>, headers: HeaderMap) -> Response {
+    match authorize(&app, &headers, Scope::Approve) {
+        Ok(caller) => changed(crate::update::ask(&app.node, &caller.name)),
+        Err(denied) => denied,
+    }
 }
 
 /// Le rappel du pont d'outils de `claude` : un message de son protocole, la réponse en retour.

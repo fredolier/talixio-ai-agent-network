@@ -36,6 +36,7 @@ pub mod tls;
 pub mod transfer;
 pub mod tools;
 pub mod tui;
+pub mod update;
 
 pub fn now_ms() -> u64 {
     std::time::SystemTime::now()

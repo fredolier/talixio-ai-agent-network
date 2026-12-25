@@ -16,6 +16,7 @@ DIR=/tmp/rehearsal
 WORK=/var/lib/talixio/work
 MODEL_PORT=8090
 FORGE_PORT=8443
+RELEASES_PORT=8480
 STATE=/var/lib/talixio/.talixio
 step() { printf '\n######## %s\n' "$*"; }
 die() { printf '\nREHEARSAL FAILED: %s\n' "$*" >&2; exit 1; }
@@ -166,6 +167,39 @@ fleet-update --rollback || die "going back failed"
 on_version "$now" "after going back"
 dpkg-reconfigure talixio-fleet || die "the package was not set up again"
 on_version 99.0.0 "after dpkg-reconfigure"
+
+step "4c. The same without a terminal: off, then asked through the API, systemd doing the rest"
+fleet-update --rollback || die "going back failed"
+on_version "$now" "before the button"
+[ "$(api https://127.0.0.1:7700/api/update | python3 -c 'import json,sys; print(json.load(sys.stdin)["mode"])')" = off ] || die "updates without a terminal are on before anyone asked"
+systemctl is-enabled -q talixio-fleet-update.path talixio-fleet-update.timer && die "the units are enabled by the package"
+# in place of GitHub, on this machine: the package built above is the latest release
+python3 "$ROOT/scripts/ci/rehearsal/github.py" 99.0.0 "$DIR/deb" "$RELEASES_PORT" & releases=$!
+printf 'FLEET_GITHUB_API=http://127.0.0.1:%s\n' "$RELEASES_PORT" > /root/fleet-setup/update.env
+last() { api https://127.0.0.1:7700/api/update | python3 -c 'import json,sys; u = json.load(sys.stdin); print(u.get("available"), (u.get("last") or {}).get("state"))'; }
+until_last() {   # until_last <available and state> <seconds>
+    local _
+    for _ in $(seq "$2"); do [ "$(last 2>/dev/null)" = "$1" ] && return 0; sleep 1; done
+    journalctl -u talixio-fleet-update.service -n 40 --no-pager; cat /var/lib/talixio-fleet/update.json /root/fleet-setup/auto.log
+    die "the update stayed on « $(last) » instead of « $1 »"
+}
+fleet-auto button
+until_last "99.0.0 None" 60
+on_version "$now" "after a look by the button's mode"
+api -X POST https://127.0.0.1:7700/api/update >/dev/null || die "the request was refused"
+until_last "None updated" 600
+on_version 99.0.0 "after the button"
+systemctl is-active -q talixio-fleet-update.path || die "the button is not watched any more"
+# by itself, but not a version the person went back from
+fleet-update --rollback || die "going back failed"
+fleet-auto auto
+sleep 5; while [ "$(systemctl is-active talixio-fleet-update.service)" = activating ]; do sleep 1; done
+on_version "$now" "after going back, in automatic mode"
+rm /root/fleet-setup/update-refused
+systemctl start talixio-fleet-update.service || true
+on_version 99.0.0 "after the automatic update"
+fleet-auto off
+kill "$releases"; rm /root/fleet-setup/update.env
 ! grep -rqF "$(cat /root/fleet-setup/assistant-token)" /var/log/apt /var/log/dpkg.log || die "a token is in apt's log"
 image=talixio-code:99
 
@@ -212,6 +246,7 @@ bash "$ROOT/scripts/setup/fleet-sessions-host.sh" --revoke
 check "after fleet-sessions-host.sh --revoke, it no longer does (PRD S-15)" '! sshq true'
 step "The package removed: the service is gone, what is the person's stays"
 apt-get purge -y talixio-fleet
+check "nothing looks for updates any more" '[ ! -e /usr/lib/systemd/system/talixio-fleet-update.path ] && [ ! -e /var/lib/talixio-fleet ] && ! systemctl is-active -q talixio-fleet-update.timer'
 check "the service is gone" '! systemctl is-active -q talixio-agent && [ ! -e /etc/systemd/system/talixio-agent.service ]'
 check "the configuration, the memory and the settings are kept" '[ -f /etc/talixio/talixio.toml ] && [ -f "$STATE/api-token" ] && [ -f /root/fleet-setup/fleet.env ]'
 step "And installed on a machine without a master"
