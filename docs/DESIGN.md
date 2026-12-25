@@ -995,7 +995,7 @@ reviewer's.
 | 44 | Independent review of pass 43 and of the `debian` pack | 5: 3 medium, 2 low | 4 fixed and tested; 1 noted (the pack's reading commands hold the same key as `debian-run`; a key limited to reading is still to come) |
 | 45 | The harness and the bench (by the author, then reviewed by another session before release) | 5: 1 high, 1 medium, 2 low, 1 residual | 4 fixed or bounded; 1 residual (the bench runs Python that models write: a disposable container is required) |
 | 48 | What the first real coding trials showed (by the author, then reviewed by another session before release) | 5: 3 medium, 2 low | 4 fixed and tested (rights written beside `capabilities` are read there and bounded like the others; a step the model refuses twice leaves the conversation); 1 noted (a call made again after a cut connection may be billed twice) |
-| 49 | Updates without a terminal: `POST /api/update`, `fleet-auto.sh`, the systemd units (by the author) | 8: 3 high, 3 medium, 1 low, 1 info | 7 fixed and tested (the request is an empty file nobody reads, handled under the master's own account; checksum before apt; a failed or undone version is not retried by itself); 1 noted. Residual: releases are not signed |
+| 49 | Updates without a terminal: `POST /api/update`, `fleet-auto.sh`, the systemd units (by the author, then reviewed by another session before release) | 15: 3 high, 7 medium, 4 low, 1 info | 14 fixed and tested (the request is an empty file nobody reads, handled under the master's own account; checksum before apt; a failed or undone version is not retried by itself); 1 noted. Residual: releases are not signed |
 
 Findings knowingly left open:
 

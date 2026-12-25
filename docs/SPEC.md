@@ -1767,8 +1767,8 @@ Demandé le 2026-11-20. Rien n'est codé.
       connecteur Claude) dépose un fichier vide dans son dossier d'état ; une unité systemd `path` de root lance
       `fleet-auto.sh run`, qui appelle `fleet-update.sh`. Ni version ni adresse ne sont lues dans la demande : seule la
       dernière version publiée, empreinte vérifiée, avec la même copie, les mêmes contrôles et le même retour qu'à la main.
-    - Toute seule : seulement si aucune mission ne tourne et si aucun agent ne travaille (une conversation, une tâche
-      planifiée). D'un bouton : si aucune mission ne tourne. Redemandé juste avant l'arrêt du maître.
+    - Toute seule : seulement si aucune mission ne tourne et si aucun agent ne serait coupé (une conversation, une tâche
+      planifiée, un enfant qui attend une réponse). D'un bouton : si aucune mission ne tourne. Redemandé juste avant l'arrêt du maître.
     - Une version qui a échoué, ou dont la personne est revenue, attend une demande. Un maître qui ne répond pas n'est pas mis
       à jour à l'aveugle. Une mise à jour coupée par un redémarrage est dite, et laissée à la personne.
     - Le résultat est écrit par root dans `/var/lib/talixio-fleet/update.json`, hors du dossier d'état (que le retour en arrière
@@ -2033,7 +2033,7 @@ Passe de l'auteur, à relire par une autre session. Hypothèse : l'inventaire es
 
 ### Quarante-neuvième passe (2026-12-25) : la mise à jour sans terminal (décision 89)
 
-Passe de l'auteur. Hypothèse : le compte du maître est compromis, ou un agent y dépose des fichiers ; root répond à sa demande.
+Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaques rejouées). Hypothèse : le compte du maître est compromis, ou un agent y dépose des fichiers ; root répond à sa demande.
 
 | # | Gravité | Constat | Traitement |
 |---|---|---|---|
@@ -2045,6 +2045,13 @@ Passe de l'auteur. Hypothèse : le compte du maître est compromis, ou un agent 
 | AH6 | Moyenne | Une version qui échoue réinstallée chaque heure, ou une version annulée par la personne qui revient. | ✅ Notée par root, retentée sur demande seulement. Tests. |
 | AH7 | Basse | Le résultat affiché, écrit ou allongé par un agent. | ✅ Dans un dossier de root, borné et nettoyé à l'écriture et à la lecture ; l'assistant le reçoit comme du texte. Test. |
 | AH8 | Info | Un agent qui a la commande d'un shell sous le compte du maître peut déposer la demande. | Il n'obtient que la dernière version officielle, et seulement si la personne a allumé la fonction. |
+| AH9 | Moyenne | Un lien illisible, ou un dossier sans droits, à la place de la demande : jamais effacé, systemd relançait sans fin et GitHub finissait par refuser. | ✅ Effacé avant tout, quoi que ce soit ; sinon la surveillance s'arrête, le statut le dit, et la recherche de chaque heure continue. Quinze lancements par heure au plus. Tests. |
+| AH10 | Moyenne | Un tube à la place d'`api-token` bloquait la mise à jour, au pire maître arrêté. | ✅ Dix secondes au plus pour le lire, dans les trois scripts (`fleet-check.sh` avait déjà un délai). Test. |
+| AH11 | Moyenne | En mode `auto`, une conversation commencée pendant le téléchargement était coupée : seules les missions étaient revérifiées. | ✅ Les agents le sont aussi, juste avant l'arrêt. Test. |
+| AH12 | Moyenne | Un enfant qui attend une réponse est au repos : il aurait été supprimé. | ✅ Le maître dit lui-même qui serait coupé (`at_work`) : tout enfant vivant qui n'est pas permanent. Test. |
+| AH13 | Basse | Un maître qui se tait après le premier contrôle était mis à jour à l'aveugle. | ✅ Refusé quand personne ne regarde. Test. |
+| AH14 | Basse | Une version publiée entre les deux lectures faisait passer une réussite pour un échec. | ✅ La version choisie est celle qui est installée (`--only`). |
+| AH15 | Basse | Un texte du maître dans le journal faisait passer un échec pour « occupé », donc retenté chaque heure. | ✅ Dit par un fichier de root, plus par le journal. Test. |
 
 ### Quarante-huitième passe (2026-12-25) : ce que les premiers essais ont montré (décision 87, v0.65.2)
 

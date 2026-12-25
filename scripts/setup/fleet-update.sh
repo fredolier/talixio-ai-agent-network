@@ -17,6 +17,8 @@
 # its version changed; fleet-check.sh. If a step fails, or if fleet-check.sh finds something that was fine before,
 # everything is put back and apt reports the failure. Nothing starts while a mission is running. The work goes on if the
 # connection drops: its log is /root/fleet-setup/update.log.
+# FLEET_UNATTENDED=button|auto (fleet-auto.sh, through apt): nobody is looking, so never without the checks of before and after,
+# and with « auto » never while an agent is at work.
 # A private repository: TALIXIO_GITHUB_TOKEN (Contents: Read), with sudo --preserve-env.
 set -euo pipefail
 
@@ -34,6 +36,7 @@ STATE="$HOME_DIR/.talixio"
 PREV="$SETUP/previous"      # what the master had before the update: holds its keys and secrets, root only
 NEW="${FLEET_PAYLOAD:-/usr/lib/talixio-fleet}"   # what the package brings: the executable and these scripts
 RUNNING="$SETUP/update-running"
+BUSY="$SETUP/update-busy"         # left when something at work is what stopped it, for fleet-auto.sh
 REFUSED="$SETUP/update-refused"   # the version the person went back from: fleet-auto.sh does not install it again by itself
 LOG="$SETUP/update.log"
 export FLEET_SETUP="$SETUP" FLEET_STATE="$STATE" FLEET_URL="$URL" FLEET_EXE="$EXE"
@@ -53,22 +56,18 @@ healthy() {
 }
 problems() { sed -n 's/^FAIL //p' "$1" | sed 's/[0-9][0-9.]*/N/g' | sort -u; }   # versions and figures left out
 
-# api <what>: "running" prints the missions at work, "working" the agents at work, "fine" the names of the secrets in order
+# api <what>: "running" prints the missions at work, "working" the agents an update would cut, "fine" the names of the secrets in order
 # The token is read by the master's account: a link in its folder would otherwise have root read any file for it.
 api() {
     local token
-    token="$(as_account cat "$STATE/api-token")" || return 1
+    token="$(as_account timeout 10 cat "$STATE/api-token")" || return 1   # a pipe left in its place would be read for ever
     FLEET_TOKEN="$token" python3 -I - "$URL" "$1" <<'PY'
 import json, os, ssl, sys, urllib.request
 url, what = sys.argv[1:3]
 ctx = ssl.create_default_context()
 ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE   # the master's own certificate, on this machine's loopback
-path = {"running": "/api/missions", "working": "/api/tree", "fine": "/api/secrets"}[what]
+path = {"running": "/api/missions", "working": "/api/update", "fine": "/api/secrets"}[what]
 plain = lambda text: "  - " + "".join(c if c.isprintable() else " " for c in str(text))[:120]
-def agents(node):
-    yield node
-    for child in node.get("children", []):
-        yield from agents(child)
 req = urllib.request.Request(url + path, headers={"Authorization": "Bearer " + os.environ["FLEET_TOKEN"].strip()})
 with urllib.request.urlopen(req, context=ctx, timeout=20) as r:
     got = json.load(r)
@@ -77,9 +76,8 @@ if what == "running":
         if m.get("state") == "running":
             print(plain(m.get("objective", "")))
 elif what == "working":
-    for a in agents(got):
-        if a.get("status") == "working":
-            print(plain(a.get("name", "")))
+    for name in got["at_work"]:
+        print(plain(name))
 else:
     for s in got.get("secrets", []):
         if not s.get("stale"):
@@ -224,13 +222,13 @@ refuse_if_busy() {   # missions a restart would cut
     local busy
     [ -z "${FLEET_FORCE:-}" ] || return 0
     busy="$(api running)" || die "the missions could not be read: nothing was changed"
-    [ -z "$busy" ] || { printf 'missions are running:\n%s\n' "$busy"; die "nothing was changed. Do it again when they are over (or sudo fleet-update --force: they would be cut)"; }
+    [ -z "$busy" ] || { printf 'missions are running:\n%s\n' "$busy"; touch "$BUSY" 2>/dev/null || true; die "nothing was changed. Do it again when they are over (or sudo fleet-update --force: they would be cut)"; }
 }
 
-refuse_if_working() {   # also what is not a mission: a conversation, a scheduled task
+refuse_if_working() {   # also what is not a mission: a conversation, a scheduled task, an agent that waits for an answer
     local busy
     busy="$(api working)" || die "the agents could not be read: nothing was changed"
-    [ -z "$busy" ] || { printf 'agents are at work:\n%s\n' "$busy"; die "nothing was changed: agents are at work"; }
+    [ -z "$busy" ] || { printf 'agents are at work:\n%s\n' "$busy"; touch "$BUSY" 2>/dev/null || true; die "nothing was changed: agents are at work"; }
 }
 
 apply() {
@@ -244,6 +242,9 @@ apply() {
         api fine > "$SETUP/update-secrets"
         bash "$NEW/fleet-check.sh" > "$SETUP/check-before" 2>&1 || true
         refuse_if_busy   # asked last, right before the service stops
+        [ "${FLEET_UNATTENDED:-}" != auto ] || refuse_if_working
+    elif [ -n "${FLEET_UNATTENDED:-}" ]; then
+        die "the master stopped answering: nothing was changed"
     else
         blind=blind
         echo "the master does not answer now: installed all the same, without comparing"
@@ -350,15 +351,16 @@ PY
 }
 
 main() {
-    local mode=update yes=0 want have="" deb dir age
+    local mode=update yes=0 only="" want have="" deb dir age
     case "${1:-}" in   # called by the package, or by the lines above: never by hand
         --apply) apply "$2"; exit 0 ;;
-        --ready) if [ -x "$EXE" ] && FLEET_WAIT=1 healthy; then refuse_if_busy; [ "${2:-}" != idle ] || refuse_if_working; fi; exit 0 ;;
+        --ready) if [ -x "$EXE" ] && FLEET_WAIT=1 healthy; then refuse_if_busy; [ "${FLEET_UNATTENDED:-}" != auto ] || refuse_if_working; fi; exit 0 ;;
     esac
     while [ $# -gt 0 ]; do
         case "$1" in
             --check) mode=check ;;
             --latest) mode=latest ;;   # the published version alone, for fleet-auto.sh
+            --only) only="${2:-}"; [ $# -lt 2 ] || shift ;;   # the version --latest just gave, whatever is published since
             --rollback) mode=rollback ;;
             --from-package) mode=package ;;
             --force) export FLEET_FORCE=1 ;;
@@ -390,7 +392,7 @@ main() {
         exit 0
     fi
 
-    want="$(release latest)" || die "the latest release of $REPO cannot be read"
+    want="${only:-$(release latest)}" || die "the latest release of $REPO cannot be read"
     [[ "$want" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "unreadable version: ${want:-none}"
     if [ "$mode" = latest ]; then echo "$want"; exit 0; fi
     if [ -n "$have" ] && newer_or_same "$have" "$want"; then

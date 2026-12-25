@@ -23,6 +23,7 @@ ACCOUNT=talixio-agent
 MODE="$SETUP/auto-mode"
 REFUSED="$SETUP/update-refused"
 RUNNING="$SETUP/update-running"
+BUSY="$SETUP/update-busy"   # written by fleet-update.sh when something at work is what stopped it
 LOG="$SETUP/auto.log"
 UNITS="talixio-fleet-update.path talixio-fleet-update.timer"
 
@@ -30,6 +31,19 @@ die() { printf 'STOP: %s\n' "$*" >&2; exit 1; }
 fleet_update() { bash "$HERE/fleet-update.sh" "$@"; }
 # in the master's folder, always under its account: root would follow a link left there
 as_account() { if id "$ACCOUNT" >/dev/null 2>&1; then runuser -u "$ACCOUNT" -- "$@"; else "$@"; fi; }
+# take_request: true when there was one, now erased. An account turned against its machine may leave there something else than a
+# file (a link it cannot read, a folder without rights): it is erased too, and if it cannot be, nobody watches that place until it is.
+take_request() {
+    as_account test -e "$WANTED" || as_account test -L "$WANTED" || return 1
+    as_account timeout 20 chmod -R u+rwX "$WANTED" 2>/dev/null || true
+    as_account timeout 20 rm -rf "$WANTED" 2>/dev/null || true
+    if as_account test -e "$WANTED" || as_account test -L "$WANTED"; then
+        systemctl stop --no-block talixio-fleet-update.path || true
+        BLOCKED="the button is blocked: $WANTED cannot be erased on the master"
+        return 1
+    fi
+}
+BLOCKED=""
 installed() { "$EXE" --version 2>/dev/null | awk '{ print $2 }' || true; }
 newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; }   # $1 > $2
 why() {   # the first reason given in the log
@@ -66,13 +80,13 @@ turn() {   # turn <button|auto|off>
         # shellcheck disable=SC2086
         systemctl disable --now $UNITS
         rm -f "$MODE" "$STATUS"
-        as_account rm -rf "$WANTED"
+        take_request || true
         echo "ok: off. By hand: sudo fleet-update"
         return 0
     fi
     [ -x "$EXE" ] || die "no master on this machine"
-    # a request left from before is not one
-    as_account rm -rf "$WANTED"
+    take_request || true   # one left from before does not count
+    [ -z "$BLOCKED" ] || die "$BLOCKED"
     echo "$1" > "$MODE"
     status mode="$1"
     # shellcheck disable=SC2086
@@ -84,14 +98,11 @@ turn() {   # turn <button|auto|off>
 
 run() {   # by systemd: something was asked, or it is time to look
     local mode asked="" have want
+    if take_request; then asked=1; fi   # first, whatever comes next: left there, systemd would start this again at once
     mode="$(cat "$MODE" 2>/dev/null || true)"
     [ "$mode" = button ] || [ "$mode" = auto ] || exit 0
-    if as_account test -e "$WANTED"; then
-        asked=1
-        as_account rm -rf "$WANTED"
-    fi
-    # a burst of requests stops the watch (systemd's start limit): the hourly look starts it again
-    systemctl start --no-block talixio-fleet-update.path || true
+    # a burst of requests stops the watch (the service's start limit): the hourly look starts it again
+    [ -n "$BLOCKED" ] || systemctl start --no-block talixio-fleet-update.path || true
     if ! flock -n "$SETUP/update.lock" true; then
         [ -z "$asked" ] || status state=busy at=@now detail="an update is already running on the master"
         exit 0
@@ -109,7 +120,7 @@ run() {   # by systemd: something was asked, or it is time to look
         [ -z "$asked" ] || status state=failed from="$have" to= at=@now detail="the latest release could not be read: nothing was changed"
         exit 0
     fi
-    status available="$want" checked_at=@now check_error=
+    status available="$want" checked_at=@now check_error="$BLOCKED"
     if ! newer "$want" "$have"; then
         [ -z "$asked" ] || status state=current from="$have" to="$have" at=@now detail=
         exit 0
@@ -122,14 +133,16 @@ run() {   # by systemd: something was asked, or it is time to look
         status state=failed from="$have" to="$want" at=@now detail="the master does not answer: nothing was changed. On the master: sudo fleet-check"
         exit 0
     fi
-    # shellcheck disable=SC2046
-    if ! fleet_update --ready $([ -n "$asked" ] || echo idle) > "$LOG" 2>&1; then
+    export FLEET_UNATTENDED="${asked:+button}"
+    FLEET_UNATTENDED="${FLEET_UNATTENDED:-auto}"
+    rm -f "$BUSY"
+    if ! fleet_update --ready > "$LOG" 2>&1; then
         status state="$(outcome)" from="$have" to="$want" at=@now detail="$(why)"
         exit 0
     fi
 
     status state=running from="$have" to="$want" at=@now detail=
-    if fleet_update > "$LOG" 2>&1 && [ "$(installed)" = "$want" ]; then
+    if fleet_update --only "$want" > "$LOG" 2>&1 && [ "$(installed)" = "$want" ]; then
         status state=updated at=@now detail=
         exit 0
     fi
@@ -140,7 +153,7 @@ run() {   # by systemd: something was asked, or it is time to look
 
 outcome() {   # what stopped it: something at work, or a failure
     if [ -e "$RUNNING" ]; then echo interrupted
-    elif grep -qE '^(missions are running|agents are at work):$' "$LOG"; then echo busy
+    elif [ -e "$BUSY" ]; then echo busy
     else echo failed; fi
 }
 

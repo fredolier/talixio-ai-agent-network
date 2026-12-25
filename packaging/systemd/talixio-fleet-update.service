@@ -4,6 +4,9 @@ Description=Talixio Fleet: check for a new version, and install it if asked
 Documentation=https://github.com/fredolier/talixio-ai-agent-network/blob/main/docs/GETTING-STARTED.md
 Wants=network-online.target
 After=network-online.target
+# requests come from an account that may be turned against the machine: GitHub allows sixty questions an hour
+StartLimitIntervalSec=1h
+StartLimitBurst=15
 
 [Service]
 Type=oneshot

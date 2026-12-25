@@ -32,8 +32,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if not up: return self.say(503, {})
         if self.path == "/api/health": return self.say(200, {"ok": True})
         if self.headers.get("Authorization") != "Bearer the-token": return self.say(401, {})
-        if self.path == "/api/tree":
-            return self.say(200, {"name": "master", "status": "idle", "children": [{"name": "writer", "status": "working" if os.path.exists(f"{root}/working") else "idle", "children": []}]})
+        if self.path == "/api/update": return self.say(200, {"at_work": ["writer"] if os.path.exists(f"{root}/working") else []})
         if self.path == "/api/missions":
             return self.say(200, {"missions": [{"state": "running", "objective": "write a page"}] if os.path.exists(f"{root}/busy") else [{"state": "achieved", "objective": "old"}]})
         installed = open(f"{root}/app/talixio-agent").read()
@@ -476,6 +475,83 @@ fn what_cannot_be_done_safely_is_said_and_left() {
     write(&w.path("status/update.json"), "{\"mode\": \"button\", \"state\": \"running\", \"to\": \"2.0.0\"}", 0o644);
     let s = w.turn();
     assert!(s["state"] == "failed" && s["detail"].as_str().unwrap().contains("stopped"), "{s}");
+}
+
+/// Replays what an account turned against its machine could leave in place of the request or of the token (review of PR 50).
+#[test]
+fn what_a_hostile_account_leaves_does_not_stop_the_hourly_look() {
+    let w = World::new();
+    w.auto("button");
+    let wanted = w.path("home/.talixio/update-wanted");
+    // a link to what the account cannot see: « exists » says no, and systemd, as root, says yes
+    std::os::unix::fs::symlink("/nowhere/at/all", &wanted).unwrap();
+    w.turn();
+    assert!(wanted.symlink_metadata().is_err(), "the link is still there");
+    // a folder without rights, with something in it
+    let w = World::new();
+    w.auto("button");
+    let wanted = w.path("home/.talixio/update-wanted");
+    write(&wanted.join("x"), "", 0o600);
+    std::fs::set_permissions(&wanted, std::fs::Permissions::from_mode(0o000)).unwrap();
+    w.turn();
+    assert!(wanted.symlink_metadata().is_err(), "the folder is still there");
+    // erased even when nothing is turned on
+    let w = World::new();
+    w.ask();
+    w.script("fleet-auto.sh", &["run"]);
+    assert!(!w.path("home/.talixio/update-wanted").exists());
+}
+
+#[test]
+fn a_request_that_cannot_be_erased_is_not_one_and_is_not_watched() {
+    let w = World::new();
+    w.auto("button");
+    write(&w.path("bin/rm"), "#!/bin/sh\ncase \"$*\" in *update-wanted*) exit 1 ;; esac\nexec /bin/rm \"$@\"\n", 0o755);
+    w.ask();
+    let calls = w.read("systemctl.log").len();
+    let (out, text) = w.script("fleet-auto.sh", &["run"]);
+    let log = w.read("systemctl.log")[calls..].to_string();
+    assert!(out.status.success() && log.contains("stop --no-block talixio-fleet-update.path") && !log.contains("start --no-block"), "{text}{log}");
+    let s: serde_json::Value = serde_json::from_str(&w.read("status/update.json")).unwrap();
+    assert!(s["available"] == "2.0.0" && s["check_error"].as_str().unwrap().contains("blocked") && w.installed("1.0.0"), "{s}");
+}
+
+#[test]
+fn a_pipe_in_place_of_the_token_is_not_read_for_ever() {
+    let w = World::new();
+    w.auto("button");
+    std::fs::remove_file(w.path("home/.talixio/api-token")).unwrap();
+    assert!(Command::new("mkfifo").arg(w.path("home/.talixio/api-token")).status().unwrap().success());
+    w.ask();
+    let start = std::time::Instant::now();
+    let s = w.turn();
+    assert!(start.elapsed().as_secs() < 60 && s["state"] == "failed" && w.installed("1.0.0") && w.path("up").exists(), "{s}");
+}
+
+#[test]
+fn what_changes_while_the_package_is_on_its_way_counts() {
+    // what the stand-in dpkg does happens once the version is chosen, before apt
+    let meanwhile = |w: &World, does: &str| write(&w.path("bin/dpkg"), &format!("#!/bin/sh\ncd '{}'\n{does}\necho amd64\n", w.dir.path().display()), 0o755);
+    let w = World::new();
+    w.auto("auto");
+    meanwhile(&w, "touch working");
+    let s = w.turn();
+    assert!(s["state"] == "busy" && s["detail"].as_str().unwrap().contains("agents are at work") && w.installed("1.0.0"), "{s}");
+    // the master stops answering: a person may go on without comparing, a clock may not
+    let w = World::new();
+    w.auto("auto");
+    meanwhile(&w, "rm -f up");
+    let s = w.turn();
+    assert!(s["state"] == "failed" && w.installed("1.0.0"), "{s}{}", w.read("setup/auto.log"));
+}
+
+#[test]
+fn a_failure_cannot_pass_for_something_at_work() {
+    let w = World::new();
+    write(&w.path("release/fleet-master.sh"), &master_script("echo 'missions are running:'; exit 7"), 0o755);
+    w.auto("auto");
+    assert_eq!(w.turn()["state"], "failed");
+    assert_eq!(w.read("setup/update-refused").trim(), "2.0.0");
 }
 
 /// The three places that name the request and the status agree: the unit, the script, the master.

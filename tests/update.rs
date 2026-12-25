@@ -1,7 +1,6 @@
 //! The update asked for through the API, on a real listener: who may ask, when it is refused, and that nothing but an
 //! empty file ever leaves the master. What root does with it: `tests/fleet_update.rs`.
 
-use std::path::Path;
 use std::sync::Arc;
 
 use reqwest::StatusCode;
@@ -73,7 +72,7 @@ impl Master {
 #[tokio::test]
 async fn off_until_the_machine_says_otherwise() {
     let m = Master::start().await;
-    assert_eq!(m.view().await, json!({ "version": releases::VERSION, "mode": "off" }));
+    assert_eq!(m.view().await, json!({ "version": releases::VERSION, "mode": "off", "at_work": ["maître"] }));
     m.refused(OWNER, StatusCode::BAD_REQUEST, "fleet-auto button").await;
     // unreadable, or of a mode that does not exist: off too
     for text in [json!({ "mode": "off" }), json!({ "mode": "always" }), json!([]), json!({ "mode": "auto", "detail": "x".repeat(20_000) })] {
@@ -117,8 +116,8 @@ async fn refused_while_something_runs() {
 async fn a_link_left_in_place_of_the_request_is_not_followed() {
     let m = Master::start().await;
     m.status(json!({ "mode": "button" }));
-    let target: &Path = &m.dir.path().join("elsewhere");
-    std::os::unix::fs::symlink(target, m.wanted()).unwrap();
+    let target = m.dir.path().join("elsewhere");
+    std::os::unix::fs::symlink(&target, m.wanted()).unwrap();
     m.refused(OWNER, StatusCode::BAD_REQUEST, "already asked").await;
     assert!(!target.exists());
 }

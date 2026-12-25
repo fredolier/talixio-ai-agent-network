@@ -2,12 +2,14 @@
 //! state directory, which systemd watches as root (`packaging/systemd`, `scripts/setup/fleet-auto.sh`), and reads back
 //! what root wrote about it. Off until the person turns it on, on the machine.
 
+use std::collections::BTreeSet;
 use std::io::Read;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::node::Node;
+use crate::protocol::{NodeInfo, Status};
 use crate::releases::VERSION;
 
 /// The request, in the state directory: the same name in `talixio-fleet-update.path` and `fleet-auto.sh`.
@@ -18,7 +20,7 @@ const STATUS_MAX: u64 = 16 * 1024;
 /// What `fleet-auto.sh` writes. A field it did not write is empty.
 #[derive(Default, Deserialize)]
 #[serde(default)]
-struct Status {
+struct Outcome {
     mode: String,
     available: String,
     checked_at: u64,
@@ -30,12 +32,12 @@ struct Status {
     detail: String,
 }
 
-impl Status {
+impl Outcome {
     /// `None` when updates were never turned on, or when the file cannot be read.
-    fn read(node: &Node) -> Option<Status> {
+    fn read(node: &Node) -> Option<Outcome> {
         let mut text = String::new();
         std::fs::File::open(node.update_status.as_ref()?).ok()?.take(STATUS_MAX).read_to_string(&mut text).ok()?;
-        serde_json::from_str::<Status>(&text).ok().filter(|s| ["button", "auto"].contains(&s.mode.as_str()))
+        serde_json::from_str::<Outcome>(&text).ok().filter(|s| ["button", "auto"].contains(&s.mode.as_str()))
     }
 
     fn running(&self) -> bool {
@@ -53,14 +55,30 @@ fn asked(node: &Node) -> bool {
     node.state_dir.join(WANTED).symlink_metadata().is_ok()
 }
 
+/// The agents a restart would cut, by name. A child that is not permanent does not come back: alive, it counts even when
+/// it only waits (for its parent's or the person's answer). Permanent ones do come back: they count while they work.
+fn at_work(tree: &NodeInfo, permanent: &BTreeSet<String>) -> Vec<String> {
+    let busy = match tree.status {
+        Status::Stopped | Status::Disconnected => false,
+        Status::Idle => tree.parent_id.is_some() && !permanent.contains(&tree.id),
+        Status::Starting | Status::Working | Status::Suspended => true,
+    };
+    let mut names: Vec<String> = busy.then(|| crate::clean(&tree.name, 80, false)).into_iter().collect();
+    names.extend(tree.children.iter().flat_map(|child| at_work(child, permanent)));
+    names
+}
+
 pub fn view(node: &Node) -> Value {
-    let Some(s) = Status::read(node) else {
-        return json!({ "version": VERSION, "mode": "off" });
+    let permanent = node.store.permanent_list().into_iter().map(|(id, ..)| id).collect();
+    let at_work = at_work(&node.snapshot(), &permanent);
+    let Some(s) = Outcome::read(node) else {
+        return json!({ "version": VERSION, "mode": "off", "at_work": at_work });
     };
     let short = |text: &str| crate::clean(text, 40, false);
     json!({
         "version": VERSION,
         "mode": s.mode,
+        "at_work": at_work,
         "available": if newer(&s.available, VERSION) { json!(s.available) } else { Value::Null },
         "checked_at": s.checked_at,
         "check_error": crate::clean(&s.check_error, 400, false),
@@ -73,7 +91,7 @@ pub fn view(node: &Node) -> Value {
 
 /// Drops the request. The machine checks again whether something is running right before it stops the master.
 pub fn ask(node: &Node, who: &str) -> Result<Value, String> {
-    let status = Status::read(node).ok_or("updates from here are off: on the master, sudo fleet-auto button")?;
+    let status = Outcome::read(node).ok_or("updates from here are off: on the master, sudo fleet-auto button")?;
     if status.running() {
         return Err("an update is already running".into());
     }
@@ -93,7 +111,28 @@ pub fn ask(node: &Node, who: &str) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::newer;
+    use super::*;
+
+    fn agent(id: &str, status: &str, children: Vec<NodeInfo>) -> NodeInfo {
+        let parent = (id != "master").then_some("master");
+        serde_json::from_value(json!({
+            "id": id, "name": id, "role": "", "parent_id": parent, "depth": 0, "status": status, "model": "", "target": "local", "host": "", "os": "",
+            "ips": [], "pid": 0, "started_at_ms": 0, "last_seen_ms": 0, "tokens_used": 0, "capabilities": {}, "children": children
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_child_that_only_waits_would_be_cut_too() {
+        let permanent = BTreeSet::from(["watcher".to_string()]);
+        let work = |status: &str, children| at_work(&agent("master", status, children), &permanent);
+        assert!(work("idle", vec![agent("done", "stopped", vec![]), agent("watcher", "idle", vec![]), agent("lost", "disconnected", vec![])]).is_empty());
+        assert_eq!(work("working", vec![]), ["master"]);
+        // it asked its parent something and waits: idle, and gone after a restart
+        assert_eq!(work("idle", vec![agent("asks", "idle", vec![])]), ["asks"]);
+        assert_eq!(work("idle", vec![agent("watcher", "idle", vec![agent("helper", "suspended", vec![])])]), ["helper"]);
+        assert_eq!(work("idle", vec![agent("watcher", "working", vec![])]), ["watcher"]);
+    }
 
     #[test]
     fn only_a_later_version_is_newer() {
