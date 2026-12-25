@@ -46,14 +46,15 @@ known_account() {
 # note_account: notes whose sign-in was just moved: until then, only the sessions of its one project could write to it
 note_account() {
     account="$(docker run --rm --cap-drop=ALL --security-opt=no-new-privileges --user 65532:65532 --pull=never --tmpfs=/tmp --env HOME=/home/agent \
-        --mount "type=volume,src=$SIGN_IN,dst=$SIGN_IN_AT" --entrypoint sh "$image" /usr/local/lib/talixio/account.sh "$SIGN_IN_AT/claude" 2>/dev/null </dev/null)" || account=""
+        --mount "type=volume,src=$SIGN_IN,dst=$SIGN_IN_AT" --entrypoint timeout "$image" --kill-after=5 200 sh /usr/local/lib/talixio/account.sh "$SIGN_IN_AT/claude" 2>/dev/null </dev/null)" || account=""
     [[ "$account" =~ $ACCOUNT_FORM ]] || return 0   # known_account says what to do
     docker volume rm "$ACCOUNT" >/dev/null 2>&1 || true
     docker volume create --label "talixio.code-account=$account" "$ACCOUNT" >/dev/null 2>&1 || true
 }
 
 # share_sign_in: the sign-in is there, or one made for a single project before 0.71.0 becomes everybody's. Moved, never
-# copied: two copies would each renew it, and end the other's. Under the lock of code-start.
+# copied: two copies would each renew it, and end the other's. Under the lock of code-start: nothing a
+# session left there may hold it for long.
 share_sign_in() {
     local old held="" holder
     ! docker volume inspect "$SIGN_IN" >/dev/null 2>&1 || return 0
@@ -64,8 +65,8 @@ share_sign_in() {
         docker volume create --label talixio.code-login=shared "$SIGN_IN" >/dev/null 2>&1 || die "the volume of the sign-in could not be made"
         # as the account of the sessions: a link one of them left leads nowhere it could not go itself
         # shellcheck disable=SC2016
-        if docker run --rm --network none --cap-drop=ALL --security-opt=no-new-privileges --user 65532:65532 --pull=never --entrypoint sh \
-            --mount "type=volume,src=$old,dst=$MEMORY_AT" --mount "type=volume,src=$SIGN_IN,dst=$SIGN_IN_AT" "$image" -c '
+        if docker run --rm --network none --cap-drop=ALL --security-opt=no-new-privileges --user 65532:65532 --pull=never --entrypoint timeout \
+            --mount "type=volume,src=$old,dst=$MEMORY_AT" --mount "type=volume,src=$SIGN_IN,dst=$SIGN_IN_AT" "$image" --kill-after=5 60 sh -c '
                 umask 077; cd "$1" && [ -f .credentials.json ] && [ ! -L .credentials.json ] && mkdir "$2/new" || exit 1
                 for f in .credentials.json .claude.json settings.json; do [ ! -f "$f" ] || [ -L "$f" ] || cp "$f" "$2/new/$f" || exit 1; done
                 mv "$2/new" "$2/claude" && rm .credentials.json' _ "$MEMORY_AT" "$SIGN_IN_AT" >/dev/null 2>&1 </dev/null; then

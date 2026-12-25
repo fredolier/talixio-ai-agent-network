@@ -11,39 +11,57 @@ LIVE_STEP="${TALIXIO_CODE_LIVE_STEP:-5}"   # seconds between two looks at whethe
 LIVE_START="${TALIXIO_CODE_LIVE_START:-300}"   # seconds Claude Code has to take up the task: past them, a question holds its screen
 LIVE_BEAT="${TALIXIO_CODE_LIVE_BEAT:-15}"   # seconds between two « at work » on the board, which also bring a stop asked there
 PASTE="${TALIXIO_CODE_LIVE_PASTE:-1}"      # seconds Claude Code has to take in a pasted text before Enter
+LIVE_SILENCE="${TALIXIO_CODE_LIVE_SILENCE:-300}"   # seconds a changed sign-in is waited for when Claude's server does not say whose it is
 TALKS_DAYS=365   # how long a companion's conversations are kept
 MANAGED="${TALIXIO_CODE_MANAGED:-/etc/claude-code/managed-settings.json}"
 live_ended=""
-sign_in_seen=""; ask_again=0   # the sign-in last found to be the person's; when to ask again after no answer
-OTHER_ACCOUNT="the Claude sign-in on the sessions machine is not the owner's any more: a session may have replaced it. Run fleet-live-login.sh there, with --forget first"
+sign_in_seen=""; doubt=""; silent=""; ask_again=0   # see live_owned
+OTHER_ACCOUNT="the Claude sign-in on the sessions machine is not the owner's any more, or cannot be read: a session may have replaced it. Run fleet-live-login.sh there, with --forget first"
 asked_at=""; stopped_at=""; waiter=""; typed=""; busy=1; beat=0; live_stop=""
 UUID='^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
 
 # keep_talks: the image has Claude Code drop conversations after a day; a companion's are its memory
 keep_talks() { sed -i "s/\"cleanupPeriodDays\": *[0-9]*/\"cleanupPeriodDays\": $TALKS_DAYS/" "$MANAGED"; }
 
-# Says why the session cannot start, or nothing.
+# live_ready: sets $why when the session cannot start, and $sign_in_seen: the sign-in found to be the person's.
 live_ready() {
-    [ -d "$SIGN_IN" ] || { echo "no sign-in is mounted"; return; }
-    as_agent node "$LIB/live-login.js" "$LIVE_CONFIG" "$W" "$SIGN_IN" ${companion:+keep} 2>/dev/null \
-        || { echo "the session's settings could not be prepared"; return; }
-    as_agent "${signed[@]}" timeout 30 claude auth status 2>/dev/null | grep -q '"authMethod": *"claude.ai"' \
-        || { echo "Claude Code is not signed in, or its sign-in has ended: on the sessions machine, run fleet-live-login.sh"; return; }
-    local whose
-    whose="$(as_agent TALIXIO_CODE_LIB="$LIB" TALIXIO_CODE_CLAUDE_API="${TALIXIO_CODE_CLAUDE_API:-}" sh "$LIB/account.sh" "$SIGN_IN" 2>/dev/null)" \
-        || { echo "Claude's server did not say whose the sign-in is: try again, and if it lasts, run fleet-live-login.sh on the sessions machine"; return; }
-    [ -n "$account" ] && [ "$whose" = "$account" ] || echo "$OTHER_ACCOUNT"
+    why=""
+    [ -d "$SIGN_IN" ] || { why="no sign-in is mounted"; return; }
+    # what any session may have left there is read within a time: a pipe instead of a file would never end
+    as_agent timeout --kill-after=1 20 node "$LIB/live-login.js" "$LIVE_CONFIG" "$W" "$SIGN_IN" ${companion:+keep} 2>/dev/null \
+        || { why="the session's settings could not be prepared"; return; }
+    as_agent "${signed[@]}" timeout --kill-after=1 30 claude auth status 2>/dev/null | grep -q '"authMethod": *"claude.ai"' \
+        || { why="Claude Code is not signed in, or its sign-in has ended: on the sessions machine, run fleet-live-login.sh"; return; }
+    as_agent TALIXIO_CODE_LIB="$LIB" TALIXIO_CODE_CLAUDE_API="${TALIXIO_CODE_CLAUDE_API:-}" sh "$LIB/account.sh" "$SIGN_IN" >/dev/null 2>&1 \
+        || { why="Claude's server did not say whose the sign-in is: try again, and if it lasts, run fleet-live-login.sh on the sessions machine"; return; }
+    local now
+    now="$(sign_in_now)"
+    [ "$(whose "$now")" = "$account" ] && [ -n "$account" ] && sign_in_seen="$now" || why="$OTHER_ACCOUNT"
 }
 
-# live_owned: false once the shared sign-in is another account's than the person's: another session may have put it there
-# while this one runs, and Claude Code would take it up. Asked again each time the sign-in changes, which its renewals do.
+# sign_in_now: the shared sign-in as it stands, on one line; nothing when it is not one that can be read
+sign_in_now() { as_agent sh "$LIB/account.sh" "$SIGN_IN" read 2>/dev/null | base64 -w 0; }
+# whose <sign-in>: the account Claude's server gives it (account.js, and its exit codes)
+whose() { base64 -d <<< "$1" | node "$LIB/account.js" 2>/dev/null; }
+
+# live_owned: false once the shared sign-in is not known to be the person's: another session may have changed it while this
+# one runs, and Claude Code would take it up. Asked again each time it changes, which its renewals do, and only then: the
+# one already found good stays so when its access ends. What cannot be read, or is refused, gets a second look, as
+# a renewal may be under way; a server that does not answer gets a few minutes.
 live_owned() {
-    local now whose
-    now="$(as_agent sh -c 'head -c 65536 "$1/.credentials.json"' _ "$SIGN_IN" 2>/dev/null)"
-    [ "$now" != "$sign_in_seen" ] && [ "$SECONDS" -ge "$ask_again" ] || return 0
-    if ! whose="$(printf '%s' "$now" | node "$LIB/account.js" 2>/dev/null)"; then ask_again=$((SECONDS + LIVE_BEAT)); return 0; fi
-    sign_in_seen="$now"
-    [ "$whose" = "$account" ]
+    local now owner code
+    now="$(sign_in_now)"
+    if [ "$now" = "$sign_in_seen" ]; then doubt=""; silent=""; return 0; fi
+    [ "$SECONDS" -ge "$ask_again" ] || return 0
+    owner="$(whose "$now")"; code=$?
+    case "$code" in
+        0) [ "$owner" = "$account" ] || return 1
+           sign_in_seen="$now"; doubt=""; silent="" ;;
+        2) [ -z "$doubt" ] || return 1
+           doubt=1 ;;
+        *) silent="${silent:-$SECONDS}"; ask_again=$((SECONDS + LIVE_BEAT))
+           [ $((SECONDS - silent)) -lt "$LIVE_SILENCE" ] || return 1 ;;
+    esac
 }
 
 # True once Claude has answered and nobody has written to it for $1 minutes (0: never). The notes are the agent's: read as it.

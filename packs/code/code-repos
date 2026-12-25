@@ -16,6 +16,7 @@ PAGE = 100       # repositories per page: the most both forges give
 PAGES = 10       # pages read per account
 SECONDS = 20
 BYTES = 8 * 1024 * 1024
+PROTECTED = ("client", "europe")   # rules that keep a repository's code from Claude Code: never lost without a word
 NEAR = 4         # names proposed when none fits
 GITHUB = "github.com"
 API = os.environ.get("TALIXIO_CODE_FORGE_API", "")   # tests only: the master never passes this variable to a command
@@ -157,8 +158,8 @@ def own_lines(listed, found, forges):
         number = identity(name, address)
         if number is not None:
             known.add((host_of(address), number))
-        elif any(rule.partition("=")[0] == "client" for rule in rules.split("|")):
-            die(f"CODE_PROJECTS: the forge does not show the repository of the client's line \"{name}\": it may have another name now, and would open with the account's rules. Correct or remove that line: this is for the operator")
+        elif any(rule.partition("=")[0] in PROTECTED for rule in rules.split("|")):
+            die(f"CODE_PROJECTS: the forge does not show the repository of the line \"{name}\", which is client or europe: it may have another name now, and would open with the account's rules. Correct or remove that line: this is for the operator")
     return known
 
 

@@ -131,7 +131,7 @@ end_turn() {
 if [ -n "$live" ]; then
     . "$LIB/live.sh"
     [ -z "$companion" ] || keep_talks
-    why="$(live_ready)"
+    live_ready
     [ -z "$why" ] || { result failed "$why"; exit 1; }
 fi
 

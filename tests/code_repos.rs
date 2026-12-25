@@ -161,7 +161,9 @@ fn a_clients_repository_keeps_its_rule_however_its_address_is_written_and_after_
     assert!(ok && out.contains("\ncustomer\t"), "{out}");
     // a client's repository the forge does not show: nothing opens; without that rule, the line only stays as it is
     let (ok, out) = repos("client-a=https://github.com/acme/gone|client=claude;mine=https://github.com/acme/*|companion", &api, &["cards"]);
-    assert!(!ok && out.contains("does not show the repository of the client's line \"client-a\"") && !out.contains("tok-"), "{out}");
+    assert!(!ok && out.contains("does not show the repository of the line \"client-a\"") && !out.contains("tok-"), "{out}");
+    let (ok, out) = repos("eu=https://github.com/acme/gone|europe;mine=https://github.com/acme/*|companion", &api, &["cards"]);
+    assert!(!ok && out.contains("the line \"eu\", which is client or europe"), "{out}");
     assert!(repos("old=https://github.com/acme/gone;mine=https://github.com/acme/*|companion", &api, &["cards"]).0);
 }
 

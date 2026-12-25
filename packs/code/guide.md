@@ -162,7 +162,7 @@ They replace containers of your own where Claude Code would run all day.
 
 Every repository that the git token of that forge can write to is then a project, under its own name, without a line for each.
 A project that has its own line keeps that line's rules, `client` first of all: write the clients' repositories down. That
-line holds when the forge gives the repository a new name; if the forge no longer shows it, nothing opens until you correct the line. `worker` is
+line holds when the forge gives the repository a new name; if the forge no longer shows a repository whose line says `client` or `europe`, nothing opens until you correct the line. `worker` is
 refused on a whole account. A GitLab group or account is opened the same way (`https://gitlab.com/<group>/*`).
 
 **Then, by asking**: "open a session on cards", "another one on cards, for the export, from the branch develop", "which

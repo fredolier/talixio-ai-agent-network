@@ -28,7 +28,7 @@ fn claude_server() -> String {
             let head: Vec<String> = BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok).take_while(|l| !l.is_empty()).collect();
             let head = head.join("\n");
             let account = if head.contains("Bearer tok-owner") { OWNER } else { OTHER };
-            let status = if head.contains("ended") || !head.starts_with("GET /api/oauth/profile ") { "401 Unauthorized" } else { "200 OK" };
+            let status = if head.contains("tok-forbidden") { "403 Forbidden" } else if head.contains("tok-silent") { "503 Service Unavailable" } else if head.contains("ended") || !head.starts_with("GET /api/oauth/profile ") { "401 Unauthorized" } else { "200 OK" };
             let body = format!(r#"{{"account":{{"uuid":"{account}","email":"me@example.org"}}}}"#);
             let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
         }
@@ -38,7 +38,11 @@ fn claude_server() -> String {
 
 /// The sign-in file of an account whose access token is `token`.
 fn sign_in(token: &str) -> String {
-    format!(r#"{{"claudeAiOauth":{{"accessToken":"{token}","expiresAt":99999999999999}}}}"#)
+    sign_in_until(token, 99_999_999_999_999)
+}
+
+fn sign_in_until(token: &str, end: u128) -> String {
+    format!(r#"{{"claudeAiOauth":{{"accessToken":"{token}","expiresAt":{end}}}}}"#)
 }
 
 const ADDRESS: &str = "https://claude.ai/code/session_01TalkToMe";
@@ -130,6 +134,7 @@ impl Session {
             .env("TALIXIO_CODE_HOME", self.dir.join("home"))
             .env("TALIXIO_CODE_LIB", pack)
             .env("TALIXIO_CODE_CLAUDE_API", claude_server())
+            .env("TALIXIO_CODE_LIVE_SILENCE", "3")
             .env("TALIXIO_CODE_LIVE_STEP", "1")
             .env("TALIXIO_CODE_LIVE_MINUTE", "1")
             .env("TALIXIO_CODE_LIVE_START", start)
@@ -266,6 +271,45 @@ fn a_live_session_only_runs_on_the_sign_in_of_the_person_who_made_it() {
         assert!(starts || printed.contains("did not say whose the sign-in is"), "{printed}");
         assert_eq!(s.home("seen").trim(), "0", "asked from a folder that holds something");
     }
+}
+
+/// What a misled session can leave in place of the sign-in so that nobody could say whose it is: the others end all the same.
+#[test]
+fn a_live_session_ends_when_the_sign_in_it_runs_on_can_no_longer_be_read() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    if !root_with_tools() {
+        return;
+    }
+    let with = |change: &str| {
+        let s = Session::new(true, &format!("echo '{ADDRESS}'\necho '{{}}' > \"$HOME/live/asked\"\nf=\"$HOME/.signin/claude/.credentials.json\"\necho hi > hi.txt; git add . && git commit -qm hi\nsleep 2\n{change}\n"));
+        let began = std::time::Instant::now();
+        let (_, printed) = s.go_with("40");
+        (s.pushed(), printed, began.elapsed().as_secs())
+    };
+    let other = sign_in("tok-attacker");
+    for change in [
+        format!("{{ printf '%s' '{other}'; head -c 70000 /dev/zero | tr '\\0' ' '; }} > \"$f\""),
+        format!("printf '\\357\\273\\277%s' '{other}' > \"$f\""),
+        format!("printf '%s' '{}' > \"$f\"", sign_in_until("tok-attacker", 1)),
+        format!("printf '%s' '{}' > \"$f\"", sign_in("tok-forbidden")),
+        format!("printf '%s' '{}' > \"$f\"", sign_in("tok-silent")),
+        "rm \"$f\"; mkfifo \"$f\"".into(),
+        "rm \"$f\"".into(),
+    ] {
+        let (pushed, printed, took) = with(&format!("{change}\nsleep 50"));
+        assert!(printed.contains("is not the owner's any more") && pushed && took < 40, "{change}\n{took} s\n{printed}");
+    }
+
+    // a true renewal goes on, also once the access it gave has ended with nothing newer written
+    let soon = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() + 12_000;
+    let (pushed, printed, _) = with(&format!("printf '%s' '{}' > \"$f\"\nsleep 14", sign_in_until("tok-owner-renewed", soon)));
+    assert!(pushed && !printed.contains("is not the owner's any more"), "{printed}");
+
+    // a pipe before it starts: said within seconds, not waited for
+    let s = Session::new(true, "sleep 50\n");
+    run("sh", &["-c", &format!("cd {} && rm .claude.json && mkfifo .claude.json && chown 65532 .claude.json", s.dir.join("home/.signin/claude").display())]);
+    let (ok, printed) = s.go();
+    assert!(!ok && printed.contains("settings could not be prepared"), "{printed}");
 }
 
 const TALK: &str = "1290270d-985b-401b-8511-7a96c5755dc3";
