@@ -26,7 +26,7 @@ text = "Les prix et les dates de fin affichés viennent de l'inventaire quand il
 
 [[release.changes]]
 kind = "attention"
-text = "Pour l'activer, ajoute la section `[inventory]` à la configuration du maître (exemple dans `talixio.example.toml`) : l'adresse de Cloud Inventory et une clé en lecture seule. Sans elle, la flotte te demande toujours, d'après les dates de son catalogue ; sans réponse, elle prend sa suggestion une fois le modèle arrêté."
+text = "Pour l'activer, ajoute la section `[inventory]` à la configuration du maître (exemple dans `talixio.example.toml`) : l'adresse de Cloud Inventory et une clé en lecture seule. Sans elle, la flotte te demande toujours, d'après les dates de son catalogue ; sans réponse, elle ne prend sa suggestion, une fois le modèle arrêté, que si elle reste au même endroit et ne coûte pas plus d'un quart de plus. Sinon elle ne change rien, te prévient, et ce qui utilise ce modèle s'arrête."
 
 [[release]]
 version = "0.64.0"

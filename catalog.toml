@@ -173,6 +173,7 @@ country = "États-Unis"
 europe = false
 trust = "3"
 kind = "Intermédiaire (revend d'autres fournisseurs)"
+reseller = true
 billing = "usage"
 apis = ["openai"]
 endpoint = "https://openrouter.ai/api/v1"

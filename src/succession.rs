@@ -7,7 +7,9 @@
 //!
 //! A model in use is replaced by itself when the inventory says the replacement is equivalent (same provider, same region,
 //! same abilities, a close price) and its day has come. Otherwise the person is asked, through the approvals; without an
-//! answer, the suggestion is used once the model has stopped for a day. Every change is told in the journal and can be undone.
+//! answer, the suggestion is used once the model has stopped for a day. Either way only if it is `harmless`: a model that
+//! costs clearly more, or whose price or region is not known, is never used without a yes. Then nothing is replaced, the
+//! journal says so, and what uses the model fails. Every change is told in the journal and can be undone.
 //!
 //! The answer comes from outside. It can only name models of the provider asked about, never an address or a key, and what it
 //! proposes is checked again here (`fits`). Without an inventory, the end dates of the catalogue serve, and the person is
@@ -32,6 +34,8 @@ const DAY: u64 = 86_400;
 const ASK_DAYS: u64 = 30;
 /// Without an answer, asked again after this many days.
 const ASK_AGAIN_DAYS: u64 = 3;
+/// Without the person's yes, a replacement costs at most this many times the old price (the inventory's own limit).
+const PRICE_LIMIT: f64 = 1.25;
 /// An answer is a few hundred kilobytes at most.
 const MAX_ANSWER: usize = 4 << 20;
 /// Models kept from one answer, and choices kept for one model.
@@ -170,7 +174,8 @@ fn finding(line: &Value) -> Option<Finding> {
             choices.push(Choice { model, price: price(&item["usd"]) });
         }
     }
-    let verdict = line["verdict"].as_str().unwrap_or("");
+    // the inventory knows nothing of it, or its sources disagree: the catalogue is asked
+    let verdict = line["verdict"].as_str().filter(|v| !["unknown", "verify"].contains(v))?;
     Some(Finding {
         provider: line["provider"].as_str().filter(|p| catalog::provider(p).is_some())?.to_string(),
         model: name(&line["model"])?,
@@ -255,8 +260,11 @@ fn known(saved: &Saved, provider: &str, model: &str) -> Option<Finding> {
 
 /// At AKI.IO only the models tagged TL5 are processed in Germany: one of them is never replaced by another kind.
 fn same_place(provider: &str, old: &str, new: &str) -> bool {
-    let german = |m: &str| m.to_ascii_lowercase().ends_with("-tl5");
     provider != "aki" || !german(old) || german(new)
+}
+
+fn german(model: &str) -> bool {
+    model.to_ascii_lowercase().ends_with("-tl5")
 }
 
 /// May this model take the place of the one that stops? One of the choices, processed in the same place, that the master
@@ -272,6 +280,18 @@ fn fits(finding: &Finding, new: &str) -> bool {
             (Some((api, nature, sees)), Some((new_api, new_nature, new_sees))) => api == new_api && nature == new_nature && (new_sees || !sees),
             _ => false,
         }
+}
+
+/// May it be used without the person's yes? It fits, both models are processed in a region that is known and the same, and
+/// its price is known and not clearly higher.
+fn harmless(f: &Finding, new: &str) -> bool {
+    // a reseller sends each model where it wants; at AKI.IO, only TL5 says where
+    let region_known = catalog::provider(&f.provider).is_some_and(|p| !p.reseller) && (f.provider != "aki" || german(&f.model));
+    let listed = |model: &str| catalog::model(&f.provider, model).and_then(|m| Some(Price { input: m.price_in?, output: m.price_out? }));
+    let old = f.price.or_else(|| listed(&f.model));
+    let price = f.choices.iter().find(|c| c.model == new).and_then(|c| c.price).or_else(|| listed(new));
+    let close = old.zip(price).is_some_and(|(old, new)| new.input <= old.input * PRICE_LIMIT && new.output <= old.output * PRICE_LIMIT);
+    fits(f, new) && region_known && close
 }
 
 // ---- replacing ----
@@ -307,6 +327,8 @@ pub struct Question {
     pub model: String,
     pub to: String,
     pub ends: Option<String>,
+    /// The suggestion would never be used without a yes.
+    pub needs_yes: bool,
 }
 
 fn when(ends: &Option<String>) -> String {
@@ -334,9 +356,10 @@ pub async fn tick(node: &Node, cfg: Option<&InventoryConfig>, now: u64) -> Resul
         let Some(f) = known(&saved, &provider, &model).filter(|_| !saved.decided.contains_key(&k)) else { continue };
         let suggested = f.suggested.clone().filter(|to| fits(&f, to));
         let aliases = providers.aliases_of(&provider, &model).join(", ");
-        // stopped for a day at least: better the suggestion than agents that no longer answer
+        let sure = suggested.as_ref().is_some_and(|to| harmless(&f, to));
+        // stopped for a day at least
         let over = f.ended || f.ends.as_ref().is_some_and(|ends| *ends < today);
-        if let Some(to) = suggested.clone().filter(|_| f.auto && cfg.is_some_and(|c| c.switch == Switch::Auto)) {
+        if let Some(to) = suggested.clone().filter(|_| sure && f.auto && cfg.is_some_and(|c| c.switch == Switch::Auto)) {
             if over || f.from.as_ref().is_some_and(|from| *from <= today) {
                 decide(node, &mut saved, &k, Some(to.clone()), "auto", now)?;
                 node.emit("status", format!("model replaced: « {model} » stops {}; {aliases} now uses « {to} », equivalent and from the same provider. To go back: page « Models »", when(&f.ends)));
@@ -344,7 +367,7 @@ pub async fn tick(node: &Node, cfg: Option<&InventoryConfig>, now: u64) -> Resul
             continue;
         }
         match suggested {
-            Some(to) if over => {
+            Some(to) if over && sure => {
                 decide(node, &mut saved, &k, Some(to.clone()), "stopped", now)?;
                 node.emit("status", format!("model replaced: « {model} » has stopped and nobody had chosen; {aliases} now uses « {to} ». To choose another: page « Models »"));
             }
@@ -352,8 +375,12 @@ pub async fn tick(node: &Node, cfg: Option<&InventoryConfig>, now: u64) -> Resul
             _ if saved.asked.get(&k).is_some_and(|at| now < at + ASK_AGAIN_DAYS * DAY) => {}
             Some(to) => {
                 saved.asked.insert(k, now);
-                node.emit("status", format!("« {model} » ({aliases}) stops {}: choose what replaces it, page « Models ». Suggested: « {to} »", when(&f.ends)));
-                questions.push(Question { provider, model, to, ends: f.ends });
+                node.emit("status", if over {
+                    format!("« {model} » has stopped and nothing replaces it: « {to} » is not sure to stay in the same region at a close price, which takes your yes. What uses {aliases} fails until you choose, page « Models »")
+                } else {
+                    format!("« {model} » ({aliases}) stops {}: choose what replaces it, page « Models ». Suggested: « {to} »", when(&f.ends))
+                });
+                questions.push(Question { provider, model, to, ends: f.ends, needs_yes: !sure });
             }
             None => {
                 saved.asked.insert(k, now);
@@ -404,11 +431,12 @@ pub async fn choose(node: &Node, provider: &str, model: &str, to: Option<&str>, 
 /// Asks the person through the approvals (Talixio AI Assistant shows them): yes takes the suggestion, no keeps the model.
 /// Without an answer, the question comes back the next day.
 async fn question(node: Arc<Node>, q: Question) {
+    let caution = if q.needs_yes { " It costs clearly more, or its price or region is not known: it is never used without your yes." } else { "" };
     let ask = crate::approvals::Ask {
         agent: "master".into(),
         program: "replace-model".into(),
         args: vec![q.model.clone(), q.to.clone()],
-        reason: format!("The provider stops « {} » {}. Yes: the agents that use it move to « {} », from the same provider. No: it is kept until it stops. Other choices: page « Models » of the fleet.", q.model, when(&q.ends), q.to),
+        reason: format!("The provider stops « {} » {}. Yes: the agents that use it move to « {} », from the same provider.{caution} No: it is kept until it stops. Other choices: page « Models » of the fleet.", q.model, when(&q.ends), q.to),
     };
     let answer = node.approval(ask).await;
     let to = match &answer {
@@ -452,7 +480,7 @@ pub fn view(node: &Node) -> Value {
         let choices: Vec<&Choice> = found.iter().flat_map(|f| f.choices.iter().filter(|c| fits(f, &c.model))).collect();
         items.push(json!({
             "provider": provider, "model": model, "ends": found.as_ref().and_then(|f| f.ends.clone()), "choices": choices,
-            "suggested": found.as_ref().and_then(|f| f.suggested.clone()), "auto": found.as_ref().is_some_and(|f| f.auto),
+            "suggested": found.as_ref().and_then(|f| f.suggested.clone()), "auto": found.as_ref().is_some_and(|f| f.auto && f.suggested.as_ref().is_some_and(|to| harmless(f, to))),
             "from": found.as_ref().and_then(|f| f.from.clone()), "decided": decided, "aliases": providers.aliases_of(&provider, &model),
         }));
     }
@@ -492,6 +520,28 @@ mod tests {
         assert!(!takes("mistral", "mistral-embed", "mistral-small-latest"));
         // only what was proposed
         assert!(!fits(&found("aki", "deepseek-v4.1-flash-1017-tl5", "kolibri-1-tl5"), "deepseek-v4.1-flash-1214-tl5"));
+    }
+
+    #[test]
+    fn nothing_dearer_or_from_an_unknown_region_goes_without_a_yes() {
+        let harmless = |provider: &str, old: &str, new: &str, before: Value, after: Value| {
+            let line = json!({ "provider": provider, "model": old, "verdict": "ended", "usd": before, "replacement": { "model": new, "auto": true, "usd": after } });
+            super::harmless(&finding(&line).unwrap(), new)
+        };
+        let usd = |input: f64, output: f64| json!({ "price_in": input, "price_out": output });
+        let (old, new) = ("ancien-tl5", "nouveau-tl5");
+        assert!(harmless("aki", old, new, usd(0.4, 1.0), usd(0.5, 1.25)));
+        assert!(!harmless("aki", old, new, usd(0.4, 1.0), usd(0.51, 1.0)), "dearer to read");
+        assert!(!harmless("aki", old, new, usd(0.4, 1.0), usd(0.4, 1.3)), "dearer to write");
+        assert!(!harmless("aki", old, new, usd(0.4, 1.0), Value::Null), "new price unknown");
+        assert!(!harmless("aki", old, new, Value::Null, usd(0.4, 1.0)), "old price unknown");
+        assert!(!harmless("aki", "ancien", "nouveau", usd(0.4, 1.0), usd(0.4, 1.0)), "processed anywhere");
+        assert!(!harmless("openrouter", "a/ancien", "a/nouveau", usd(0.4, 1.0), usd(0.4, 1.0)), "a reseller");
+    }
+
+    #[test]
+    fn a_model_the_inventory_does_not_know_is_left_to_the_catalogue() {
+        assert!(finding(&json!({ "provider": "aki", "model": "m", "verdict": "unknown" })).is_none());
     }
 
     #[test]

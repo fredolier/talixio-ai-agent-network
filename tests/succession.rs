@@ -255,6 +255,22 @@ async fn a_model_that_stopped_is_not_left_in_use() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_dearer_model_is_never_used_without_a_yes() {
+    // stopped, called equivalent by the inventory, but at more than a quarter above the old price
+    let mut line = stops("vieux-1", "ended", -3, "neuf-1", true);
+    line["replacement"]["usd"] = json!({ "price_in": 0.5, "price_out": 3.2 });
+    let fleet = Fleet::start(json!([line]), Some("")).await;
+    fleet.journal("« vieux-1 » has stopped and nothing replaces it").await;
+    let asked = fleet.pending().await;
+    assert!(asked["ask"]["reason"].as_str().unwrap().contains("never used without your yes"), "{asked}");
+    assert_eq!(fleet.behind().await, "vieux-1");
+    assert_eq!(fleet.get("/api/models").await["succession"]["items"][0]["auto"], false, "the page does not announce it");
+    fleet.post(&format!("/api/approvals/{}", asked["id"].as_str().unwrap()), json!({ "decision": "approve" })).await;
+    fleet.journal("replaced by « neuf-1 » by « approval »").await;
+    assert_eq!(fleet.behind().await, "neuf-1");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_inventory_is_not_believed_on_everything() {
     // equivalent by its word, but of another kind; a name that is not one; a provider and a model nobody asked about
     let findings = json!([

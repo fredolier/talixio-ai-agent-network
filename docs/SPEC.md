@@ -1743,7 +1743,10 @@ Demandé le 2026-11-20. Rien n'est codé.
       noms, natures et prix des modèles, rien d'autre. La dernière réponse est gardée si l'inventaire ne répond pas.
     - Équivalent (même fournisseur, même région, mêmes capacités, prix proche, dit par l'inventaire) : remplacé dès deux semaines
       avant la fin, et dit au journal. Sinon : un accord est demandé (l'assistant le montre), dès 30 jours avant, redemandé
-      tous les trois jours. Sans réponse, la suggestion sert quand le modèle est arrêté : un autre modèle vaut mieux qu'une flotte muette.
+      tous les trois jours. Sans réponse, la suggestion sert quand le modèle est arrêté, seulement si elle ne change rien d'important.
+    - Jamais sans un oui (`harmless`), même si l'inventaire dit « équivalent » : un prix d'entrée ou de sortie de plus d'un quart
+      au-dessus, un prix inconnu, une région inconnue (AKI.IO hors `-tl5`, revendeur comme OpenRouter). Rien n'est alors remplacé,
+      le journal le dit, et ce qui utilise le modèle échoue jusqu'au choix : mieux vaut un arrêt clair qu'une bascule subie.
     - L'alias ne change pas : les agents en cours continuent, sans redémarrage. Retour en arrière et autre choix sur la page « Modèles ».
     - Sans inventaire : les dates du catalogue (`ends`), et toujours une question.
     - La même règle sert l'assistant (1.263.0). Elle est écrite dans l'inventaire ; chaque outil revérifie ce qu'il reçoit.
@@ -1996,13 +1999,13 @@ Passe de l'auteur, à relire par une autre session. Hypothèse : l'inventaire es
 | # | Gravité | Constat | Traitement |
 |---|---|---|---|
 | AF1 | Haute | L'inventaire enverrait les conversations chez un autre fournisseur ou à une autre adresse. | ✅ Sa réponse ne porte que des noms de modèles ; l'adresse et la clé restent celles de l'alias. Un fournisseur ou un modèle qu'on n'a pas demandé est écarté. Test. |
-| AF2 | Haute | Un modèle dit « équivalent » serait traité hors d'Allemagne chez AKI.IO. | ✅ Un modèle `-tl5` n'est remplacé que par un `-tl5` (`same_place`), quoi que dise l'inventaire. Test unitaire. |
+| AF2 | Haute | Un modèle dit « équivalent » serait traité hors d'Allemagne chez AKI.IO. | ✅ Un modèle `-tl5` n'est remplacé que par un `-tl5` (`same_place`), quoi que dise l'inventaire ; si l'ancien n'est pas `-tl5`, il faut un oui. Test unitaire. |
 | AF3 | Moyenne | Un nom de modèle fabriqué sortirait d'une adresse ou d'un en-tête, ou tromperait à l'écran. | ✅ Même contrôle que pour l'activation (`model_name`) ; noms, dates et prix bornés. Test. |
 | AF4 | Moyenne | Un modèle d'une autre nature prendrait la place (plongement, texte à la place d'un modèle qui voit). | ✅ Même famille d'API et même nature, vue conservée. Test. |
 | AF5 | Moyenne | La clé de l'inventaire partirait en clair ou suivrait une redirection. | ✅ HTTPS (ou cette machine), aucune redirection ; la clé est dans un fichier, jamais dans l'API ni le journal. |
 | AF6 | Basse | Un jeton `approve` changerait de modèle. | ✅ Il ne peut que dire oui ou non à la suggestion déjà contrôlée ; un autre choix demande `admin`. Test (401 sans jeton). |
 | AF7 | Basse | Une réponse énorme ou lente bloquerait le maître. | ✅ 4 Mio et 60 secondes au plus, tâche à part, 1 000 modèles gardés. |
-| AF8 | Résiduel | Un inventaire compromis peut faire prendre un modèle moins bon ou plus cher du même fournisseur. | 📌 Dit au journal, réversible ; `switch = "ask"` l'interdit tant que l'ancien modèle répond ; les plafonds par alias restent. |
+| AF8 | Résiduel | Un inventaire compromis peut faire prendre un modèle moins bon du même fournisseur, ou plus cher en mentant sur les prix. | 📌 Un prix annoncé à plus d'un quart au-dessus demande un oui (test). Dit au journal, réversible ; `switch = "ask"` l'interdit tant que l'ancien modèle répond ; les plafonds par alias restent. |
 
 ### Quarante-sixième passe (2026-12-25) : un agent qui code lui-même (décision 87)
 

@@ -350,7 +350,9 @@ of its models to a model inventory (`[inventory]`: the check route of Talixio Cl
 for every agent at once, without a restart, whether the alias comes from the configuration or from the UI. An equivalent (same
 provider, same region, same abilities, a close price, as the inventory says) is used from two weeks before the end
 (`switch = "ask"`: only after a yes). Otherwise the master asks through the approvals, from 30 days before the end; without an
-answer the suggestion is used once the model has stopped. The answer is never trusted beyond names and prices: only models asked
+answer the suggestion is used once the model has stopped, but only at the same provider, in a region known to be the same and
+for at most a quarter more. Otherwise nothing is replaced, the journal says so and what uses the model fails until someone
+chooses; a reseller (OpenRouter) or an unknown price always takes a yes. The answer is never trusted beyond names and prices: only models asked
 about are kept, and a replacement must be called the same way, be processed in the same place (AKI.IO's `-tl5`) and is never an
 embedding model. Without `[inventory]` the catalogue's own dates (`ends`) serve and the person is always asked. The page
 « Models » shows each case, with another choice and the way back.
