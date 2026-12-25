@@ -11,50 +11,14 @@
 #        session clones it, works on from where it stopped and pushes to it again (never forced)
 ME=code-start
 . "$(dirname "$(readlink -f "$0")")/lib.sh"
+. "$here/project.sh"
 [ $# -eq 3 ] || { [ $# -eq 4 ] && [ "$4" = live ]; } || die "usage: code-start <project> <topic> <brief file> [live]"
 live="${4:-}"
 project="$1"; topic="$2"; brief="$3"
-[[ "$project" =~ ^[a-z0-9][a-z0-9_-]{0,39}$ ]] || die "a project name is made of lowercase letters, digits, _ and -"
-continue=0
-if [[ "$topic" =~ ^fleet/[a-z0-9][a-z0-9-]{0,39}-[0-9]{8}-[0-9]{4}$ ]]; then
-    continue=1  # an earlier session's branch: this session continues it
-else
-    [[ "$topic" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || die "a topic is made of lowercase letters, digits and dashes (it names the branch); or give an earlier session's branch fleet/<topic>-<date> to continue it"
-fi
-[ -f "$brief" ] && [ ! -L "$brief" ] || die "the third argument is the brief, a plain file"
-[ "$(wc -c < "$brief")" -le 65536 ] || die "the brief is larger than 64 KiB"
-[ -s "$brief" ] || die "the brief is empty"
-
-# the project's address: from the operator's list, never from the agent
-url=""
-IFS=';' read -r -a entries <<< "${CODE_PROJECTS:-}"
-for entry in ${entries[@]+"${entries[@]}"}; do
-    [ "${entry%%=*}" = "$project" ] && url="${entry#*=}"
-done
-[ -n "$url" ] || die "no project \"$project\" in the operator's list (CODE_PROJECTS): ask your parent which projects exist (code-status lists them)"
-# the operator's rules for this project, after the address: name=https://…|client|client=claude|europe|ask=N|max=N|pr=draft|gitlab|ci|email=…
-client=""; europe=0; ask=30; projmax=""; projpr=""; forge=""; projemail=""; ci=""
-LIVE_IDLE=30; projlive=""   # a live session ends after so many minutes without a message, unless live=N says otherwise
-IFS='|' read -r -a flags <<< "$url"; url="${flags[0]}"
-for flag in ${flags[@]+"${flags[@]:1}"}; do
-    case "$flag" in
-        live) projlive="$LIVE_IDLE" ;;
-        live=[1-9] | live=[1-9][0-9] | live=[1-4][0-9][0-9]) projlive="${flag#live=}" ;;
-        client) client=closed ;;
-        client=claude) client=claude ;;   # the owner lets that client's code go through Claude Code on their subscription
-        ask=off) ask=0 ;;                 # minutes a question of the session waits for an answer on the assistant's board
-        ask=[1-9] | ask=[1-9][0-9] | ask=1[01][0-9] | ask=120) ask="${flag#ask=}" ;;
-        europe) europe=1 ;;
-        max=[1-9] | max=1[0-6]) projmax="${flag#max=}" ;;
-        pr=draft | pr=ready | pr=off) projpr="${flag#pr=}" ;;
-        gitlab | github) forge="$flag" ;;
-        ci) ci=1 ;;                       # its sessions may change the files that drive the CI (put back otherwise)
-        # who the commits are by: an address the forge knows ties them to that account (the name stays Talixio Fleet)
-        email=*) [[ "${flag#email=}" =~ ^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}$ ]] && projemail="${flag#email=}" \
-                 || die "CODE_PROJECTS: \"$flag\" is not an email address: this is for the operator" ;;
-        *) die "CODE_PROJECTS: \"$flag\" is not a project rule (client, client=claude, europe, live, live=N, ask=N|off, max=N, pr=draft|ready|off, gitlab, ci, email=…): this is for the operator" ;;
-    esac
-done
+project_name "$project"
+branch_for "$topic"
+small_file "$brief" "the brief"
+project_rules "$project"
 [ "$europe" = 0 ] || die "project \"$project\" stays in Europe by its owner's rule: Claude Code (Anthropic, outside Europe) never works on it; tell your parent"
 [ "$client" != closed ] || die "project \"$project\" belongs to a client: its code does not go through the owner's Claude subscription; tell your parent (the owner can allow it, with the rule client=claude)"
 login="talixio-code-login-$project"   # the volume of the person's sign-in for this project (fleet-live-login.sh makes it)
@@ -63,12 +27,10 @@ if [ -n "$live" ]; then
     [ -z "$client" ] || die "project \"$project\" belongs to a client: no live session there (its whole conversation would be kept in the owner's Claude account); start it without \"live\""
     [ -n "${CODE_EGRESS_HOSTS:-}" ] || die "a live session holds the owner's Claude sign-in: it only runs with a list of hosts (CODE_EGRESS_HOSTS): this is for the operator"
 fi
-[[ "$url" =~ ^https://[a-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._/-]+$ ]] || die "the operator's address for \"$project\" is not an https address of a git repository"
 [ -n "${CODE_GIT_TOKEN:-}" ] || die "no git token was given to this command (CODE_GIT_TOKEN): this is for the operator"
 [ -n "$live" ] || [ -n "${CODE_CLAUDE_TOKEN:-}" ] || die "no Claude Code token was given to this command (CODE_CLAUDE_TOKEN, from claude setup-token): this is for the operator"
 minutes="${CODE_MAX_MINUTES:-120}"; [[ "$minutes" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$minutes" -le 480 ] || minutes=120
-parallel="${CODE_MAX_PARALLEL:-2}"; [[ "$parallel" =~ ^[1-9]$|^1[0-6]$ ]] || parallel=2
-memory="4g"
+max_parallel
 # the assistant's agent board (optional): https, or http to this machine only; never with a newline
 board_url=""
 if [ -n "${CODE_BOARD_URL:-}" ] && [ -n "${CODE_BOARD_TOKEN:-}" ]; then
@@ -77,29 +39,10 @@ if [ -n "${CODE_BOARD_URL:-}" ] && [ -n "${CODE_BOARD_TOKEN:-}" ]; then
     [[ "$CODE_BOARD_TOKEN" =~ ^[A-Za-z0-9._-]{16,200}$ ]] || die "CODE_BOARD_TOKEN is not a board token: this is for the operator"
     board_url="${CODE_BOARD_URL%/}"
 fi
-# the session's way out (optional): only these hosts, through a proxy in the container, which
-# then needs NET_ADMIN to set its own firewall (its network namespace only, never the host's)
-egress=""; netcap=() # expanded as ${netcap[@]+…}: bash 3.2 (macOS) calls an empty array unbound under set -u
-if [ -n "${CODE_EGRESS_HOSTS:-}" ]; then
-    IFS=', ' read -r -a hosts <<< "$CODE_EGRESS_HOSTS"
-    for h in ${hosts[@]+"${hosts[@]}"}; do
-        [ -n "$h" ] || continue
-        [[ "$h" =~ ^\.?[a-z0-9]([a-z0-9-]{0,62}\.)*[a-z0-9-]{1,63}(:[0-9]{1,5})?$ ]] || die "CODE_EGRESS_HOSTS: \"$h\" is not a host name: this is for the operator"
-        egress="${egress:+$egress,}$h"
-    done
-    netcap=(--cap-add=NET_ADMIN)
-fi
-# a pull request for the branch once pushed (optional, GitHub only): draft or ready; merging stays a person's
-openpr=""
-case "${CODE_OPEN_PR:-}" in
-    "" | off) ;;
-    draft | ready) openpr="$CODE_OPEN_PR" ;;
-    *) die "CODE_OPEN_PR is draft, ready or off: this is for the operator" ;;
-esac
-case "$projpr" in "") ;; off) openpr="" ;; *) openpr="$projpr" ;; esac
-[ -n "$forge" ] || { [[ "$url" =~ ^https://gitlab\.com/ ]] && forge=gitlab || forge=github; }
+way_out
+pull_request
 
-[ "$(docker image inspect --format '{{index .Config.Labels "talixio.code-image"}}' "$image" 2>/dev/null)" = "$version" ] || die "no image $image on $where: run code-image first"
+has_image
 [ -z "$live" ] || docker volume inspect "$login" >/dev/null 2>&1 \
     || die "nobody has signed Claude Code in for project \"$project\" on $where: the owner runs fleet-live-login.sh $project there, once"
 # a hard cap on sessions at once, on that Docker: each one spends the subscription
@@ -121,7 +64,6 @@ if [ -n "$live" ]; then
 fi
 
 id="cs-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-if [ "$continue" = 1 ]; then branch="$topic"; else branch="fleet/$topic-$(date -u +%Y%m%d-%H%M)"; fi
 [ "$continue" = 0 ] || [ -z "$(docker ps --all --quiet --filter label=talixio.code-branch="$branch")" ] || die "a session already works on $branch: wait for it to end"
 # a live session never gets that token: it runs on the person's own sign-in, which the token would replace
 claude_token=""; [ -n "$live" ] || claude_token="$CODE_CLAUDE_TOKEN"
@@ -147,12 +89,8 @@ mount=(); [ -z "$live" ] || mount=(--mount "type=volume,src=$login,dst=/home/age
   cat "$brief" >> "$work/in/brief.md" )
 unset CODE_GIT_TOKEN CODE_CLAUDE_TOKEN CODE_BOARD_TOKEN claude_token
 
-container="$(docker create --init --cap-drop=ALL --cap-add=CHOWN --cap-add=SETUID --cap-add=SETGID --cap-add=FOWNER --cap-add=DAC_OVERRIDE ${netcap[@]+"${netcap[@]}"} \
-    --security-opt=no-new-privileges --pids-limit=1024 --memory="$memory" --memory-swap="$memory" --cpus=2 \
-    --name "talixio-code-$id" --label talixio.code="$id" --label talixio.code-project="$project" --label talixio.code-branch="$branch" --label talixio.code-client="${client:+1}" \
-    --label talixio.code-started="$(date +%s)" --tmpfs=/tmp ${mount[@]+"${mount[@]}"} --pull=never "$image" 2>"$work/err")" || {
-    tail -n 5 "$work/err" | cut -c1-300 | plain >&2; die "the container could not be created"; }
-[[ "$container" =~ ^[0-9a-f]{12,64}$ ]] || die "unexpected answer from docker"
+new_container --name "talixio-code-$id" --label talixio.code="$id" --label talixio.code-project="$project" --label talixio.code-branch="$branch" \
+    --label talixio.code-client="${client:+1}" ${mount[@]+"${mount[@]}"}
 docker cp "$work/in/." "$container:/run/talixio/" >/dev/null 2>"$work/err" || {
     docker rm --force "$container" >/dev/null 2>&1 || true; die "the session's files could not be copied in"; }
 rm -rf "$work/in" "$work/session.env"

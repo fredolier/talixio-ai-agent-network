@@ -3,7 +3,8 @@
 The cluster starts Claude Code sessions, each in a disposable container, on projects you list.
 A session clones the project, works on a new branch `fleet/<topic>-<date>`, and pushes that
 branch. **Merging, tagging and deploying stay yours.** One role, `code/lead`, splits an
-objective into sessions, follows them and reports the branches to review.
+objective into sessions, follows them and reports the branches to review. Another, `code/worker`, codes itself
+with the model you give it, without Claude Code ("An agent that codes itself", below).
 
 ## What holds it
 
@@ -55,7 +56,7 @@ objective into sessions, follows them and reports the branches to review.
      with that client says; the session's brief then starts with the rule to keep its code and
      data inside the repository, which the agent's brief cannot remove, and `code/lead` keeps it out of other
      projects' briefs), `ask=N` or `ask=off` (see "Answer a session" below), `europe` (the owner's rule that this code stays in Europe: `code-start`
-     refuses it, since Claude Code runs at Anthropic, outside Europe), `live` or `live=N` (see "Talk to a session" below), `max=N` (sessions at once on
+     refuses it, since Claude Code runs at Anthropic, outside Europe), `worker` (the cluster's own agents may code on it: see "An agent that codes itself" below), `live` or `live=N` (see "Talk to a session" below), `max=N` (sessions at once on
      this project), `pr=draft|ready|off` (overrides `CODE_OPEN_PR`), `gitlab` (a self-hosted
      GitLab: merge requests instead of pull requests; `gitlab.com` is recognised alone), `ci` (its sessions may change the files that drive the CI), `email=you@example.com` (the address of the sessions' commits, so that the forge ties them to that account; the name stays Talixio Fleet, the default address fleet@talixio.invalid). Example:
      `site=https://github.com/me/site;acme=https://gitlab.com/me/acme|client=claude|max=1|pr=draft`.
@@ -140,6 +141,32 @@ answer, a next step), start a session on that branch: `code-start <project> flee
 <brief>`. It clones the branch, Claude Code reads the last commits and the new brief, and the
 script pushes the branch again, as a fast-forward (never forced). Only one session works on a
 branch at a time.
+
+## An agent that codes itself
+
+The role `code/worker` does one coding task with its own model (DeepSeek, Mistral, GLM…, the one its parent chose), in
+the cluster's own loop: no Claude Code, no subscription, and its tokens count in the master's budgets.
+
+1. Mark the project `worker` in `CODE_PROJECTS`. **Its files then go to that model's provider**: a project marked
+   `client` or `europe` is refused, since a command cannot tell which model reads it.
+   **Mark only projects that may read each other**: the agent can take any of them, and a file planted in one could
+   talk its model into carrying another's code there. Give `CODE_EGRESS_HOSTS` too, without the forge's own address.
+2. Give the secrets to the role `code/worker`: `CODE_SSH_KEY` for `code/code-status`, `code/code-take`,
+   `code/code-try` and `code/code-send`, `CODE_GIT_TOKEN` for `code/code-take` and `code/code-send`
+   (`fleet-secrets.sh` does it).
+3. Ask for it: "in project demo, fix the rounding of totals, with a code/worker on the model mistral-5-flash".
+
+What it does, and where:
+
+- `code-take` clones the project in a container and brings plain files back to the agent's directory, on the master: no
+  git folder, no token. Links and submodules stay out, and stay as they are in the project.
+- `code-try` copies those files into a disposable container **without any secret** and runs the agent's script there
+  (node, python3 and git; ten minutes at most), under the account without rights, with the network of a session
+  (`CODE_EGRESS_HOSTS`). What it writes is thrown away.
+- `code-send` clones again, lays the files over the commit they came from, and pushes one commit on
+  `fleet/<topic>-<date>`, never forced, with the rules of a session: CI files put back, pull request if you asked for them.
+- At most `CODE_MAX_PARALLEL` of these containers at once, apart from Claude Code sessions; the next one waits its turn.
+- The brief, questions from the board and live sessions are for Claude Code sessions only.
 
 ## Use it
 

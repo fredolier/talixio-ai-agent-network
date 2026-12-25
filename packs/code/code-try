@@ -1,0 +1,21 @@
+#!/bin/bash
+# Runs a script on the files an agent works on, in a disposable container without any secret: the project's tests, a
+# build, a linter. The files are copied in; what the script changes there is thrown away with the container.
+# Usage: code-try <directory code-take filled> <script file>
+ME=code-try
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+. "$here/project.sh"
+. "$here/worker-run.sh"
+TRY_SECONDS=600
+[ $# -eq 2 ] || die "usage: code-try <directory> <script file>"
+dir="$1"; script="$2"
+small_file "$script" "the script"
+read_record "$dir"
+worker_rules "$project"
+way_out
+mkdir "$work/in"
+give_tree "$dir"
+cp "$script" "$work/in/brief.md"
+[ -z "$egress" ] || printf 'CODE_EGRESS_HOSTS=%s\n' "$egress" > "$work/in/session.env"
+worker_run try "$TRY_SECONDS"
+result_text

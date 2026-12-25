@@ -52,11 +52,21 @@ price_in = 0.21
 price_cached = 0.025
 price_out = 0.60
 
-# What the fleet uses today (prices of the catalogue, estimated).
+# DeepSeek served from Germany.
+[fleet-deepseek-aki]
+adapter = "fleet"
+base_url = "https://aki.io/openai/v1"
+model = "deepseek-v4.1-flash-1214-tl5"
+key_env = "AKI_API_KEY"
+price_in = 0.33
+price_cached = 0.083
+price_out = 1.30
+
+# What the fleet uses today (prices in euros, converted).
 [fleet-glm]
 adapter = "fleet"
 base_url = "https://aki.io/openai/v1"
 model = "glm5.3-754b"
 key_env = "AKI_API_KEY"
-price_in = 0.40
-price_out = 1.60
+price_in = 1.12
+price_out = 3.93

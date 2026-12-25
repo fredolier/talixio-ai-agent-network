@@ -88,7 +88,8 @@ report(bool(work), "the master has a work folder for its team (a code session's 
 print("\n== Secrets")
 code, vault = call("/api/secrets", token)
 names = {s.get("name"): s for s in vault.get("secrets", [])} if code == 200 else {}
-for n in ("code-image-ssh", "code-start-ssh", "code-start-git", "code-start-claude", "code-status-ssh", "code-wait-ssh", "code-result-ssh"):
+for n in ("code-image-ssh", "code-start-ssh", "code-start-git", "code-start-claude", "code-status-ssh", "code-wait-ssh", "code-result-ssh",
+          "code-worker-status-ssh", "code-take-ssh", "code-take-git", "code-try-ssh", "code-send-ssh", "code-send-git"):
     s = names.get(n)
     report(bool(s) and s.get("enabled") and not s.get("stale"), f"secret {n}", "sudo bash fleet-secrets.sh" if not s else "open it on the Secrets page and save it (the command changed)")
 
@@ -132,20 +133,22 @@ if report(bool(host and hostkey and "…" not in hostkey), "CODE_SSH_HOST and CO
 
 print("\n== Projects on the forge")
 gt = env.get("CODE_GIT_TOKEN", "")
+github = os.environ.get("FLEET_GITHUB_API", "https://api.github.com")   # another address for the tests only
 for item in filter(None, env.get("CODE_PROJECTS", "").split(";")):
     pname, _, repo = item.partition("=")
+    repo = repo.partition("|")[0]   # the project's rules follow its address (packs/code/project.sh)
     gh = re.fullmatch(r"https://github\.com/([^/\s]+)/([^/\s]+?)(?:\.git)?/?", repo.strip())
     if not gh:
         report(True, f"{pname}: not on github.com, not checked here ({repo})")
         continue
     o, r = gh.groups()
-    code, info = call(f"/repos/{o}/{r}", gt, base="https://api.github.com", insecure=False)
+    code, info = call(f"/repos/{o}/{r}", gt, base=github, insecure=False)
     if not report(code == 200, f"{pname}: the git token reads {o}/{r}", "a token with access to this repository (contents: read and write)"):
         continue
     perms = info.get("permissions") or {}
     report(perms.get("push", True), f"{pname}: the token may push branches", "give the token « contents: write » on this repository")
     branch = info.get("default_branch", "main")
-    code, b = call(f"/repos/{o}/{r}/branches/{branch}", gt, base="https://api.github.com", insecure=False)
+    code, b = call(f"/repos/{o}/{r}/branches/{branch}", gt, base=github, insecure=False)
     report(code == 200 and b.get("protected"), f"{pname}: {branch} is protected (no direct push)", f"GitHub → {o}/{r} → Settings → Branches (or Rules): protect {branch}, require a pull request")
 ct = env.get("CODE_CLAUDE_TOKEN", "")
 report(ct.startswith("sk-ant-oat"), "CODE_CLAUDE_TOKEN looks like a Claude Code token (sk-ant-oat…)", "on your own machine: claude setup-token")

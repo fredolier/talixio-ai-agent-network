@@ -7,6 +7,32 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.64.0"
+date = "2026-12-25"
+title = "Tes agents peuvent coder avec le modèle de ton choix"
+summary = "Un agent de la flotte peut faire lui-même une tâche de développement, sans Claude Code, avec DeepSeek, Mistral ou un autre modèle, et pousser sa branche à relire."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Rôle `code/worker` (paquet `code` v16) : il prend les fichiers d'un projet, les modifie, lance les tests dans un conteneur jetable sans aucun secret, puis pousse une branche `fleet/…`. Fusionner reste à toi."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Les agents modifient un passage d'un fichier sans le réécrire (`edit_file`), cherchent un texte dans un dossier (`search_files`) et lisent une partie d'un long fichier."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Catalogue des modèles relu : DeepSeek du 14 décembre, Mistral 5 Flash et Nano, Mistral Large 4, prix d'AKI.IO corrigés, modèles en fin de vie signalés."
+
+[[release.changes]]
+kind = "correction"
+text = "`fleet-check` ne signale plus à tort le jeton git d'un projet qui a des règles (`|email=…`, `|max=2`) : il les prenait pour une partie du nom du dépôt."
+
+[[release.changes]]
+kind = "attention"
+text = "Un projet n'est ouvert à ces agents que si tu ajoutes la règle `worker` dans `CODE_PROJECTS` : ses fichiers partent alors chez le fournisseur du modèle. Après la mise à jour, demande au maître « run code-image » : l'image des sessions change."
+
+[[release]]
 version = "0.63.0"
 date = "2026-12-25"
 title = "Des agents plus solides, quel que soit le modèle"

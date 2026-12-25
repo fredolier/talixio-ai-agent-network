@@ -4,7 +4,8 @@
 # aucun droit : un modèle n'est utilisable que s'il est déclaré dans la configuration du maître
 # (`[models.<alias>]`, avec sa clé) et accordé à l'agent.
 #
-# Repris du catalogue de l'assistant Talixio (relevé d'octobre 2026). Les prix sont indicatifs
+# Repris du catalogue de l'assistant Talixio (relevé d'octobre 2026) ; AKI.IO, DeepSeek, Mistral et OVHcloud
+# relus le 25 décembre 2026, les prix en euros convertis en dollars. Les prix sont indicatifs
 # (`estimated` : chiffre non confirmé, ou facturé dans une autre monnaie) : vérifier chez le
 # fournisseur. `rank` : qualité relative, de 1 (élémentaire) à 10 (le meilleur).
 #
@@ -282,6 +283,7 @@ rank = 9
 price_in = 1.25
 price_out = 10.0
 estimated = true
+deprecated = true # ends 2027-04-01
 
 [[model]]
 name = "gpt-5.1-mini"
@@ -302,6 +304,7 @@ rank = 9
 price_in = 1.25
 price_out = 10.0
 estimated = true
+deprecated = true # ended 2026-12-01
 
 [[model]]
 name = "gemini-2.5-flash"
@@ -311,6 +314,27 @@ nature = "LLM"
 rank = 7
 price_in = 0.3
 price_out = 2.5
+estimated = true
+deprecated = true # ended 2026-12-01
+
+[[model]]
+name = "Mistral 5 Nano"
+id = "mistral-5-nano"
+provider = "mistral"
+nature = "LLM"
+rank = 6
+price_in = 0.105
+price_out = 0.3
+estimated = true
+
+[[model]]
+name = "Mistral 5 Flash"
+id = "mistral-5-flash"
+provider = "mistral"
+nature = "LLM"
+rank = 8
+price_in = 0.21
+price_out = 0.6
 estimated = true
 
 [[model]]
@@ -334,13 +358,23 @@ price_out = 7.5
 estimated = true
 
 [[model]]
+name = "Mistral Large 4"
+id = "mistral-large-4-0"
+provider = "mistral"
+nature = "LLM"
+rank = 8
+price_in = 0.7
+price_out = 2.1
+estimated = true
+
+[[model]]
 name = "mistral-large-latest"
 id = "mistral-large-latest"
 provider = "mistral"
 nature = "LLM"
 rank = 8
-price_in = 0.5
-price_out = 1.5
+price_in = 0.7
+price_out = 2.1
 estimated = true
 
 [[model]]
@@ -437,6 +471,7 @@ rank = 7
 price_in = 0.47
 price_out = 3.19
 estimated = true
+deprecated = true # ends 2027-02-10
 
 [[model]]
 name = "Qwen3.6 35B"
@@ -457,6 +492,7 @@ rank = 7
 price_in = 0.74
 price_out = 0.74
 estimated = true
+deprecated = true # ends 2027-02-10
 
 [[model]]
 name = "Mistral Small 3.2 24B"
@@ -497,6 +533,7 @@ rank = 7
 price_in = 1.01
 price_out = 1.01
 estimated = true
+deprecated = true # ends 2027-02-10
 
 [[model]]
 name = "Qwen3 VL 30B"
@@ -534,8 +571,18 @@ id = "gpt-oss-120b"
 provider = "aki"
 nature = "LLM"
 rank = 7
-price_in = 0.15
-price_out = 0.55
+price_in = 0.17
+price_out = 0.62
+estimated = true
+
+[[model]]
+name = "Deepseek V4.1 Flash (14 December)"
+id = "deepseek-v4.1-flash-1214-tl5"
+provider = "aki"
+nature = "LLM"
+rank = 8
+price_in = 0.33
+price_out = 1.3
 estimated = true
 
 [[model]]
@@ -544,8 +591,19 @@ id = "deepseek-v4.1-flash-1017-tl5"
 provider = "aki"
 nature = "LLM"
 rank = 8
-price_in = 0.28
-price_out = 0.42
+price_in = 0.27
+price_out = 1.09
+estimated = true
+deprecated = true # ends 2027-01-07
+
+[[model]]
+name = "GLM 5.3 TL5 (until 2027-01-15)"
+id = "glm5.3-tl5"
+provider = "aki"
+nature = "LLM"
+rank = 9
+price_in = 1.09
+price_out = 3.8
 estimated = true
 
 [[model]]
@@ -554,8 +612,8 @@ id = "glm5.3-754b"
 provider = "aki"
 nature = "LLM"
 rank = 9
-price_in = 0.4
-price_out = 1.6
+price_in = 1.12
+price_out = 3.93
 estimated = true
 
 [[model]]
@@ -564,8 +622,8 @@ id = "mistral4-119b"
 provider = "aki"
 nature = "LLM"
 rank = 8
-price_in = 0.25
-price_out = 1.0
+price_in = 0.22
+price_out = 0.67
 estimated = true
 
 [[model]]
@@ -574,8 +632,8 @@ id = "gemma4-26b"
 provider = "aki"
 nature = "LLM"
 rank = 6
-price_in = 0.1
-price_out = 0.3
+price_in = 0.11
+price_out = 0.56
 estimated = true
 
 [[model]]
@@ -584,8 +642,8 @@ id = "qwen3.8-27b"
 provider = "aki"
 nature = "LLM"
 rank = 6
-price_in = 0.12
-price_out = 0.36
+price_in = 0.17
+price_out = 0.73
 estimated = true
 
 [[model]]
@@ -594,8 +652,8 @@ id = "kolibri-1-tl5"
 provider = "aki"
 nature = "LLM"
 rank = 5
-price_in = 0.08
-price_out = 0.24
+price_in = 0.17
+price_out = 0.61
 estimated = true
 
 [[model]]
@@ -665,6 +723,26 @@ currency = "€"
 estimated = true
 
 [[model]]
+name = "Deepseek V4.1 Flash"
+id = "deepseek-flash"
+provider = "deepseek"
+nature = "LLM"
+rank = 8
+price_in = 0.3
+price_out = 1.2
+estimated = true
+
+[[model]]
+name = "Deepseek V4 Pro"
+id = "deepseek-v4-pro"
+provider = "deepseek"
+nature = "LLM"
+rank = 9
+price_in = 1.32
+price_out = 3.96
+estimated = true
+
+[[model]]
 name = "deepseek-chat"
 id = "deepseek-chat"
 provider = "deepseek"
@@ -673,6 +751,7 @@ rank = 8
 price_in = 0.28
 price_out = 0.42
 estimated = true
+deprecated = true # ended 2026-07-24
 
 [[model]]
 name = "ElevenLabs v3"
