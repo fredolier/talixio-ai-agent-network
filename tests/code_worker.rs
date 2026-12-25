@@ -173,7 +173,7 @@ fn an_agent_takes_a_project_tries_its_work_and_pushes_its_own_branch() {
     let (ok, out) = b.open("code-try", &[d, &script]);
     assert!(ok && out.contains("ended with status 0 (success)"), "{out}");
     // the image's browser and its driver are where a script looks for them
-    let (ok, out) = b.open("code-try", &[d, &b.file("s.sh", "echo \"$CHROME_BIN $NODE_PATH\"\n")]);
+    let (ok, out) = b.open("code-try", &[d, &b.file("s.sh", "echo \"$CHROME_BIN $NODE_PATH $npm_config_nodedir\"\n")]);
     assert!(ok && out.contains("/usr/bin/chromium /usr/local/lib/node_modules"), "{out}");
     assert!(!dir.join("__pycache__").exists(), "what a try writes is thrown away");
 
