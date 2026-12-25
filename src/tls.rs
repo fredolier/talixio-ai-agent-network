@@ -72,9 +72,16 @@ pub fn load_or_create(state_dir: &Path) -> Result<Identity> {
         std::fs::write(&cert_path, made.cert.pem()).with_context(|| format!("{}", cert_path.display()))?;
     }
     let identity = from_files(&cert_path, &key_path)?;
-    let print = state_dir.join("tls-fingerprint");
-    std::fs::write(&print, &identity.fingerprint).with_context(|| format!("{}", print.display()))?;
+    write_fingerprint(state_dir, &identity)?;
     Ok(identity)
+}
+
+/// The fingerprint, next to the state, for the command line and whoever waits for the master to start: written beside, then
+/// put in place, so that a reader never finds it empty.
+pub fn write_fingerprint(state_dir: &Path, identity: &Identity) -> Result<()> {
+    let (path, beside) = (state_dir.join("tls-fingerprint"), state_dir.join("tls-fingerprint.new"));
+    std::fs::write(&beside, &identity.fingerprint).with_context(|| format!("{}", beside.display()))?;
+    std::fs::rename(&beside, &path).with_context(|| format!("{}", path.display()))
 }
 
 /// Un certificat fourni par l'exploitant (par exemple délivré par une autorité reconnue,
@@ -164,6 +171,27 @@ pub fn pinned_client(fingerprint: &str) -> Result<ClientConfig> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fingerprint_is_never_read_half_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let identity = ephemeral().unwrap();
+        write_fingerprint(dir.path(), &identity).unwrap();
+        let done = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|threads| {
+            threads.spawn(|| {
+                while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    if let Ok(read) = std::fs::read_to_string(dir.path().join("tls-fingerprint")) {
+                        assert_eq!(read, identity.fingerprint);
+                    }
+                }
+            });
+            let written = (0..2000).try_for_each(|_| write_fingerprint(dir.path(), &identity));
+            done.store(true, std::sync::atomic::Ordering::Relaxed);
+            // Windows may refuse to replace a file at the very moment it is read: what counts is what the reader saw
+            assert!(written.is_ok() || cfg!(windows), "{written:?}");
+        });
+    }
 
     #[test]
     fn the_master_certificate_is_kept_and_its_key_is_private() {
