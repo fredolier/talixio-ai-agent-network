@@ -308,6 +308,21 @@ impl Capabilities {
         Ok(real)
     }
 
+    /// Where a path really leads, whether something is there or not, if that is in the agent's own
+    /// directories. Nothing for a path that leaves them through a link, even a broken one: what is or
+    /// is not out there is not said.
+    pub fn resolve_own(&self, path: &Path, denied: &[PathBuf]) -> Option<PathBuf> {
+        check_plain_path(path).ok()?;
+        // the deepest part that is there tells where the rest would be
+        let there = path.ancestors().find(|part| part.symlink_metadata().is_ok())?;
+        let real = real_path(there).ok()?;
+        let rest = path.strip_prefix(there).ok()?;
+        let real = if rest.as_os_str().is_empty() { real } else { real.join(rest) };
+        let own = [self.fs_read.as_slice(), self.fs_write.as_slice()].concat();
+        ensure_within(&real, &own, denied, "lecture").ok()?;
+        Some(real)
+    }
+
     /// Chemin réel d'un fichier à écrire (existant ou non), s'il est inscriptible par l'agent.
     pub fn resolve_write(&self, path: &Path, denied: &[PathBuf]) -> Result<PathBuf, String> {
         check_plain_path(path)?;

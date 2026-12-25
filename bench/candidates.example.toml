@@ -1,0 +1,62 @@
+# The candidates of a comparison: a harness (`adapter`) and a model. Copy this file, keep what you
+# have a key for, and check the prices (dollars per million tokens) on the provider's page: the
+# spending limit relies on them. A key is never written here: `key_env` names the environment
+# variable that holds it.
+#
+# Read in pairs: the same model in two harnesses compares the harnesses; the same harness with two
+# models compares the models.
+
+# The reference. With no `key_env`, Claude Code uses the sign-in of the account that runs it.
+[claude-code-sonnet]
+adapter = "claude"
+model = "sonnet"
+
+# The same Claude Code, with DeepSeek behind it (its API also speaks Anthropic's language).
+[claude-code-deepseek]
+adapter = "claude"
+model = "deepseek-flash"
+key_env = "DEEPSEEK_API_KEY"
+price_in = 0.30
+price_cached = 0.006
+price_out = 1.20
+[claude-code-deepseek.env]
+ANTHROPIC_BASE_URL = "https://api.deepseek.com/anthropic"
+
+# The fleet's own harness, with the same model…
+[fleet-deepseek]
+adapter = "fleet"
+base_url = "https://api.deepseek.com"
+model = "deepseek-flash"
+key_env = "DEEPSEEK_API_KEY"
+price_in = 0.30
+price_cached = 0.006
+price_out = 1.20
+
+# … and again without its parts, to see what they bring.
+[fleet-deepseek-bare]
+adapter = "fleet"
+base_url = "https://api.deepseek.com"
+model = "deepseek-flash"
+key_env = "DEEPSEEK_API_KEY"
+price_in = 0.30
+price_cached = 0.006
+price_out = 1.20
+harness = { off = ["repair", "fold", "repeat", "evidence"] }
+
+[fleet-mistral]
+adapter = "fleet"
+base_url = "https://api.mistral.ai/v1"
+model = "mistral-5-flash"
+key_env = "MISTRAL_API_KEY"
+price_in = 0.21
+price_cached = 0.025
+price_out = 0.60
+
+# What the fleet uses today (prices of the catalogue, estimated).
+[fleet-glm]
+adapter = "fleet"
+base_url = "https://aki.io/openai/v1"
+model = "glm5.3-754b"
+key_env = "AKI_API_KEY"
+price_in = 0.40
+price_out = 1.60

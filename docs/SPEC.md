@@ -75,7 +75,7 @@ Exemples visés :
 | N° | Exigence | État |
 |---|---|---|
 | G1 | Un agent qui en a le droit crée des enfants et choisit lui-même leur rôle, leurs instructions et leurs droits. Toute la configuration se fait par l'agent. | ✅ |
-| G2 | Un enfant ne communique qu'avec son parent. Le maître reçoit ainsi tout ce qui remonte. | ✅ |
+| G2 | Un enfant ne communique qu'avec son parent. Le maître reçoit ainsi tout ce qui remonte. | ✅ ; v0.62.0 (décision 83) : deux agents peuvent s'écrire, toujours à travers leurs parents, et seulement si ceux-ci l'ouvrent |
 | G3 | Un enfant peut demander de l'aide à son parent (information, droit, décision). | ✅ outil `ask_parent` |
 | G4 | L'enfant doit voir son parent : c'est lui qui se connecte. Le parent installe et lance l'enfant par le moyen de son choix. | ✅ en local |
 | G5 | Déploiement d'un enfant : sur la machine, dans Docker, par SSH, ou par un autre moyen d'accès distant. | 🟡 local, SSH et Docker (le maître seul déploie hors de sa machine ; même processeur ; exécutable statique pour ne pas dépendre de la distribution). Essayé avec un faux `ssh` ; pas encore sur une vraie machine ni un vrai démon Docker |
@@ -1666,6 +1666,60 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Pas essayé : vrai Docker, vrai abonnement. Essayé : le format et la reprise du vrai Claude Code 2.1.358 sur un faux
       modèle, et le script de session avec un faux `claude` (`tests/code_board.rs`).
     - Revue de sécurité : quarante et unième passe, section 7.
+83. **Messages d'enfant à enfant, relayés par les parents** (2026-12-24, v0.62.0, demandé par Fred : « de parents à enfants et
+    d'enfant à enfant avec des rebonds »).
+    - La décision du 16/12 tient : un enfant passe toujours par son parent. Aucun lien direct entre deux agents ; le message
+      monte jusqu'au parent commun, puis redescend, et chaque parent sur le chemin l'écrit au journal.
+    - Fermé par défaut. Le parent ouvre un échange entre ses enfants (`open_exchange`), pour un nombre de messages (20 par
+      défaut, 200 au plus) : deux agents qui se répondent sans fin s'arrêtent là. Pour un agent plus bas, son propre parent
+      doit aussi l'avoir ouvert vers l'extérieur (`outside`). L'enfant écrit avec `message_agent`.
+    - L'expéditeur est nommé par ses parents, jamais par lui-même : chacun met devant le nom de l'enfant d'où vient le
+      message (`alpha/xray`), qui est aussi l'adresse où répondre. Reçu comme une donnée (`source="agent"`), pas un ordre.
+    - Vers le bas : `send_to_agent` accepte un chemin (`lead/worker`). La consigne passe par chaque parent ; celui de l'agent
+      visé la transmet, la lit, et reçoit le compte rendu comme d'habitude.
+    - Limite : les ouvertures ne survivent pas à un redémarrage du parent (à rouvrir). C'est le côté sûr.
+    - Écartés : un lien direct entre agents (plus de journal ni d'arrêt possible au milieu) ; un canal ouvert d'office entre
+      frères (un enfant trompé atteindrait tous les autres).
+84. **Un agent remet des fichiers à la personne** (2026-12-24, v0.62.0, demandé par Fred : « des artefacts qui doivent
+    remonter »).
+    - `deliver_file` : un fichier que l'agent a le droit de lire, 8 Mio au plus, monte de parent en parent ; le maître le garde
+      30 jours (500 Mio au plus, les plus anciens partent d'abord), rattaché à la mission nommée, ou à la seule en cours.
+    - `GET /api/files`, `GET /api/files/{id}`, et `files` dans `GET /api/missions/{id}` (portée `read`). Toujours rendu comme un
+      téléchargement d'octets, jamais affiché par le maître. L'assistant (1.261.0) les range dans sa bibliothèque.
+    - Écarté : laisser l'agent déposer lui-même dans l'assistant (il faudrait un jeton de l'assistant à chaque rôle).
+85. **Changer une configuration de talixio-debian en montrant le changement** (2026-12-24, v0.62.0, paquet `debian` v3).
+    - `debian-propose` compare le nouveau contenu d'un fichier de configuration avec celui en place ; `debian-apply` l'écrit
+      après l'accord d'une personne. Les lignes qui changent sont les arguments de la commande : l'accord montre exactement
+      ce qui sera écrit. Refusé si le fichier a changé depuis, ou si une ligne touche à un secret.
+    - Un paquet peut donc finir une commande par une suite libre d'arguments (`**`), seulement si elle demande un accord.
+    - `debian-simulate` connaît les essais à blanc de talixio-cli : `machine:apply`, `client:apply`, `apt:setup`, `apt:enable`,
+      `mail:setup`.
+    - La machine d'admin se prépare par une section de sa configuration (`team:`, talixio-security 1.10.0, préparé le 25/12,
+      pas publié) au lieu de `fleet-admin-host.sh` ; talixio-cli y tourne sous le compte de son service, jamais en root,
+      par une liste fermée de commandes (`talixio-team-cli`).
+      L'inventaire est lu à son emplacement actuel, `/var/lib/talixio-cli/inventory`.
+    - Dans la ligne de la décision du 18/12 (un agent généraliste, pas une action par geste) et de celle du 24/12 (rien de plus
+      en root : ce sont les droits du compte `fleet` qui limitent).
+86. **Un seul harnais pour tous les modèles, et un banc qui le mesure** (2026-12-25, v0.63.0 ; demande de Fred : « que ce soit
+    une solution globale, indépendante des IA », « mesurer l'efficacité », « comparer par rapport à Claude Code avec des
+    modèles tels que DeepSeek ou Mistral 5 »). Numéros 83 à 85 pris par la 0.62.0.
+    - Un harnais commun, pas un par sujet : ce qui change d'un sujet à l'autre (consignes, commandes, contrôle du résultat)
+      reste dans les rôles et les paquets. `src/harness.rs` ne contient rien de propre à un métier ni à un fournisseur.
+    - Première brique, quatre parties, chacune débrayable (`[harness] off`) pour être mesurée : `repair` (appels d'outils mal
+      écrits, `src/model/repair.rs`), `fold` (vieux résultats coupés au-delà de `context_tokens`), `repeat` (même appel en
+      échec : dit à la troisième fois, plus lancé après cinq), `evidence` (fichiers cités dans le compte rendu : présents et
+      non vides, renvoyé une fois).
+    - `fold` coupe rarement et beaucoup (jusqu'à la moitié) : chaque coupe fait perdre le cache du fournisseur. Les quatre
+      derniers résultats restent entiers. Pas de résumé par un modèle : un appel de plus, et une perte qu'on ne voit pas.
+    - Le banc (`bench/`) : neuf tâches aux données inventées, notées par du code, sans modèle ; limite de dépense obligatoire ;
+      deux adaptateurs (la flotte, Claude Code), le même modèle pouvant passer par les deux.
+    - Écartés : copier OpenCode ou Codex dans la flotte (OpenCode viendra comme outil de code, conception du 24/12) ; faire
+      relire chaque mission par un modèle (à mesurer d'abord, coûte à chaque mission).
+    - Limites : un gros texte écrit par l'agent lui-même (`write_file`) n'est pas coupé ; `context_tokens` vaut pour toute la
+      grappe, pas par modèle ; aucun essai avec un vrai modèle.
+    - Suite proposée : un contrôle par rôle (une commande du paquet qui doit réussir avant de conclure), un plan suivi par
+      l'agent, la modification partielle d'un fichier et la recherche dans un dossier.
+    - Revue de sécurité : quarante-cinquième passe, section 7.
 
 ## 5. Architecture
 
@@ -1683,6 +1737,8 @@ src/
   audit.rs      audit : journal d'un agent (maître), indicateurs d'un sous-arbre sans modèle
   spawn.rs      lancement d'un enfant (process local)
   store.rs      base SQLite de l'agent : mémoire, journal du maître
+  exchange.rs   messages entre agents, relayés par les parents (décision 83)
+  delivery.rs   fichiers remis à la personne, gardés par le maître (décision 84)
   transfer.rs   fichiers pris par un parent chez son enfant (décision 50)
   tls.rs        certificats, TLS 1.3, épinglage par empreinte
   api.rs        écoute réseau : lien des enfants, API JSON du maître
@@ -1697,9 +1753,9 @@ Trames JSON `{ "seq": n?, "msg": { "type": … } }` sur WebSocket chiffré (TLS 
 
 | Sens | Messages |
 |---|---|
-| Enfant → parent | `hello` (identité, aléa), `proof` (preuve, état), `tree` (état de sa branche), `report` (fin de mission, question, erreur), `activity` (journal), `model_request`, `service_request` (appel d'un modèle de service), `secret_request`, `file_listing`, `file_data` (réponses à `file_list` et `file_read`) |
-| Parent → enfant | `challenge` (aléa, preuve), `welcome` / `rejected`, `instruction`, `model_response`, `service_response`, `secret_response`, `file_list`, `file_read` (le parent prend un fichier ou un dossier chez l'enfant, décision 50), `stop_descendant`, `shutdown` |
-| Les deux | `ping` / `pong`, `ack` |
+| Enfant → parent | `hello` (identité, aléa), `proof` (preuve, état), `tree` (état de sa branche), `report` (fin de mission, question, erreur), `activity` (journal), `model_request`, `service_request` (appel d'un modèle de service), `secret_request`, `file_listing`, `file_data` (réponses à `file_list` et `file_read`), `deliver` (un fichier pour la personne, décision 84) |
+| Parent → enfant | `challenge` (aléa, preuve), `welcome` / `rejected`, `instruction`, `model_response`, `service_response`, `secret_response`, `file_list`, `file_read` (le parent prend un fichier ou un dossier chez l'enfant, décision 50), `stop_descendant`, `instruct_descendant`, `exchange_opened` (décision 83), `shutdown` |
+| Les deux | `ping` / `pong`, `ack`, `peer_message`, `relayed` (sa réponse, et celle de `deliver`) |
 
 Les messages portant un `seq` sont acquittés et renvoyés après une reconnexion ; le destinataire
 écarte les doublons. Délais réglables (`[timing]`) : battement, mise en veille, extinction.
@@ -1707,20 +1763,21 @@ Les messages portant un `seq` sont acquittés et renvoyés après une reconnexio
 Présentation : `hello` → `challenge` → `proof` → `welcome`, en 10 s au plus. La preuve de chacun
 est `HMAC-SHA256(secret, rôle ‖ aléa de l'enfant ‖ aléa du parent ‖ identifiant ‖ empreinte du certificat du parent)`. Huit
 présentations simultanées au plus ; une requête portant un en-tête `Origin` (un navigateur) est
-refusée. Trames : 16 Mio au plus pour un appel de modèle ou de service, 1 Mio pour le reste. Un compte rendu
+refusée. Trames : 16 Mio au plus pour un appel de modèle, de service ou un fichier remis, 1 Mio pour le reste. Un compte rendu
 n'est accepté que d'un enfant en mission, 20 au plus entre deux consignes, 20 000 caractères au plus.
 
 ### Outils d'un agent
 
 | Outil | Condition |
 |---|---|
-| `read_file`, `list_dir` | au moins un dossier lisible |
+| `read_file`, `list_dir`, `deliver_file` | au moins un dossier lisible |
 | `write_file`, `make_dir` | au moins un dossier inscriptible |
 | `list_provider_models` | le maître seul : la liste des modèles qu'un fournisseur connecté annonce, demandée avec la clé du maître |
 | `run_command` | au moins une commande autorisée |
-| `spawn_agent`, `send_to_agent`, `stop_agent`, `list_agents` | droit de créer des enfants |
+| `spawn_agent`, `send_to_agent`, `open_exchange`, `stop_agent`, `list_agents` | droit de créer des enfants |
 | `fetch_from_agent` | droit de créer des enfants et au moins un dossier inscriptible : fait venir un fichier ou un dossier d'un enfant, par le lien (décision 50) |
 | `ask_parent`, `finish_mission` | l'agent a un parent |
+| `message_agent` | l'agent a un parent, qui lui a ouvert un échange |
 | `memory_write`, `memory_read` | toujours |
 | `memory_search` | un modèle `embedding` et des appels accordés |
 | `transcribe_audio` | un dossier lisible, un modèle `transcription` et des appels accordés |
@@ -1757,7 +1814,8 @@ est créé au premier démarrage dans `<state_dir>/api-token`.
 | GET | `/api/roles` | Le répertoire des rôles (500 fiches au plus). |
 | GET | `/api/catalogue` | Paquets installés, destinations (sans clé ni compte), étagère lue comme du texte non cru (décision 51). |
 | GET, POST | `/api/missions` | Les missions données par l'API ; POST en donne une : `objective`, `criterion` (portée `message`). Décision 52. |
-| GET | `/api/missions/{id}` | Une mission : état, résultat, preuve, tokens dépensés, fil du maître. |
+| GET | `/api/missions/{id}` | Une mission : état, résultat, preuve, tokens dépensés, fil du maître, fichiers remis (`files`). |
+| GET | `/api/files?mission=…`, `/api/files/{id}` | Les fichiers remis par les agents (décision 84), puis le contenu de l'un d'eux, en téléchargement. |
 | POST | `/api/missions/{id}/stop` | Arrête une mission (portée `message`) ; le maître est prévenu. |
 | GET | `/api/spend?days=N` | Appels et tokens envoyés aux fournisseurs, par jour et par alias ; plafonds et usage des tours `claude`. |
 | GET | `/api/approvals` | Les lancements qui attendent l'accord d'une personne, et les réponses récentes (D9). |
@@ -1897,6 +1955,69 @@ lance la mise à jour.
 | X6 | Moyenne | `/etc/talixio` est partagé avec d'autres programmes Talixio : le retour en arrière aurait remis leurs fichiers aussi. | ✅ Seul `talixio.toml` est copié et remis. Test. |
 | X7 | Info | La copie contient les clés et les secrets du maître. | Dossier 0700 à root, une seule copie gardée ; dit dans GETTING-STARTED. |
 | X8 | Info | Les versions ne sont pas signées : qui prend le dépôt GitHub publie du code lancé en root. | Inchangé (comme `install.sh`). Le verrou de sommes et la signature du dépôt apt de talixio-debian y répondront. |
+
+### Quarante-cinquième passe (2026-12-25) : le harnais et le banc (décision 86)
+
+Passe de l'auteur, puis relecture par une autre session avant publication : AD1 n'était pas fermé (une recopie fidèle est « rien
+que des appels »), AD2 laissait passer un lien intermédiaire ; corrigés en deux tours, avec un défaut de fonctionnement (réponse d'un modèle
+Anthropic lue comme un appel, conversation ensuite refusée par l'API). Hypothèse : un fichier ou une page trompe le modèle.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| AD1 | Haute | Un texte lu peut contenir un appel d'outil tout écrit, que le modèle recopie dans sa réponse, même quand on lui demande seulement de le montrer. | ✅ Seule une réponse faite uniquement d'appels compte, seize au plus, vers des outils proposés à cet agent. Un appel déjà présent dans ce que l'agent a lu (résultat d'outil, message d'un enfant ou d'un agent : l'outil, chaque nom et chaque valeur, à travers balises, entités, numéros de ligne et échappements) reste du texte (`src/model/copied.rs`) ; de même dès qu'une image a été lue. Test qui rejoue la recopie. Droits et accords vérifiés ensuite, comme pour tout appel. 📌 Un texte peut toujours persuader le modèle de faire de lui-même un autre appel : ce sont ses droits qui limitent. |
+| AD2 | Moyenne | Le contrôle des fichiers cités dirait à l'agent ce qui existe hors de ses dossiers. | ✅ Rien n'est regardé hors de ses dossiers ni dans ce qui lui est interdit ; un chemin avec `..` est ignoré, et un lien qui sort, même cassé, reçoit le même silence. Testé. |
+| AD3 | Basse | Deviner des arguments illisibles ferait agir autrement que voulu. | ✅ Seules sont réparées des formes sans ambiguïté (clôture Markdown, virgule finale, double encodage) ; le reste est refusé et dit au modèle. |
+| AD4 | Basse | Couper un vieux résultat peut retirer une consigne ou un avertissement. | ✅ Seuls les résultats d'outils sont coupés, jamais un message du parent ou de la personne ; la coupe est écrite dans le texte et au journal. |
+| AD5 | Résiduel | Le banc laisse un modèle écrire et lancer du Python sous le compte qui le lance. | 📌 Dit en tête du guide : conteneur ou machine jetable. Données inventées, aucune clé écrite dans un fichier. |
+
+### Quarante-troisième passe (2026-12-24) : messages entre agents, fichiers remis, configuration de talixio-debian (décisions 83 à 85)
+
+Passe de l'auteur, relue par une autre session (passe 44). Hypothèses : un enfant, ou un agent intermédiaire, est trompé ou
+modifié ; un fichier de la machine d'admin contient n'importe quoi.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| CC1 | Haute | Un agent écrirait sous le nom d'un autre, ou dans une adresse qui se lirait comme une autre source. | ✅ Chaque parent ajoute lui-même le nom authentifié de son enfant ; une adresse ne contient que des noms. Test. |
+| CC2 | Moyenne | Un enfant trompé atteindrait ses frères. | ✅ Fermé par défaut, ouvert par le parent, deux à deux, pour un nombre de messages ; le même refus pour un échange fermé et un agent inconnu. Test. 📌 Une fois ouvert, le sens d'un message peut encore tromper : reçu comme une donnée, et les droits ne changent pas. |
+| CC3 | Moyenne | Deux agents qui se répondent sans fin dépenseraient le budget. | ✅ Nombre de messages épuisé, échange fermé ; budgets inchangés. Test. |
+| CC4 | Moyenne | Une branche remplirait le disque du maître. | ✅ 8 Mio par fichier, 40 fichiers et 100 Mio par jour et par branche à chaque niveau, 500 Mio et 30 jours en tout. Test. |
+| CC5 | Haute | Un fichier remis (page, script) agirait dans le navigateur de la personne, ou s'écrirait hors du dossier. | ✅ Rendu en `application/octet-stream`, `attachment`, `nosniff` ; écrit sous un nom tiré par le maître ; nom d'affichage limité. Test. |
+| CC6 | Moyenne | Un agent remettrait un fichier qu'il n'a pas le droit de lire. | ✅ Lu par le chemin de `fetch_from_agent` : ses droits, jamais un lien, jamais son état. Test. 📌 Un secret dans un dossier qu'il peut lire partirait : il ne va que chez le maître et ses lecteurs. |
+| CC7 | Info | Un jeton `read` lit désormais aussi ces fichiers. | 📌 Il lisait déjà résultats et journal. Dit dans les notes de version. |
+| CC8 | Haute | La personne approuverait un changement, un autre serait écrit. | ✅ Les lignes approuvées sont comparées à celles du changement au moment d'écrire ; fichier changé depuis : refusé ; une seule fois ; caractères invisibles refusés. Test. |
+| CC9 | Moyenne | `debian-propose` montrerait un secret, ou écrirait un script, un hook git, un fichier hors de la configuration. | ✅ Même filtre que `debian-look`, extensions et dossiers fermés, liens refusés. Test. |
+| CC10 | Résiduel | Une configuration appliquée par talixio-cli agit en root sur les machines. | 📌 Deux accords à part : le fichier, puis `machine:apply` après son essai à blanc. |
+
+### Quarante-quatrième passe (2026-12-25) : relecture indépendante de la passe 43 et du paquet `debian` v3
+
+Faite par une autre session que l'auteur, avec essais. Tenu pour bon : échanges, fichiers remis, accords, `session.sh`.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| DD1 | Moyenne | Par un dossier qui est un lien, l'accord de `debian-apply` montrait un chemin et un autre fichier était écrit. | ✅ Refusé si le chemin donné n'est pas exactement le fichier écrit. Test qui rejoue l'attaque. |
+| DD2 | Moyenne | Un secret sur plusieurs lignes (bloc YAML, liste, texte entre guillemets) était montré par `debian-look` et dans le contexte de `debian-propose`. | ✅ Ce qui suit un nom de secret est masqué, sur le fichier entier ; `debian-propose` compare les deux fichiers ainsi masqués. Test. |
+| DD3 | Moyenne | Les commandes de lecture du paquet reçoivent la même clé SSH que `debian-run` : le process d'un enfant compromis pourrait s'en servir sans accord. | 📌 Dit dans le guide. Ce sont les droits du compte sur la machine d'admin qui limitent : module `team` de talixio-debian. Reste : une clé de lecture à commande forcée. |
+| DD4 | Faible | D'autres fichiers font partir un déploiement avec des secrets (Cirrus, AppVeyor, Netlify, Vercel). | ✅ Ajoutés à la liste remise en état. |
+| DD5 | Faible | Une branche pouvait rattacher un fichier à une mission déjà finie. | ✅ Mission en cours seulement. Test. 📌 Entre deux missions en cours, l'auteur affiché reste celui que les parents attestent. |
+
+### Quarante-deuxième passe (2026-12-24) : relecture indépendante des sessions de code (décisions 81 et 82), et reste des passes 36, 38
+
+Faite par une autre session que l'auteur, à la lecture, puis par des essais. Hypothèses : la session est trompée par un
+fichier du dépôt ; un agent intermédiaire peut être compromis. Tenu pour bon : bloc de résultat, flux lu par root, format de
+l'identifiant de reprise, git de root hors d'atteinte, notes d'une session en direct, paquet `park`, présentation du lien,
+arbre déclaré.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| BB1 | Moyenne (V6) | Le maître remettait le secret d'une commande sous accord sur la seule parole du process qui le demande : un enfant ou un intermédiaire modifié pouvait sauter l'accord. | ✅ Le maître ne le remet que pour un lancement qu'il a lui-même vu accepter : même branche, même programme, une fois, dans les deux minutes. Test qui rejoue l'attaque. |
+| BB2 | Moyenne | Après la limite de temps, le script lançait `git add` dans l'arbre de la session, dont la configuration peut démarrer un programme sans fin : la session gardait sa place, et pouvait dépenser encore. | ✅ Process du compte arrêtés avant et après, chaque commande bornée. Test (l'ancien script ne finit pas). |
+| BB3 | Moyenne (V5) | Une session pouvait pousser un fichier de CI modifié, que la forge lance avec les secrets du projet dès que la branche arrive. | ✅ Remis comme avant par un dernier commit, fait dans la copie de root ; dit dans le résultat ; règle de projet `ci` pour permettre. Test sur deux tours. 📌 Les scripts que la CI appelle déjà ne sont pas couverts : dit dans le guide. |
+| BB4 | Moyenne (X2) | `fleet-secrets.sh` et `fleet-check.sh` lisaient `api-token` en root dans le dossier du compte du maître (attaque par un lien). | ✅ Lu par ce compte, comme `fleet-update.sh`. Test qui rejoue l'attaque. L'empreinte affichée par `fleet-master.sh` aussi. |
+| BB5 | Basse | Dans le conteneur, root n'a pas `CAP_KILL` : à la limite de temps ou à l'arrêt demandé au tableau, le premier signal n'arrivait pas. Claude Code travaillait 30 s de plus, et le résultat disait « exited with 137 ». | ✅ Signal envoyé depuis le compte de la session ; résultat juste. Les tests tournent désormais sans `CAP_KILL`. |
+| BB6 | Basse | `live-login.js` n'ôtait que les serveurs MCP du réglage gardé dans le volume : une clé ou une adresse d'API posée là serait restée. | ✅ Ne garde que des drapeaux, quelques textes nommés et le compte. Test. |
+| BB7 | Basse | `egress.js` ne tenait pas pour intérieures les adresses 198.18.0.0/15, la multidiffusion, ni celles qui portent une IPv4 (6to4, NAT64, Teredo). | ✅ En IPv6, seule la plage publique passe. |
+| BB8 | Résiduel | Une session en direct trompée peut remplacer la connexion du volume par celle d'un autre compte : la suivante serait suivie de là. | 📌 Rien ne permet de le vérifier sur place. Liste d'hôtes obligatoire ; `--forget` en cas de doute. |
+| BB9 | Basse | `code-start` vérifie la consigne, puis la lit : un autre process de l'agent peut l'échanger entre les deux. | 📌 Il ne lirait que ce que le compte de l'agent lit déjà. |
 
 ### Quarante et unième passe (2026-12-24) : questions et réponses par le tableau (décision 82)
 

@@ -35,6 +35,9 @@ pub struct RootConfig {
     pub state_dir: PathBuf,
     #[serde(default)]
     pub timing: Timing,
+    /// What the loop of every agent does around its model (`harness.rs`).
+    #[serde(default)]
+    pub harness: crate::harness::HarnessConfig,
     /// Taille maximale du journal d'un agent, en octets. Au-delà, le journal tourne : l'ancien
     /// est gardé une fois, puis jeté. La limite descend de parent en enfant.
     #[serde(default = "default_log_max")]
@@ -685,6 +688,8 @@ pub struct Bootstrap {
     pub depth: u32,
     pub target: String,
     pub timing: Timing,
+    #[serde(default)]
+    pub harness: crate::harness::HarnessConfig,
     /// Ce que les outils ne doivent jamais atteindre sur cette machine (fichiers de clés du
     /// maître) : transmis de parent en enfant tant qu'on reste sur la même machine.
     #[serde(default)]

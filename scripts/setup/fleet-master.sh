@@ -213,7 +213,7 @@ echo "ok: $SETUP/assistant-token"
 [ -z "${FLEET_BIN:-}" ] || exit 0
 
 ip4="$(hostname -I 2>/dev/null | awk '{ print $1 }')"
-fp="$(tr -d ' \n' < "$STATE/tls-fingerprint")"
+fp="$(runuser -u "$ACCOUNT" -- cat "$STATE/tls-fingerprint" | tr -d ' \n')"
 cat <<DONE
 
 ==================================================================================

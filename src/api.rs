@@ -73,6 +73,8 @@ pub async fn start_listener(
             .route("/api/missions/review", get(missions_review))
             .route("/api/missions/{id}", get(mission))
             .route("/api/missions/{id}/stop", post(mission_stop))
+            .route("/api/files", get(files))
+            .route("/api/files/{id}", get(file))
             .route("/api/spend", get(spend))
             .route("/api/audit", get(audit))
             .route("/api/improvements", get(improvements))
@@ -575,6 +577,30 @@ async fn mission(State(app): State<App>, headers: HeaderMap, Path(id): Path<Stri
     match crate::missions::get(&app.node, &id) {
         Some(mission) => Json(mission).into_response(),
         None => error(StatusCode::NOT_FOUND, "no such mission"),
+    }
+}
+
+#[derive(Deserialize)]
+struct OfMission {
+    mission: Option<String>,
+}
+
+/// The files the agents delivered (decision 84), newest first; of one mission with `?mission=`.
+async fn files(State(app): State<App>, headers: HeaderMap, Query(q): Query<OfMission>) -> Response {
+    if let Err(denied) = authorize(&app, &headers, Scope::Read) {
+        return denied;
+    }
+    Json(json!({ "files": crate::delivery::list(&app.node, q.mission.as_deref()) })).into_response()
+}
+
+/// The content of one of them: always a download of plain bytes, whatever the agent wrote in it.
+async fn file(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>) -> Response {
+    if let Err(denied) = authorize(&app, &headers, Scope::Read) {
+        return denied;
+    }
+    match crate::delivery::open(&app.node, &id).await {
+        Some((file, bytes)) => ([(header::CONTENT_TYPE, "application/octet-stream".to_string()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{}\"", file.id))], bytes).into_response(),
+        None => error(StatusCode::NOT_FOUND, "no such file"),
     }
 }
 

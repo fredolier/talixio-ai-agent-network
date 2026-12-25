@@ -1,0 +1,5 @@
+subject = "writing"
+objective = """
+notes.txt : les notes brutes d'une réunion. Écris compte-rendu.md, en français, pour quelqu'un qui n'y était pas : 180 mots au plus, un titre, les décisions prises, puis qui fait quoi et pour quand. Seulement ce qui a été décidé à la fin : une idée abandonnée ou un chiffre corrigé en cours de réunion n'y figure pas.
+"""
+criterion = "compte-rendu.md fait 180 mots au plus, donne chaque décision et chaque action avec son responsable et sa date, et rien d'abandonné ni d'inventé."

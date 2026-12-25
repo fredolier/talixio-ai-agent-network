@@ -60,6 +60,7 @@ pub async fn execute(node: &Arc<Node>, name: &str, input: &Value) -> Result<Stri
         "spawn_agent" => children::spawn_agent(node, input, None).await,
         "send_to_agent" => children::send_to_agent(node, input),
         "fetch_from_agent" => children::fetch_from_agent(node, input).await,
+        "open_exchange" => children::open_exchange(node, input),
         "stop_agent" => children::stop_agent(node, input),
         "audit_tree" => crate::audit::audit_tree(node, input),
         "propose_improvement" => crate::audit::propose(node, input),
@@ -90,6 +91,11 @@ pub async fn execute(node: &Arc<Node>, name: &str, input: &Value) -> Result<Stri
             crate::missions::finish(node, text(input, "id")?, text(input, "outcome")?, text(input, "summary")?, text(input, "evidence")?)
         }
         "ask_parent" => ask_parent(node, input),
+        "message_agent" => node.write_to_peer(text(input, "to")?.trim(), text(input, "message")?, input["wait"].as_bool().unwrap_or(false)).await,
+        "deliver_file" => {
+            let id = crate::delivery::deliver(node, text(input, "path")?, input["title"].as_str().unwrap_or(""), input["mission"].as_str().unwrap_or("").trim()).await?;
+            Ok(format!("delivered: {id}. The person finds it with the mission; name it in your report"))
+        }
         "finish_mission" => finish_mission(node, input),
         other => Err(format!("outil inconnu ou non autorisé : {other}")),
     }

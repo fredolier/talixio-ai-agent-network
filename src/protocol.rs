@@ -69,6 +69,9 @@ pub enum Msg {
         error: Option<String>,
     },
 
+    /// A file for the person, passed up to the master (decision 84). Answered by `Relayed`.
+    Deliver { request_id: String, parcel: Box<crate::delivery::Parcel> },
+
     // --- parent → enfant
     /// Le parent prouve qui il est, et met l'enfant au défi avec son propre aléa.
     Challenge { nonce: String, proof: String },
@@ -113,12 +116,20 @@ pub enum Msg {
     FileList { request_id: String, path: String },
     /// Then each file, piece by piece. `rel` is empty when `path` is the file itself.
     FileRead { request_id: String, path: String, rel: String, offset: u64 },
+    /// A message for an agent further down, passed on by each parent on the way (decision 83).
+    InstructDescendant { target: String, from: String, text: String },
+    /// The parent lets this child exchange messages with others.
+    ExchangeOpened { with: Vec<String>, outside: bool, messages: u32 },
     /// Ordre d'arrêt à faire suivre jusqu'à un descendant.
     StopDescendant { target: String },
     /// Arrêt de l'enfant et de toute sa descendance.
     Shutdown { reason: String },
 
     // --- les deux sens
+    /// A message between two agents that are neither parent nor child, on its way up, then down (decision 83).
+    PeerMessage { request_id: String, message: Box<crate::exchange::Envelope> },
+    /// The answer of the next agent on the way to a `PeerMessage` or a `Deliver`: done (with an identifier), or why not.
+    Relayed { request_id: String, result: Result<String, String> },
     Ping,
     Pong,
     Ack { seq: u64 },

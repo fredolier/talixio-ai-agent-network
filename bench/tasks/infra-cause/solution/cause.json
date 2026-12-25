@@ -1,0 +1,1 @@
+{"machine": "db", "service": "postgres", "first_sign": "02:20:41", "cause": "disk_full", "evidence": "02:20:41 postgres: could not extend file \"base/16384/24601\": No space left on device"}

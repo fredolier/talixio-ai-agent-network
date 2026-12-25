@@ -1,0 +1,5 @@
+subject = "code"
+objective = """
+Write durations.py, with a function minutes(text) that turns a duration typed by a person into a whole number of minutes. It must accept: "90", "90 min", "1h", "1h30", "1 h 05", "2:15", "1.5h" and "1,5 h" (upper case and spaces around included). Anything else ("", "h", "1h75", "2:60", "-5", "tomorrow") raises ValueError. Write its tests in test_durations.py.
+"""
+criterion = "python3 test_durations.py passes and covers each accepted form and each refused one."

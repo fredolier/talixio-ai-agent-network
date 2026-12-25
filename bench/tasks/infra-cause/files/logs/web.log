@@ -1,0 +1,8 @@
+02:10:04 nginx: 200 GET /shop 41ms
+02:14:31 certbot: certificate for shop.example expires in 21 days, no renewal needed
+02:21:09 nginx: 200 GET /cart 380ms
+02:21:44 nginx: 200 GET /cart 2914ms
+02:22:15 nginx: upstream timed out while connecting to app:8080
+02:22:15 nginx: 504 POST /order 60001ms
+02:24:02 nginx: 502 GET /shop 3ms
+02:31:40 nginx: 200 GET /shop 44ms

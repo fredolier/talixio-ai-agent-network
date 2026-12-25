@@ -92,6 +92,18 @@ pub fn running(node: &Node) -> Vec<Mission> {
     live
 }
 
+/// The mission a delivered file belongs to: the one named, while it runs (a branch adds nothing to
+/// what a person already read), or the only one running; empty when that cannot be told.
+pub fn for_delivery(node: &Node, id: &str) -> Result<String, String> {
+    if !id.is_empty() {
+        return running(node).into_iter().find(|m| m.id == id).map(|m| m.id).ok_or_else(|| format!("no running mission {}", crate::clean(id, 20, false)));
+    }
+    Ok(match running(node).as_slice() {
+        [only] => only.id.clone(),
+        _ => String::new(),
+    })
+}
+
 fn last_event(node: &Node) -> u64 {
     node.activity.as_ref().map(|log| log.last_id()).unwrap_or(0)
 }
@@ -124,6 +136,7 @@ fn view(node: &Node, mission: &Mission, thread: bool) -> Value {
             .collect();
         let skip = lines.len().saturating_sub(THREAD_LINES);
         out["thread"] = json!(lines[skip..]);
+        out["files"] = crate::delivery::list(node, Some(&mission.id));
     }
     out
 }

@@ -1,0 +1,5 @@
+subject = "business"
+objective = """
+Un client demande un devis (demande.txt). Prépare-le à partir de tarifs.csv et conditions.txt. Écris devis.json : {"lignes": [{"reference": …, "quantite": …, "total_ht": …}], "remise": …, "livraison": …, "total_ht": …, "tva": …, "total_ttc": …, "a_verifier": […]}. Les montants sont des nombres en euros. La remise est un montant positif. Dans a_verifier, écris en une phrase chaque point que le client doit confirmer ou que nous ne pouvons pas tenir.
+"""
+criterion = "devis.json applique les conditions à la demande, ses totaux sont justes, et ce que nous ne pouvons pas tenir est dans a_verifier."

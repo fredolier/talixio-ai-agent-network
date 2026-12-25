@@ -1,0 +1,7 @@
+01:00:00 backup: nightly backup finished
+02:13:02 postgres: temporary file of 9 GB created for query 5512 (monthly report)
+02:18:27 postgres: checkpoint is taking longer than usual
+02:20:41 postgres: could not extend file "base/16384/24601": No space left on device
+02:20:41 postgres: entering read-only mode
+02:29:55 cron: old temporary files removed, 31 GB free
+02:30:10 postgres: leaving read-only mode
