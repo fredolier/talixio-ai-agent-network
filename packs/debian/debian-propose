@@ -34,7 +34,12 @@ new="$(mktemp)"; trap 'rm -f "$new"' EXIT
 printf '%s' "$3" | base64 -d > "$new"
 ! grep -q 'PRIVATE KEY' -- "$before" || refuse "this file holds a private key"
 [ -n "$(changes "$new")" ] || { echo "Nothing would change in $file."; exit 3; }
-[ "$(changes "$new" | cut -c2- | hide)" = "$(changes "$new" | cut -c2-)" ] || refuse "a line that changes, or beside one, holds a secret or is named like one: the person changes it, not you"
+beside="a line that changes, or beside one, holds a secret or is named like one: the person changes it, not you"
+[ "$(changes "$new" | cut -c2- | hide)" = "$(changes "$new" | cut -c2-)" ] || refuse "$beside"
+# a line may hold a secret without saying so: what comes under a secret's name. The files hidden whole tell it
+hidden="$(mktemp -d)"; trap 'rm -rf "$new" "$hidden"' EXIT
+hide < "$before" > "$hidden/before"; hide < "$new" > "$hidden/new"
+[ "$(diff -U1 -- "$hidden/before" "$hidden/new" | tail -n +3)" = "$(changes "$new")" ] || refuse "$beside"
 id="$(printf '%s\n%s\n' "$file" "$(sha256sum < "$before")" | cat - "$new" | sha256sum | cut -c1-12)"
 ( umask 077; mkdir -p "$proposals/$id" && cp -- "$new" "$proposals/$id/new" && sha256sum < "$before" > "$proposals/$id/before" && printf '%s\n' "$file" > "$proposals/$id/file" ) || refuse "the proposal cannot be kept"
 find "$proposals" -mindepth 1 -maxdepth 1 -mtime +2 -exec rm -rf -- {} +

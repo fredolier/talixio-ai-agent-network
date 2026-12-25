@@ -293,6 +293,10 @@ async fn a_delivered_file_goes_up_and_is_read_through_the_api() {
     for bad in ["f-000000000000", "..%2F..%2Ftalixio.toml", "%2Fetc%2Fpasswd"] {
         assert_eq!(get(format!("/api/files/{bad}"), API_TOKEN).await.unwrap().status(), 404, "{bad}");
     }
+    // a branch adds nothing to a mission that ended: the person already read it
+    assert!(delivery::deliver(&x.node, report.to_str().unwrap(), "One more", &mission).await.is_ok());
+    talixio_agent::missions::stop(&top.node, &mission, "tester").unwrap();
+    assert!(delivery::deliver(&x.node, report.to_str().unwrap(), "Too late", &mission).await.unwrap_err().contains("no running mission"));
 }
 
 /// What an agent may not read does not leave its machine by this way, and a branch cannot fill the master.

@@ -1694,6 +1694,9 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Un paquet peut donc finir une commande par une suite libre d'arguments (`**`), seulement si elle demande un accord.
     - `debian-simulate` connaît les essais à blanc de talixio-cli : `machine:apply`, `client:apply`, `apt:setup`, `apt:enable`,
       `mail:setup`.
+    - La machine d'admin se prépare par une section de sa configuration (`team:`, talixio-security 1.10.0, préparé le 25/12,
+      pas publié) au lieu de `fleet-admin-host.sh` ; talixio-cli y tourne sous le compte de son service, jamais en root.
+      L'inventaire est lu à son emplacement actuel, `/var/lib/talixio-cli/inventory`.
     - Dans la ligne de la décision du 18/12 (un agent généraliste, pas une action par geste) et de celle du 24/12 (rien de plus
       en root : ce sont les droits du compte `fleet` qui limitent).
 86. **Un seul harnais pour tous les modèles, et un banc qui le mesure** (2026-12-25, v0.63.0 ; demande de Fred : « que ce soit
@@ -1715,7 +1718,7 @@ Demandé le 2026-11-20. Rien n'est codé.
       grappe, pas par modèle ; aucun essai avec un vrai modèle.
     - Suite proposée : un contrôle par rôle (une commande du paquet qui doit réussir avant de conclure), un plan suivi par
       l'agent, la modification partielle d'un fichier et la recherche dans un dossier.
-    - Revue de sécurité : quarante-quatrième passe, section 7.
+    - Revue de sécurité : quarante-cinquième passe, section 7.
 
 ## 5. Architecture
 
@@ -1952,7 +1955,7 @@ lance la mise à jour.
 | X7 | Info | La copie contient les clés et les secrets du maître. | Dossier 0700 à root, une seule copie gardée ; dit dans GETTING-STARTED. |
 | X8 | Info | Les versions ne sont pas signées : qui prend le dépôt GitHub publie du code lancé en root. | Inchangé (comme `install.sh`). Le verrou de sommes et la signature du dépôt apt de talixio-debian y répondront. |
 
-### Quarante-quatrième passe (2026-12-25) : le harnais et le banc (décision 86)
+### Quarante-cinquième passe (2026-12-25) : le harnais et le banc (décision 86)
 
 Passe de l'auteur, puis relecture par une autre session avant publication : AD1 n'était pas fermé (une recopie fidèle est « rien
 que des appels »), AD2 laissait passer un lien intermédiaire ; corrigés, avec un défaut de fonctionnement (réponse d'un modèle
@@ -1968,7 +1971,7 @@ Anthropic lue comme un appel, conversation ensuite refusée par l'API). Hypothè
 
 ### Quarante-troisième passe (2026-12-24) : messages entre agents, fichiers remis, configuration de talixio-debian (décisions 83 à 85)
 
-Passe de l'auteur ; une relecture indépendante reste à faire. Hypothèses : un enfant, ou un agent intermédiaire, est trompé ou
+Passe de l'auteur, relue par une autre session (passe 44). Hypothèses : un enfant, ou un agent intermédiaire, est trompé ou
 modifié ; un fichier de la machine d'admin contient n'importe quoi.
 
 | # | Gravité | Constat | Traitement |
@@ -1983,6 +1986,18 @@ modifié ; un fichier de la machine d'admin contient n'importe quoi.
 | CC8 | Haute | La personne approuverait un changement, un autre serait écrit. | ✅ Les lignes approuvées sont comparées à celles du changement au moment d'écrire ; fichier changé depuis : refusé ; une seule fois ; caractères invisibles refusés. Test. |
 | CC9 | Moyenne | `debian-propose` montrerait un secret, ou écrirait un script, un hook git, un fichier hors de la configuration. | ✅ Même filtre que `debian-look`, extensions et dossiers fermés, liens refusés. Test. |
 | CC10 | Résiduel | Une configuration appliquée par talixio-cli agit en root sur les machines. | 📌 Deux accords à part : le fichier, puis `machine:apply` après son essai à blanc. |
+
+### Quarante-quatrième passe (2026-12-25) : relecture indépendante de la passe 43 et du paquet `debian` v3
+
+Faite par une autre session que l'auteur, avec essais. Tenu pour bon : échanges, fichiers remis, accords, `session.sh`.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| DD1 | Moyenne | Par un dossier qui est un lien, l'accord de `debian-apply` montrait un chemin et un autre fichier était écrit. | ✅ Refusé si le chemin donné n'est pas exactement le fichier écrit. Test qui rejoue l'attaque. |
+| DD2 | Moyenne | Un secret sur plusieurs lignes (bloc YAML, liste, texte entre guillemets) était montré par `debian-look` et dans le contexte de `debian-propose`. | ✅ Ce qui suit un nom de secret est masqué, sur le fichier entier ; `debian-propose` compare les deux fichiers ainsi masqués. Test. |
+| DD3 | Moyenne | Les commandes de lecture du paquet reçoivent la même clé SSH que `debian-run` : le process d'un enfant compromis pourrait s'en servir sans accord. | 📌 Dit dans le guide. Ce sont les droits du compte sur la machine d'admin qui limitent : module `team` de talixio-debian. Reste : une clé de lecture à commande forcée. |
+| DD4 | Faible | D'autres fichiers font partir un déploiement avec des secrets (Cirrus, AppVeyor, Netlify, Vercel). | ✅ Ajoutés à la liste remise en état. |
+| DD5 | Faible | Une branche pouvait rattacher un fichier à une mission déjà finie. | ✅ Mission en cours seulement. Test. 📌 Entre deux missions en cours, l'auteur affiché reste celui que les parents attestent. |
 
 ### Quarante-deuxième passe (2026-12-24) : relecture indépendante des sessions de code (décisions 81 et 82), et reste des passes 36, 38
 

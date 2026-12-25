@@ -92,10 +92,11 @@ pub fn running(node: &Node) -> Vec<Mission> {
     live
 }
 
-/// The mission a delivered file belongs to: the one named, or the only one running; empty when that cannot be told.
+/// The mission a delivered file belongs to: the one named, while it runs (a branch adds nothing to
+/// what a person already read), or the only one running; empty when that cannot be told.
 pub fn for_delivery(node: &Node, id: &str) -> Result<String, String> {
     if !id.is_empty() {
-        return load(node, id).map(|m| m.id).ok_or_else(|| format!("no mission {}", crate::clean(id, 20, false)));
+        return running(node).into_iter().find(|m| m.id == id).map(|m| m.id).ok_or_else(|| format!("no running mission {}", crate::clean(id, 20, false)));
     }
     Ok(match running(node).as_slice() {
         [only] => only.id.clone(),

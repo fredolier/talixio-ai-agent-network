@@ -953,8 +953,9 @@ reviewer's.
 | 40 | live sessions of the `code` pack (by the author; reviewed in pass 42) | 6: 3 high, 1 medium, 2 low | 4 fixed; 2 residual, stated in the pack's guide (the session holds the person's full Claude sign-in; Docker's account on the sessions machine can read it) |
 | 41 | questions and replies of code sessions through the agent board (by the author; reviewed in pass 42) | 6: 1 high, 2 medium, 2 low, 1 residual | 5 fixed or bounded by design; 1 residual (whoever may answer on the board steers the session, within a session's rights) |
 | 42 | Independent review of the code sessions, and what was left of passes 36 and 38 | 9: 4 medium, 3 low, 2 noted | 7 fixed (a gated command's secret needs the approval the master saw; a session cannot outlive its time limit nor push a changed CI file; no file of the service account read by root) |
-| 43 | Messages between agents, delivered files, `debian-propose` and `debian-apply` (by the author; an independent pass is still due) | 10: 3 high, 5 medium, 1 info, 1 residual | 8 fixed by design and tested; 2 noted |
-| 44 | The harness and the bench (by the author, then reviewed by another session before release) | 5: 1 high, 1 medium, 2 low, 1 residual | 4 fixed or bounded; 1 residual (the bench runs Python that models write: a disposable container is required) |
+| 43 | Messages between agents, delivered files, `debian-propose` and `debian-apply` (by the author; reviewed in pass 44) | 10: 3 high, 5 medium, 1 info, 1 residual | 8 fixed by design and tested; 2 noted |
+| 44 | Independent review of pass 43 and of the `debian` pack | 5: 3 medium, 2 low | 4 fixed and tested; 1 noted (the pack's reading commands hold the same key as `debian-run`; a key limited to reading is still to come) |
+| 45 | The harness and the bench (by the author, then reviewed by another session before release) | 5: 1 high, 1 medium, 2 low, 1 residual | 4 fixed or bounded; 1 residual (the bench runs Python that models write: a disposable container is required) |
 
 Findings knowingly left open:
 

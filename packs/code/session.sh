@@ -19,7 +19,7 @@ R="$S/origin.git"
 O="$WORK/out"         # where Claude Code's work comes back, as a bundle
 AGENT_UID=65532
 # what a forge or a CI service reads to decide what it runs, by itself, when a branch arrives
-CI_PATHS=(.github/workflows .github/actions .gitlab-ci.yml .gitlab/ci .circleci .forgejo/workflows .gitea/workflows .woodpecker .woodpecker.yml .woodpecker.yaml .drone.yml .travis.yml .buildkite Jenkinsfile azure-pipelines.yml bitbucket-pipelines.yml)
+CI_PATHS=(.github/workflows .github/actions .gitlab-ci.yml .gitlab/ci .circleci .forgejo/workflows .gitea/workflows .woodpecker .woodpecker.yml .woodpecker.yaml .drone.yml .travis.yml .buildkite Jenkinsfile azure-pipelines.yml bitbucket-pipelines.yml .cirrus.yml appveyor.yml .appveyor.yml netlify.toml vercel.json)
 AGENT_HOME="${TALIXIO_CODE_HOME:-/home/agent}"
 say() { echo "[talixio-code] $*"; }
 result() {
