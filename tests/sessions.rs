@@ -47,8 +47,14 @@ async fn a_person_opens_lists_and_stops_a_session_without_a_model() {
     );
     command("code-status", "printf 'cs-0123456789ab\\trunning\\tdemo\\tfleet/export\\t1766685600\\tdemo\\tdemo\\thttps://claude.ai/code/session_01A\\n'");
     command("code-stop", "echo \"session $1 stopped. outcome: stopped by the team; pushed to fleet/export\"");
-    command("code-repos", "printf 'demo\\thttps://github.com/acme/demo\\tcompanion|pr=draft\\t2026-12-25\\n'");
-    let rule = |name: &str, args: &str| format!("[[command]]\nprogram = '{name}'\nargs = [{args}]\nsecrets = ['CODE_SSH_KEY']\n");
+    // `--all`: the lines it was given, then two repositories nobody opened, unless they are among those lines
+    let all = r#"if [ "$1" = --all ]; then
+        IFS=';'; for l in $CODE_PROJECTS; do n="${l%%=*}"; a="${l#*=}"; r="${a#*|}"; [ "$r" != "$a" ] || r=""; printf '%s\t%s\t%s\t2026\t\t7\n' "$n" "${a%%|*}" "$r"; done
+        for n in site cards; do case "$CODE_PROJECTS" in *"/acme/$n"*) ;; *) printf '%s\thttps://github.com/acme/%s\t-\t2026\tdemo\t8\n' $n $n ;; esac; done
+        printf '\tgit.example.org\t\tanswered 401\t\t\n'; exit 0
+    fi"#;
+    command("code-repos", &format!("{all}\nprintf 'demo\\thttps://github.com/acme/demo\\tcompanion|pr=draft\\t2026-12-25\\n'"));
+    let rule = |name: &str, args: &str| format!("[[command]]\nprogram = '{name}'\nargs = [{args}]\nsecrets = ['CODE_SSH_KEY']\nenv = ['CODE_PROJECTS']\n");
     std::fs::write(
         source.join("pack.toml"),
         format!(
@@ -132,6 +138,46 @@ async fn a_person_opens_lists_and_stops_a_session_without_a_model() {
         assert_eq!(api.call("POST", "/api/sessions", TOKEN, bad.clone()).await.0, 400, "{bad}");
     }
     assert_eq!(api.call("POST", "/api/sessions/cs-0123;id/stop", TOKEN, json!({})).await.0, 400);
+
+    // the repositories: what a person decides is laid over the operator's list, for the next command
+    let mut listed = secret("repos", "code/code-repos", json!({ "roles": ["code/lead"], "master": false }));
+    listed["env"] = json!({ "CODE_PROJECTS": "demo=https://github.com/acme/demo|companion;their=https://github.com/acme/their|client" });
+    assert_eq!(api.call("POST", "/api/secrets", TOKEN, listed).await.0, 200);
+    let states = || async {
+        let (status, all) = api.call("GET", "/api/sessions/repositories", TOKEN, Value::Null).await;
+        assert!(status == 200 && all["silent"][0]["forge"] == "git.example.org", "{all}");
+        let row = |r: &Value| format!("{} {}{}", r["name"].as_str().unwrap(), r["state"].as_str().unwrap(), if r["locked"] == true { " locked" } else { "" });
+        all["repositories"].as_array().unwrap().iter().map(row).collect::<Vec<_>>().join(", ")
+    };
+    let choose = |name: &str, state: &str| json!({ "address": format!("https://github.com/acme/{name}"), "state": state });
+    assert_eq!(states().await, "demo open, their client locked, site new, cards new");
+    for (name, state) in [("demo", "closed"), ("site", "open"), ("cards", "client")] {
+        let (status, answer) = api.call("POST", "/api/sessions/repositories", TOKEN, choose(name, state)).await;
+        assert!(status == 200 && answer["state"] == state, "{answer}");
+    }
+    assert_eq!(states().await, "demo closed, their client locked, site open, cards client");
+    let kept = std::fs::read_to_string(state.join("code-projects.json")).unwrap();
+    assert!(kept.contains("companion|pr=draft|token=demo") && kept.contains("\"by\": \"owner\""), "{kept}");
+    // opened again: nothing is left of the choice
+    for (name, state) in [("demo", "open"), ("site", "closed"), ("cards", "open")] {
+        assert_eq!(api.call("POST", "/api/sessions/repositories", TOKEN, choose(name, state)).await.0, 200, "{name}");
+    }
+    assert_eq!(states().await, "demo open, their client locked, cards open, site new");
+    // refused: the operator's own refusal, an address the tokens do not reach, another state
+    for (body, why) in [(choose("their", "open"), "only changed there"), (choose("elsewhere", "open"), "do not reach"), (choose("site|worker", "open"), "do not reach"), (choose("site", "worker"), "open, closed or client")] {
+        let (status, answer) = api.call("POST", "/api/sessions/repositories", TOKEN, body).await;
+        assert!(status == 400 && answer["error"].as_str().unwrap().contains(why), "{answer}");
+    }
+    // to open one is a person's: a token that may launch sessions does not
+    let made = agent(&["token", "add", "starter", "--scope", "message", "--state-dir", state.to_str().unwrap()]);
+    let printed = String::from_utf8_lossy(&made.stdout).into_owned();
+    let starter = printed.split_whitespace().find(|w| w.starts_with("tx") && w.len() > 32).unwrap();
+    assert_eq!(api.call("GET", "/api/sessions/repositories", starter, Value::Null).await.0, 200);
+    assert_eq!(api.call("POST", "/api/sessions/repositories", starter, choose("site", "open")).await.0, 403);
+    // choices that cannot be read open nothing
+    std::fs::write(state.join("code-projects.json"), "{").unwrap();
+    let (status, answer) = api.call("GET", "/api/sessions/repositories", TOKEN, Value::Null).await;
+    assert!(status == 400 && answer["error"].as_str().unwrap().contains("cannot be read"), "{answer}");
 
     // a token that may only read sees them, and opens nor stops any
     let made = agent(&["token", "add", "reader", "--scope", "read", "--state-dir", state.to_str().unwrap()]);

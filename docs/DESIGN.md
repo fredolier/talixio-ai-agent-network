@@ -260,6 +260,7 @@ Everything lives under `state_dir` (mode 0700), which no agent tool can reach.
 | `agents/<id>.db` | A child's database: its memory notes and embedding vectors. |
 | `api-token`, `tls-fingerprint` | The API token (unless `TALIXIO_API_TOKEN` is set) and the master certificate's fingerprint, read by the CLI. |
 | `keys/<provider>.key` | Keys entered through the UI, readable by the master's account only. |
+| `code-projects.json` | The repositories a person opened to code sessions, closed or marked as a client's. No secret. |
 | `connections.json` | Providers connected and models activated from the UI, and the master's chosen model. No secret. |
 
 An agent's memory is re-read into its prompt at start; the beginning of a conversation then never
@@ -816,6 +817,13 @@ asks the forge, with its token, for the repository of that name; a line of its o
 **Sessions without a model**: `GET` and `POST /api/sessions`, `GET /api/sessions/projects`, `POST /api/sessions/{id}/stop`
 (`src/sessions.rs`) run those commands with the secrets of the role `code/lead`, as a person's own act: listing takes the scope `read`,
 opening and stopping `message`. They run nothing but these four commands, with checked arguments, and are written in the journal.
+**The repositories a person chooses** (`src/projects.rs`): `GET /api/sessions/repositories` runs `code-repos --all`, an argument no form
+of the pack gives an agent: the projects, then whatever else the git tokens reach. `POST` takes one of those addresses, never another, and
+a state (`open`, `closed`, `client`), with the scope `approve`. The master keeps the choices in `code-projects.json` and lays them over `CODE_PROJECTS`
+each time it hands that setting to a command: one rule more on the operator's line of that address, else a line with fixed rules
+(`companion|pr=draft`). A refusal of the operator's (`client`, `europe`, `closed`) stands. Rules only the master writes: `closed`;
+`id=<n>`, the forge's number, which a new name does not change; `token=<project>`, when the forge's only token was given for that project, checked
+to be on the same forge. If the file cannot be read, the commands get no list, so no project.
 `CODE_GIT_TOKEN` may be a list, by project or by forge: `git_token` (`project.sh`) hands a container that one token only.
 First setup, in order: `docs/GETTING-STARTED.md`. Tested with a fake `claude` and a local repository; not yet with a real Docker and
 subscription.
@@ -901,6 +909,7 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | POST | `/api/update/hold` | Stops the version that `auto` announced from being installed by itself, without any parameter (scope `approve`; refused when nothing is planned). |
 | GET, POST | `/api/sessions` | The open code sessions, with their project, branch and address in the Claude app (scope `read`); opens one: `project`, and if wanted `name`, `branch` (where it starts), `task` (scope `message`). 400 with the command's own reason when refused. |
 | GET | `/api/sessions/projects` | The projects a session can be opened on, with their rules, those of a whole account included (scope `read`). |
+| GET, POST | `/api/sessions/repositories` | Every repository the git tokens reach: name, address, `state` (`open`, `closed`, `client`, `europe`, `listed`, `new`), `via`, `locked`; and the forges that did not answer (scope `read`). Sets one: `address`, `state` (scope `approve`). |
 | POST | `/api/sessions/{id}/stop` | Ends an open session once its work is pushed (scope `message`). |
 | GET | `/api/models` | The master's models, its default model, and the catalogue of providers and models with their connection and activation state. Never a key. |
 | POST | `/api/providers/{id}/connect` | Tries a key (`key`) at the catalogue's address for the provider, then stores it. |

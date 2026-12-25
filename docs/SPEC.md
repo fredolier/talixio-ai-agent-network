@@ -1859,6 +1859,18 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Limites : le journal d'avant reste sous l'ancien nom ; un paquet d'avant la 0.72.0 posé à la main par-dessus ajouterait
       un second service. Un seul doit décider : `fleet-auto` à `off` quand Talixio Debian tient la version.
     - Revue de sécurité : cinquante-quatrième passe, section 7.
+95. **Les dépôts des sessions se choisissent depuis l'assistant** (2026-12-25, v0.73.0, paquet `code` v23). Demandé par Fred après
+    avoir ouvert son compte GitHub par un bloc collé dans un terminal : un bouton « + Dépôt Git », GitLab compris.
+    - Le maître tient les choix (`src/projects.rs`, `code-projects.json`), à part de `CODE_PROJECTS`, et les pose par-dessus à chaque
+      remise du réglage à une commande. `fleet-secrets.sh` relancé ne les efface donc pas.
+    - La liste vient des jetons (`code-repos --all`). On ne choisit que dans cette liste : jamais une adresse donnée par la demande.
+    - Trois états : ouvert (`companion|pr=draft`), fermé, à un client. Un refus écrit par l'opérateur ne se lève que dans ses réglages.
+    - GitLab gratuit n'a pas de jeton par projet : le jeton personnel donné pour un projet sert à un autre dépôt de la même forge
+      quand la personne l'ouvre (`token=<projet>`), et l'écran le dit.
+    - Écartés : écrire dans `fleet.env` depuis l'API (fichier de root) ; donner la liste entière aux agents (noms de clients) ;
+      saisir le jeton d'une nouvelle forge dans l'assistant (il passerait par lui : à faire sur la page du maître, plus tard).
+    - Limites : une session déjà ouverte continue quand on ferme son dépôt ; 64 Kio de liste, soit environ 500 dépôts.
+    - Revue de sécurité : cinquante-cinquième passe, section 7.
 
 ## 5. Architecture
 
@@ -2133,6 +2145,21 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 | AH13 | Basse | Un maître qui se tait après le premier contrôle était mis à jour à l'aveugle. | ✅ Refusé quand personne ne regarde. Test. |
 | AH14 | Basse | Une version publiée entre les deux lectures faisait passer une réussite pour un échec. | ✅ La version choisie est celle qui est installée (`--only`). |
 | AH15 | Basse | Un texte du maître dans le journal faisait passer un échec pour « occupé », donc retenté chaque heure. | ✅ Dit par un fichier de root, plus par le journal. Test. |
+
+### Cinquante-cinquième passe (2026-12-25) : les dépôts choisis depuis l'assistant (décision 95)
+
+Passe de l'auteur ; relecture par une autre session avant la fusion. Hypothèses : le jeton « approve » de l'assistant a fui ; un nom de dépôt est hostile.
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| AN1 | Haute | L'écran lèverait la règle `client` ou `europe` posée par l'opérateur. | ✅ Refusé ; ce qui est choisi ne fait qu'ajouter un refus à sa ligne. Tests. |
+| AN2 | Haute | Une demande ouvrirait une adresse de son choix, ou glisserait une règle (`worker`) ou une ligne. | ✅ Seulement un dépôt rendu par les jetons, forme stricte, règles fixes. Tests. |
+| AN3 | Moyenne | Un jeton « approve » volé ouvre tous les dépôts que les jetons git atteignent. | 📌 Il peut déjà approuver et lancer. Borné : une branche et une demande de fusion en brouillon, ligne au journal, refus de l'opérateur intacts. Écrire `client` dans `CODE_PROJECTS` pour ce qui ne doit jamais s'ouvrir. |
+| AN4 | Moyenne | Des choix illisibles rouvriraient un dépôt fermé. | ✅ Aucun projet tant que le fichier ne se lit pas. Test. |
+| AN5 | Moyenne | Un dépôt fermé, renommé chez la forge, s'ouvrirait par la ligne du compte. | ✅ Son numéro est noté avec le choix. Test. |
+| AN6 | Moyenne | Le jeton d'un projet irait à une autre forge. | ✅ Seulement si ce projet est encore sur la même. Tests. |
+| AN7 | Moyenne | Un jeton GitLab personnel peut pousser sur `main` des dépôts qu'on ouvre. | 📌 La session ne voit pas le jeton et root ne pousse que sa branche. Protéger `main` chez GitLab reste la vraie barrière. |
+| AN8 | Basse | Un agent lirait les noms des dépôts non ouverts, clients compris. | ✅ Aucune forme de commande ne le permet. |
 
 ### Cinquante-quatrième passe (2026-12-25) : le service renommé et la version demandée (décision 94)
 

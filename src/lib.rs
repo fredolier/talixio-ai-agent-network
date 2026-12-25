@@ -23,6 +23,7 @@ pub mod depot;
 pub mod harness;
 pub mod pack;
 pub mod policy;
+pub mod projects;
 pub mod protocol;
 pub mod releases;
 pub mod schedule;

@@ -318,6 +318,18 @@ fn a_forge_receives_its_own_token_and_never_another_ones() {
     fake_docker(t.path(), 0);
     let (ok, out) = start_with(t.path(), projects, "far", &[], &tokens);
     assert!(!ok && out.contains("no git token for project \"far\" nor for git.example.org") && !out.contains("tok-") && !calls(t.path()).lines().any(|l| l.starts_with("create")), "{out}");
+    // a repository a person opened with the token of another project: that token, on its forge only
+    let chosen = format!("{projects};more=https://gitlab.com/acme/more|companion|pr=draft|token=own|id=12;away=https://git.example.org/a/c|token=own;off=https://github.com/acme/off|companion|closed");
+    for (project, wanted) in [("more", Ok("tok-own")), ("away", Err("no longer a project on git.example.org")), ("off", Err("closed to sessions"))] {
+        let t = tempfile::tempdir().unwrap();
+        fake_docker(t.path(), 0);
+        let (ok, out) = start_with(t.path(), &chosen, project, &[], &tokens);
+        let env = std::fs::read_to_string(t.path().join("copied/session.env")).unwrap_or_default();
+        match wanted {
+            Ok(token) => assert!(ok && env.contains(&format!("CODE_GIT_TOKEN={token}\n")) && env.matches("tok-").count() == 1, "{project}: {out}\n{env}"),
+            Err(why) => assert!(!ok && out.contains(why) && !out.contains("tok-") && env.is_empty(), "{project}: {out}\n{env}"),
+        }
+    }
     // a branch name git or a program would read otherwise
     for bad in ["--upload-pack=x", "a..b", "/a", "a b", ""] {
         let t = tempfile::tempdir().unwrap();

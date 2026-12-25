@@ -77,6 +77,7 @@ pub async fn start_listener(
             .route("/api/missions/{id}/stop", post(mission_stop))
             .route("/api/sessions", get(sessions).post(session_start))
             .route("/api/sessions/projects", get(session_projects))
+            .route("/api/sessions/repositories", get(repositories).post(repository_set))
             .route("/api/sessions/{id}/stop", post(session_stop))
             .route("/api/files", get(files))
             .route("/api/files/{id}", get(file))
@@ -676,6 +677,22 @@ async fn sessions(State(app): State<App>, headers: HeaderMap) -> Response {
 async fn session_projects(State(app): State<App>, headers: HeaderMap) -> Response {
     match authorize(&app, &headers, Scope::Read) {
         Ok(_) => changed(crate::sessions::projects(&app.node).await),
+        Err(denied) => denied,
+    }
+}
+
+/// Every repository the git tokens reach, and what the person decided for each.
+async fn repositories(State(app): State<App>, headers: HeaderMap) -> Response {
+    match authorize(&app, &headers, Scope::Read) {
+        Ok(_) => changed(crate::projects::list(&app.node).await),
+        Err(denied) => denied,
+    }
+}
+
+/// Opens a repository to sessions, closes it or gives it to a client: a right given, so a person's scope.
+async fn repository_set(State(app): State<App>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    match authorize(&app, &headers, Scope::Approve) {
+        Ok(caller) => changed(crate::projects::set(&app.node, &body, &caller.name).await),
         Err(denied) => denied,
     }
 }

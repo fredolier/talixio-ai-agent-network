@@ -216,3 +216,54 @@ fn a_session_starts_on_a_repository_of_an_opened_account() {
         assert!(!ok && out.contains(why) && !calls.contains("create "), "{project}: {out}");
     }
 }
+
+/// `--all`: what the tokens reach and nobody opened, each forge asked with its own token, a project's token when it is all there is.
+#[test]
+fn everything_the_tokens_reach_is_told_to_the_person() {
+    if !has_python() {
+        return;
+    }
+    let api = forge_of(vec![
+        ("/user/repos", r#"[{"full_name":"acme/site","pushed_at":"2026-12-25","id":1},{"full_name":"acme/cards","pushed_at":"2026-12-24","id":2},{"full_name":"acme/gone-away","id":3}]"#.into()),
+        ("/api/v4/projects", r#"[{"path_with_namespace":"acme/tools/cards","last_activity_at":"2026-12-23","id":12},{"path_with_namespace":"acme/anki","id":13}]"#.into()),
+    ]);
+    let all = |projects: &str, tokens: &str| {
+        let out = Command::new(concat!(env!("CARGO_MANIFEST_DIR"), "/packs/code/code-repos"))
+            .arg("--all")
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("TALIXIO_AGENT", "/opt/talixio-agent")
+            .env("TALIXIO_CODE_FORGE_API", &api)
+            .env("CODE_GIT_TOKEN", tokens)
+            .env("CODE_PROJECTS", projects)
+            .output()
+            .unwrap();
+        (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    };
+    let anki = "anki=https://gitlab.com/acme/anki|companion";
+    let (ok, out) = all(&format!("{anki};cards=https://github.com/acme/cards|closed|id=2;old=https://github.com/acme/before|client|id=3"), "github.com=tok-hub;anki=tok-lab");
+    assert!(ok, "{out}");
+    // the closed one keeps its line; the client's, renamed since, is told by its line alone; a name that is taken gets its group's
+    assert_eq!(
+        out,
+        "anki\thttps://gitlab.com/acme/anki\tcompanion\t\t\t13\ncards\thttps://github.com/acme/cards\tclosed|id=2\t2026-12-24\t\t2\nold\thttps://github.com/acme/before\tclient|id=3\t\t\t\n\
+         site\thttps://github.com/acme/site\t-\t2026-12-25\t\t1\ntools-cards\thttps://gitlab.com/acme/tools/cards\t-\t2026-12-23\tanki\t12\n"
+    );
+    // a token without a project left goes nowhere; no token shows
+    let (ok, out) = all(anki, "anki=tok-lab;lost=tok-hub");
+    assert!(ok && out.ends_with("\ncards\thttps://gitlab.com/acme/tools/cards\t-\t2026-12-23\tanki\t12\n") && !out.contains("github.com") && !out.contains("tok-"), "{out}");
+    // a forge that refuses says so, and does not hide the others
+    let api = forge_of(vec![("/api/v4/projects", r#"[{"path_with_namespace":"acme/anki","id":13}]"#.into())]);
+    let out = Command::new(concat!(env!("CARGO_MANIFEST_DIR"), "/packs/code/code-repos"))
+        .arg("--all")
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("TALIXIO_AGENT", "/opt/talixio-agent")
+        .env("TALIXIO_CODE_FORGE_API", &api)
+        .env("CODE_GIT_TOKEN", "github.com=tok-hub;anki=tok-lab")
+        .env("CODE_PROJECTS", anki)
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(out.starts_with("anki\t") && out.contains("\n\tgithub.com\t\t") && out.contains(" answered 404 ") && !out.contains("tok-"), "{out}");
+}

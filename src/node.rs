@@ -849,7 +849,7 @@ impl Node {
         use crate::secrets::{Ask, SecretAsk};
         let result: Result<Vec<crate::secrets::Given>, String> = async {
             if let Some(vault) = &self.vault {
-                return Ok(self.vault_values(vault, rule, None));
+                return Ok(self.vault_values(vault, rule, None, None));
             }
             let uplink = self.uplink.as_ref().ok_or("no parent to ask")?;
             let ask = Ask::new()?;
@@ -868,16 +868,22 @@ impl Node {
         }
     }
 
-    fn vault_values(&self, vault: &crate::secrets::Vault, rule: &crate::policy::ExecRule, role: Option<&str>) -> Vec<crate::secrets::Given> {
-        let (given, notes) = vault.resolve(&crate::secrets::Asker { agent: &self.id, role, remote: false }, &rule.program, &rule.secrets);
+    fn vault_values(&self, vault: &crate::secrets::Vault, rule: &crate::policy::ExecRule, role: Option<&str>, instead: Option<&[crate::projects::Choice]>) -> Vec<crate::secrets::Given> {
+        self.resolved(vault, &crate::secrets::Asker { agent: &self.id, role, remote: false }, &rule.program, &rule.secrets, instead)
+    }
+
+    /// What the vault gives, with the projects a person opened or closed since (`projects.rs`), or `instead` of those kept.
+    fn resolved(&self, vault: &crate::secrets::Vault, asker: &crate::secrets::Asker, program: &std::path::Path, variables: &[String], instead: Option<&[crate::projects::Choice]>) -> Vec<crate::secrets::Given> {
+        let (mut given, mut notes) = vault.resolve(asker, program, variables);
+        notes.extend(crate::projects::complete(&self.state_dir, &mut given, instead));
         notes.into_iter().for_each(|note| self.emit("secret", note));
         given
     }
 
     /// The same for a command the master runs in the place of an agent of `role`, as a person asked through the API: what
     /// the operator tied to the command for that role. Nothing anywhere but at the master.
-    pub fn secrets_as(&self, rule: &crate::policy::ExecRule, role: &str) -> Vec<crate::secrets::Given> {
-        self.vault.as_ref().map(|vault| declared(rule, self.vault_values(vault, rule, Some(role)))).unwrap_or_default()
+    pub fn secrets_as(&self, rule: &crate::policy::ExecRule, role: &str, instead: Option<&[crate::projects::Choice]>) -> Vec<crate::secrets::Given> {
+        self.vault.as_ref().map(|vault| declared(rule, self.vault_values(vault, rule, Some(role), instead))).unwrap_or_default()
     }
 
     /// Asks a person to approve a run of this agent's (D9): the master records it and waits;
@@ -959,8 +965,7 @@ impl Node {
                     _ => role.to_string(),
                 };
                 let asker = crate::secrets::Asker { agent: &ask.origin, role: Some(&role), remote: ask.remote };
-                let (given, notes) = vault.resolve(&asker, &ask.program, &ask.variables);
-                notes.into_iter().for_each(|note| self.emit("secret", note));
+                let given = self.resolved(vault, &asker, &ask.program, &ask.variables, None);
                 crate::secrets::seal(&ask.binding(), &ask.key, &given)
             }
             (None, Some(uplink)) => uplink.secret_request(ask).await,

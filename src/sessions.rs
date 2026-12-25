@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use tokio::sync::Semaphore;
 
 use crate::node::Node;
+use crate::projects::Choice;
 use crate::tools::{run_program, Ran};
 
 const PACK: &str = "code";
@@ -55,19 +56,25 @@ impl Drop for Brief {
 
 /// Runs a command of the pack; its output, or the reason it gave. `readable`: the one file it may be given.
 async fn run(node: &Node, command: &str, args: &[&str], readable: Option<&Path>) -> Result<String, String> {
+    run_with(node, command, args, readable, None, None).await
+}
+
+/// The same with an argument no agent's form of the command holds (`beyond`), and other choices than those kept (`instead`).
+pub(crate) async fn run_with(node: &Node, command: &str, args: &[&str], readable: Option<&Path>, beyond: Option<&str>, instead: Option<&[Choice]>) -> Result<String, String> {
     let full = format!("{PACK}/{command}");
     let program = node.packs.iter().flat_map(|p| &p.commands).find(|c| c.name == full).map(|c| c.program.clone());
     let program = program.ok_or("the code sessions are not installed on this master (pack \"code\")")?;
     let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
     let mut caps = node.caps.clone();
     caps.fs_read = readable.map(Path::to_path_buf).into_iter().collect();
-    let (rule, args) = caps.check_exec(&program, &args, &node.deny)?;
+    let (rule, mut args) = caps.check_exec(&program, &args, &node.deny)?;
     if rule.approval {
         return Err(format!("{full} waits for a person's approval on this master: ask for the session in a mission"));
     }
     crate::pack::check_program(rule)?;
+    args.extend(beyond.map(str::to_string));
     let _place = AT_ONCE.acquire().await.map_err(|e| e.to_string())?;
-    let Ran { code, stdout, stderr } = run_program(node, rule, &args, node.secrets_as(rule, ROLE)).await?;
+    let Ran { code, stdout, stderr } = run_program(node, rule, &args, node.secrets_as(rule, ROLE, instead)).await?;
     if code == Some(0) {
         return Ok(String::from_utf8_lossy(&stdout.0).into_owned());
     }
