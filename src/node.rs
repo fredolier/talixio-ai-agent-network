@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
@@ -138,6 +138,8 @@ pub struct Node {
     pub host: HostInfo,
     pub status: Mutex<Status>,
     pub tokens_used: AtomicU64,
+    /// It was told that its token budget ends, and its conversation still says so.
+    pub budget_told: AtomicBool,
     pub children: Mutex<BTreeMap<String, ChildRec>>,
     pub inbox: mpsc::UnboundedSender<Input>,
     /// Lien vers le parent. Absent chez le maître.
@@ -288,6 +290,9 @@ struct Live {
 /// Appels de service simultanés au plus pour un enfant et sa descendance.
 const MAX_PARALLEL_SERVICES: u64 = 4;
 
+/// What a call keeps for its answer when it reserves its share.
+pub const ANSWER_TOKENS: u64 = 4096;
+
 /// Coût probable d'un appel, avant de le lancer : la taille de la demande, plus une réponse.
 /// Une image jointe ne coûte pas sa taille en octets : un forfait.
 fn estimate(request: &ModelRequest) -> u64 {
@@ -300,7 +305,7 @@ fn estimate(request: &ModelRequest) -> u64 {
         }
     }
     let bytes = serde_json::to_vec(request).map(|bytes| bytes.len() as u64).unwrap_or(0);
-    bytes.saturating_sub(image_bytes) / 4 + images * 3000 + 4096
+    bytes.saturating_sub(image_bytes) / 4 + images * 3000 + ANSWER_TOKENS
 }
 
 /// Ce qu'un parent sait d'un enfant.
@@ -462,6 +467,7 @@ impl Node {
             host: HostInfo::detect(),
             status: Mutex::new(Status::Starting),
             tokens_used: AtomicU64::new(0),
+            budget_told: AtomicBool::new(false),
             children: Mutex::new(BTreeMap::new()),
             inbox,
             uplink: None,
@@ -527,6 +533,7 @@ impl Node {
             host: HostInfo::detect(),
             status: Mutex::new(Status::Starting),
             tokens_used: AtomicU64::new(0),
+            budget_told: AtomicBool::new(false),
             children: Mutex::new(BTreeMap::new()),
             inbox,
             uplink: Some(Arc::new(Uplink::new())),
@@ -558,6 +565,12 @@ impl Node {
             resting: Mutex::default(),
         };
         Ok((Arc::new(node), rx))
+    }
+
+    /// Tokens spent by the agent and its descendants, as far as it knows: its parent's count is the one that decides.
+    pub fn spent(&self) -> u64 {
+        let below: u64 = self.children.lock().unwrap().values().map(|child| child.meter.used).sum();
+        self.tokens_used.load(Ordering::Relaxed).saturating_add(below)
     }
 
     /// L'agent et toute sa descendance, tels que connus ici.

@@ -1727,7 +1727,7 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Catalogue relu (DeepSeek du 14/12, Mistral 5, prix d'AKI.IO, fins de vie).
     - Écartés : une clé de modèle dans le conteneur ; donner le dossier git à l'agent ; garder un conteneur ouvert entre deux
       essais (plus rapide, mais un état que personne ne voit).
-    - Limites : chaque essai repart de zéro (dépendances réinstallées) ; l'image n'a que node, python3 et git ; un nouveau
+    - Limites : chaque essai repart de zéro (dépendances réinstallées) ; l'image n'a que node, python3 et git (plus depuis la décision 91) ; un nouveau
       fichier ne peut pas être exécutable ; pas de question à la personne pendant le travail ; essayé sur un vrai
       Docker (image sans Claude Code, dépôt git local en https), puis sur la vraie flotte (GLM 5.3, DeepSeek du 14/12).
     - v0.65.2 (paquet `code` v17), ce que ces premiers essais ont montré :
@@ -1790,6 +1790,22 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Limites : le délai ne protège que si l'annonce est lue ; l'assistant doit donc la notifier. Un compte GitHub volé et un agent
       retourné contre le maître, ensemble, le contournent (AI9).
     - Revue de sécurité : cinquantième passe, section 7.
+91. **Un agent qui code ouvre ses pages, et sait quand son budget finit** (2026-12-25, v0.68.0, paquet `code` v18 ; suite du
+    deuxième essai demandé par Fred : trois vraies tâches de l'assistant, contrôles cachés).
+    - Ce que l'essai a montré : quatre travaux sur neuf d'un même exercice cassaient l'ouverture d'un tableau, et leurs auteurs
+      (dont Claude Code) l'ignoraient, faute de navigateur. Un agent a perdu un travail fini : budget épuisé juste avant l'envoi.
+    - L'image des sessions contient Chromium (paquet Debian, donc signé et suivi pour ses failles), Playwright à une version
+      fixée, et PHP. `NODE_PATH` et `CHROME_BIN` sont donnés à tout ce qui tourne sans droits. Consigne au rôle `code/worker`
+      et à Claude Code : ouvrir la page changée, y faire ce que ferait une personne, lire ses erreurs.
+    - Cinquième partie du harnais, `budget` : quand il ne reste que de quoi faire huit appels comme le dernier, l'agent en est
+      prévenu avec le résultat de son outil, une fois par consigne de son parent. Aux neuf dixièmes au plus tard ; pas avant les
+      deux tiers, sauf si ses appels sont si gros que trois ne tiendraient plus. Vaut
+      pour tout agent qui a un parent et un budget, quel que soit le métier.
+    - Écartés : le navigateur de Playwright (téléchargé sans signature, à chaque version) ; une image par langage (deux images à
+      construire et à garder à jour) ; envoyer le travail d'office à la fin du budget (pousser un état que personne n'a relu).
+    - Limites : l'image grossit (1,4 Go, mesuré par la répétition CI) ; un projet qui fixe sa propre version de Playwright doit lui donner `CHROME_BIN` ; l'agent
+      ne voit pas l'image d'une page, il lit ce qu'elle dit ; pas encore mesuré par un nouvel essai.
+    - Revue de sécurité : cinquante et unième passe, section 7.
 
 ## 5. Architecture
 
@@ -2064,6 +2080,22 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 | AH13 | Basse | Un maître qui se tait après le premier contrôle était mis à jour à l'aveugle. | ✅ Refusé quand personne ne regarde. Test. |
 | AH14 | Basse | Une version publiée entre les deux lectures faisait passer une réussite pour un échec. | ✅ La version choisie est celle qui est installée (`--only`). |
 | AH15 | Basse | Un texte du maître dans le journal faisait passer un échec pour « occupé », donc retenté chaque heure. | ✅ Dit par un fichier de root, plus par le journal. Test. |
+
+### Cinquante et unième passe (2026-12-25) : le navigateur des agents de code et la fin du budget (décision 91)
+
+Passe de l'auteur, relue le jour même par une autre session (AJ2 rejoué avec un vrai Chromium, AJ6 à AJ9). Hypothèse : la page ouverte, ou le code du projet, est hostile.
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| AJ1 | Moyenne | Le navigateur tourne sans son propre bac à sable (le conteneur retire les droits qu'il lui faudrait) : une page qui l'exploite devient le compte sans droits. | ✅ Rien de plus que ce que le code du projet peut déjà faire : même compte, conteneur jetable, aucun secret pour `code-try`. 📌 Dans une session Claude Code, ce compte détient déjà le jeton de Claude Code (dit dans le guide). |
+| AJ2 | Moyenne | Le navigateur serait une sortie de plus, hors de la liste `CODE_EGRESS_HOSTS`. | ✅ Le mur est posé sur le compte, pas sur le programme : il ne joint que la machine elle-même et le mandataire. Vérifié dans la vraie image par la répétition CI (`page-try.sh`). IPv6 non essayé : si ses règles ne se posent pas, la session ne démarre pas. |
+| AJ3 | Basse | L'avis de fin de budget, imité par un fichier ou une page pour faire conclure l'agent. | ✅ Écrit dans la balise au marqueur aléatoire de l'agent, retiré désormais de tout ce que rend un outil : même un marqueur qui a fui ne sert à rien. Les consignes disent où cette balise peut paraître (relecture). Test. |
+| AJ4 | Basse | Un agent prévenu trop tôt, ou sans fin, par un parent qui donne un petit budget. | ✅ Une fois par consigne du parent. Tests. 📌 Une page ou un script très bavard peut l'avancer (trois appels de cette taille) : un travail écourté, aucun droit gagné. L'avis ne donne aucun droit et ne change pas le plafond, tenu par le parent. |
+| AJ5 | Info | Des paquets de plus dans l'image, donc plus de failles à suivre. | 📌 Paquets de Debian repris à chaque construction ; l'image ne change qu'avec la version du paquet. |
+| AJ6 | Moyenne | L'avis arrivait trop tard quand les appels sont gros : l'envoi du travail était refusé. | ✅ La place de trois appels de cette taille est toujours gardée. Test. |
+| AJ7 | Basse | L'avis se perdait avec un vieux résultat coupé, un pas retiré, ou une nouvelle mission sur le même budget. | ✅ Redit dans ces cas. Test (nouvelle mission). |
+| AJ8 | Basse | Sans `CODE_EGRESS_HOSTS`, une page extérieure ouverte par l'agent enverrait des requêtes au réseau de la machine des sessions. | ✅ Consigne de n'ouvrir que ce que sert le conteneur. 📌 Seule la liste le garantit : dit dans le guide. |
+| AJ9 | Basse | Pressé par l'avis, un agent sauterait un accord ou un contrôle de son rôle. | ✅ L'avis dit de ne pas le faire ; un accord reste exigé par le maître quoi qu'il arrive. |
 
 ### Cinquantième passe (2026-12-25) : le préavis des mises à jour automatiques (v0.67.0)
 

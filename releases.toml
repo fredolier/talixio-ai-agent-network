@@ -7,6 +7,24 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.68.0"
+date = "2026-12-25"
+title = "Les agents de code ouvrent les pages qu'ils changent"
+summary = "Un agent qui code dispose d'un navigateur et de PHP pour vérifier son travail, et il est prévenu avant la fin de son budget, à temps pour envoyer ce qui est fait."
+
+[[release.changes]]
+kind = "nouveau"
+text = "L'image des agents de code contient Chromium, piloté par Playwright, et PHP. Leurs consignes leur demandent d'ouvrir une page qu'ils ont changée, et d'y faire ce que ferait une personne. Vaut pour l'agent qui code lui-même et pour Claude Code."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Un agent est prévenu quand son budget de jetons touche à sa fin : il rend ce qui est fait et dit ce qui manque, au lieu de tout perdre. Se coupe avec `budget` dans `[harness] off`."
+
+[[release.changes]]
+kind = "attention"
+text = "L'image des sessions grossit (environ 1,4 Go) : gardez 3 Go de disque libres sur leur machine. La mise à jour la construit elle-même."
+
+[[release]]
 version = "0.67.0"
 date = "2026-12-25"
 title = "Un jour de préavis avant une mise à jour automatique"
