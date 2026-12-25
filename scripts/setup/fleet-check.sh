@@ -62,6 +62,9 @@ if shutil.which("systemctl") and url.startswith("https://127.0.0.1"):
         service = "talixio-agent"
     code, _ = run("systemctl", "is-active", service)
     report(code == 0, "the master's service is active", f"journalctl -u {service} -n 50")
+    # hidden by the master's until 0.70.0. Said, not counted: it may be stopped on purpose
+    if service != "talixio-agent" and run("systemctl", "cat", "talixio-agent")[0] == 0 and run("systemctl", "is-enabled", "talixio-agent")[0] != 0:
+        print("note Talixio Backup's agent (service talixio-agent) does not start with this machine: sudo systemctl enable --now talixio-agent")
 code, out = run(exe, "--version")
 m = re.search(r"(\d+)\.(\d+)\.(\d+)", out)
 report(bool(m) and tuple(map(int, m.groups())) >= NEED, f"version {out}", "run fleet-master.sh again (it installs %d.%d.%d or newer)" % NEED)

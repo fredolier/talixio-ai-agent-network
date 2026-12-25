@@ -2115,7 +2115,7 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 
 ### Cinquante-troisième passe (2026-12-25) : le service renommé et la version demandée (décision 93)
 
-Passe de l'auteur ; une relecture par une autre session reste à faire. Hypothèse : la machine porte aussi l'agent de sauvegarde, et le compte GitHub est volé.
+Passe de l'auteur, relue le jour même par une autre session (AL6, AL7). Hypothèse : la machine porte aussi l'agent de sauvegarde, et le compte GitHub est volé.
 
 | N° | Gravité | Constat | Suite |
 |---|---|---|---|
@@ -2124,7 +2124,8 @@ Passe de l'auteur ; une relecture par une autre session reste à faire. Hypothè
 | AL3 | Moyenne | Un fichier remplacé chez GitHub serait installé puisque son empreinte vient du même endroit. | ✅ `--sha256` : seule l'empreinte demandée est installée. Test. 📌 Sans elle, comme avant. |
 | AL4 | Basse | `--to` ferait revenir à une version ancienne, avec ses failles. | ✅ Refusé si la version installée est plus récente. Test. |
 | AL5 | Basse | Un outil prendrait un travail en cours pour un échec, et forcerait. | ✅ Code 75, dit par le fichier de root et non par le texte du journal. Test. |
-| AL6 | Basse | Un paquet d'avant la 0.70.0 posé à la main par-dessus écrit l'ancien nom à côté du nouveau. | 📌 Dit dans le guide. Le retour arrière prévu (`--rollback`) ne passe pas par là. |
+| AL6 | Moyenne | Un paquet d'avant la 0.70.0 posé à la main par-dessus écrit l'ancien nom à côté du nouveau ; la désinstallation n'en retirait qu'un, et la copie se faisait pendant que l'autre écrivait. | ✅ Les deux sont arrêtés et retirés (relecture). Test. 📌 D'ici là, deux maîtres tournent : dit dans le guide. |
+| AL7 | Moyenne | Les réglages posés à côté du service (`systemctl edit`) étaient perdus, puis appliqués à l'agent de sauvegarde. | ✅ Ils suivent le service (relecture). Tests, répétition CI. |
 
 ### Cinquante-deuxième passe (2026-12-25) : le compagnon d'un projet et les jetons par forge (décision 92)
 

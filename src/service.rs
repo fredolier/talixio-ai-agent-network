@@ -232,6 +232,7 @@ pub fn uninstall_plan(spec: &Spec) -> Plan {
             let systemctl = |rest: &[&str]| words(&[&["systemctl"], scope, rest].concat());
             plan.optional = vec![systemctl(&["disable", "--now", &format!("{}.service", unit_name(spec))])];
             plan.file = Some((unit_path(spec), String::new()));
+            plan.replaces = (spec.kind == Kind::SystemdSystem && !spec.former).then(|| Path::new(SYSTEM_UNITS).join(format!("{NAME}.service")));
             plan.commands = vec![systemctl(&["daemon-reload"])];
         }
         Kind::Launchd => {
@@ -323,16 +324,18 @@ pub fn apply(plan: &Plan, removing: bool) -> Result<Vec<String>, String> {
             std::fs::write(path, content).map_err(|e| format!("{} : {e}", path.display()))?;
         }
     }
+    let former = plan.replaces.as_ref().filter(|old| ours(old));
     if !removing {
         // launchd : retirer l'ancienne définition avant de charger la nouvelle
         let (before, after): (Vec<_>, Vec<_>) = plan.optional.iter().partition(|c| c.iter().any(|w| w == "bootout"));
         for command in before {
             let _ = run(command);
         }
-        // once the new unit is written: a machine that restarts here has one of the two
-        if let Some(old) = plan.replaces.as_ref().filter(|old| ours(old)) {
-            run(&words(&["systemctl", "disable", "--now", &format!("{NAME}.service")]))?;
-            std::fs::remove_file(old).map_err(|e| format!("{} : {e}", old.display()))?;
+        // before the new one is enabled, never after: cut in between, the machine starts no master (`fleet-update --rollback`
+        // brings it back) rather than two on the same state
+        if let Some(old) = former {
+            retire(old)?;
+            skipped.extend(move_settings(old, &old.with_file_name(format!("{MASTER}.service"))).err());
         }
         for command in &plan.commands {
             run(command)?;
@@ -343,11 +346,33 @@ pub fn apply(plan: &Plan, removing: bool) -> Result<Vec<String>, String> {
             }
         }
     } else {
+        // both names at once, after an older package was put over this one: neither starts again
+        if let Some(old) = former {
+            retire(old)?;
+        }
         for command in &plan.commands {
             run(command)?;
         }
     }
     Ok(skipped)
+}
+
+/// Stops and removes our unit of the former name.
+fn retire(old: &Path) -> Result<(), String> {
+    run(&words(&["systemctl", "disable", "--now", &format!("{NAME}.service")]))?;
+    std::fs::remove_file(old).map_err(|e| format!("{} : {e}", old.display()))
+}
+
+/// What the person changed with `systemctl edit` follows the service: left there, it would apply to another program's.
+fn move_settings(old: &Path, new: &Path) -> Result<(), String> {
+    let (from, to) = (old.with_extension("service.d"), new.with_extension("service.d"));
+    if !from.is_dir() {
+        return Ok(());
+    }
+    if to.exists() {
+        return Err(format!("{} stays there: {} exists already, merge them by hand", from.display(), to.display()));
+    }
+    std::fs::rename(&from, &to).map_err(|e| format!("{} : {e}", from.display()))
 }
 
 /// Les numéros (compte, groupe) d'un compte de la machine.
@@ -729,6 +754,7 @@ mod tests {
         assert_eq!(plan.commands[1], words(&["systemctl", "enable", "--now", "talixio-fleet.service"]));
         assert_eq!(uninstall_plan(&asked).optional, vec![words(&["systemctl", "disable", "--now", "talixio-fleet.service"])]);
         assert_eq!(status_command(&asked).last().unwrap(), "talixio-fleet.service");
+        assert_eq!(uninstall_plan(&asked).replaces, plan.replaces, "both names at once: neither stays");
         let before = Spec { former: true, ..asked.clone() };
         assert_eq!(uninstall_plan(&before).file.unwrap().0, PathBuf::from("/etc/systemd/system/talixio-agent.service"));
         assert_eq!(status_command(&before).last().unwrap(), "talixio-agent.service");
@@ -750,6 +776,16 @@ mod tests {
         assert!(!ours(&unit), "the backup agent's");
         std::fs::write(&unit, "[Service]\nExecStart=\"/opt/talixio/talixio-agent\" root --config \"/etc/talixio/talixio.toml\"\n").unwrap();
         assert!(ours(&unit));
+        // the settings beside it follow, and never over others
+        let (from, to) = (dir.path().join("talixio-agent.service.d"), dir.path().join("talixio-fleet.service.d"));
+        let settle = || move_settings(&unit, &dir.path().join("talixio-fleet.service"));
+        assert!(settle().is_ok(), "none");
+        std::fs::create_dir(&from).unwrap();
+        std::fs::write(from.join("override.conf"), "[Service]\nMemoryMax=2G\n").unwrap();
+        settle().unwrap();
+        assert!(to.join("override.conf").is_file() && !from.exists());
+        std::fs::create_dir(&from).unwrap();
+        assert!(settle().unwrap_err().contains("by hand") && from.exists());
     }
 
     #[test]

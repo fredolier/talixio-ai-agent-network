@@ -68,9 +68,16 @@ sudo fleet-update --to 0.70.0 --sha256 <the package's checksum> --when-idle
 
 It was `talixio-agent`, the name of Talixio Backup's own agent, so the two could not be on the same machine. The update renames
 it by itself. Commands change (`systemctl status talixio-fleet`, `journalctl -u talixio-fleet`), and lines logged before the
-update stay under `journalctl -u talixio-agent`. The account, the folders and the program keep their names. After
+update stay under `journalctl -u talixio-agent`. Settings made with
+`systemctl edit` follow. The account, the folders and the program keep their names. After
 `fleet-update --rollback` the service keeps the new name. Do not install a package older than 0.70.0 over it with apt: it would
 add a second service.
+
+- Talixio Backup's agent on the same machine was hidden until then. `fleet-check` says so when it does not start with the
+  machine: `sudo systemctl enable --now talixio-agent`.
+- A power cut in the second between the two names can leave no master running: `sudo fleet-update --rollback --yes`.
+- To remove the master, use `apt remove talixio-fleet`. After a rollback to a version before 0.70.0, that version's own
+  `service uninstall` would stop Talixio Backup's agent instead.
 
 ## The quick path: four scripts
 

@@ -167,10 +167,6 @@ else
     # systemd refuses a sixth start within ten seconds: starts made before this script do not count
     systemctl reset-failed "$SERVICE" 2>/dev/null || true
     "$bin" service install --config "$cfg"
-    # an older master had the name of Talixio Backup's agent, and hid its service
-    if systemctl cat talixio-agent.service >/dev/null 2>&1 && ! systemctl is-enabled -q talixio-agent.service 2>/dev/null; then
-        echo "another program's service talixio-agent is on this machine and does not start with it: sudo systemctl enable --now talixio-agent"
-    fi
 fi
 # the folder where the team writes its work (a code session's brief is a file there; a child gets it only if
 # given). Made once the service has made the account and its home, then granted, in a configuration kept too

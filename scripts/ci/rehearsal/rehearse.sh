@@ -162,7 +162,9 @@ config="$(sha256sum < /etc/talixio/talixio.toml)"
 one_service() {   # one_service <when>: ours under its name, the backup agent's own unit visible, as it was, and not started
     systemctl is-active -q talixio-fleet && systemctl is-enabled -q talixio-fleet || die "$1: talixio-fleet is not active, or does not start with the machine"
     [ ! -e /etc/systemd/system/talixio-agent.service ] || die "$1: the service of the former name is still there"
-    [ "$(systemctl show -p FragmentPath --value talixio-agent)" = "$backup" ] && [ "$(sha256sum < "$backup")" = "$backup_sum" ] || die "$1: the backup agent's service changed"
+    [ "$(readlink -f "$(systemctl show -p FragmentPath --value talixio-agent)")" = "$backup" ] && [ "$(sha256sum < "$backup")" = "$backup_sum" ] \
+        || die "$1: the backup agent's service changed: $(systemctl show -p FragmentPath -p LoadState talixio-agent | paste -sd' ')"   # /lib on Debian 12
+    [ "$(systemctl show -p Environment --value talixio-fleet)" = REHEARSAL=kept ] && [ -z "$(systemctl show -p DropInPaths --value talixio-agent)" ] || die "$1: the person's settings did not follow the service"
     ! systemctl is-active -q talixio-agent || die "$1: the backup agent's service was started"
 }
 # as a master installed before 0.70.0: its service has the name of Talixio Backup's agent, whose own unit it hides
@@ -171,6 +173,8 @@ printf '[Service]\nExecStart=/bin/sleep infinity\n[Install]\nWantedBy=multi-user
 backup_sum="$(sha256sum < "$backup")"
 systemctl disable --now talixio-fleet
 mv /etc/systemd/system/talixio-fleet.service /etc/systemd/system/talixio-agent.service
+mkdir /etc/systemd/system/talixio-agent.service.d   # a setting of the person's, as `systemctl edit` writes it
+printf '[Service]\nEnvironment=REHEARSAL=kept\n' > /etc/systemd/system/talixio-agent.service.d/override.conf
 systemctl daemon-reload && systemctl enable --now talixio-agent
 for _ in $(seq 30); do curl -fsk https://127.0.0.1:7700/api/health >/dev/null 2>&1 && break; sleep 2; done
 export DEBIAN_FRONTEND=noninteractive
@@ -285,5 +289,13 @@ rm -rf /var/lib/talixio /etc/talixio /root/fleet-setup/assistant-token
 apt-get install -y "$DIR/deb/talixio-fleet_99.0.0_$arch.deb"
 check "a new master answers" 'curl -fsk https://127.0.0.1:7700/api/health >/dev/null && [ -s /root/fleet-setup/assistant-token ]'
 check "beside the backup agent" 'systemctl is-active -q talixio-agent && [ "$(sha256sum < "$backup")" = "$backup_sum" ]'
+step "Both names at once, as an older package put over this one leaves them: an update keeps one, a removal none"
+both() { cp /etc/systemd/system/talixio-fleet.service /etc/systemd/system/talixio-agent.service; systemctl daemon-reload; systemctl enable talixio-agent; }
+both
+dpkg-reconfigure talixio-fleet || die "the package was not set up again"
+check "one master after the update" '[ ! -e /etc/systemd/system/talixio-agent.service ] && systemctl is-active -q talixio-fleet'
+both
+apt-get purge -y talixio-fleet
+check "no master after the removal" '[ ! -e /etc/systemd/system/talixio-agent.service ] && [ ! -e /etc/systemd/system/talixio-fleet.service ] && [ "$(sha256sum < "$backup")" = "$backup_sum" ]'
 [ "$fail" = 0 ] || die "see above"
 echo; echo "REHEARSAL PASSED"

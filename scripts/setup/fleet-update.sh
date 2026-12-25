@@ -59,6 +59,11 @@ former_is_ours() { grep -qs '" root --config "' "$UNITS/$FORMER.service"; }
 service() {
     if [ ! -e "$UNITS/talixio-fleet.service" ] && former_is_ours; then echo "$FORMER"; else echo talixio-fleet; fi
 }
+# Both names when an update or an older package left the two: none goes on writing in the state that is copied or put back.
+stop_service() {
+    if [ "$(service)" != "$FORMER" ] && former_is_ours; then systemctl stop "$FORMER" || return 1; fi
+    systemctl stop "$(service)"
+}
 healthy() {
     local _
     for _ in $(seq "${FLEET_WAIT:-30}"); do
@@ -153,6 +158,10 @@ restore_unit() {
     if [ -e "$UNITS/talixio-fleet.service" ] && former_is_ours; then   # stopped between the two: never two masters
         systemctl disable --now "$FORMER" || true
         rm -f "$UNITS/$FORMER.service"
+        # what the person set beside it (systemctl edit) follows, and is not left to another program's service
+        if [ -d "$UNITS/$FORMER.service.d" ] && [ ! -e "$UNITS/talixio-fleet.service.d" ]; then
+            mv "$UNITS/$FORMER.service.d" "$UNITS/talixio-fleet.service.d"
+        fi
     fi
     cp -a "$PREV/unit" "$UNITS/$(service).service" || return 1
     systemctl daemon-reload || true
@@ -169,7 +178,7 @@ put_back() {   # put_back <saved> <place>
 
 restore() {
     [ -s "$PREV/version" ] && [ -s "$PREV/state.tar" ] && [ -x "$PREV/talixio-agent" ] && [ -d "$PREV/packs" ] || { echo "no complete copy in $PREV" >&2; return 1; }
-    systemctl stop "$(service)" || true
+    stop_service || true
     put_back "$PREV/talixio-agent" "$EXE" && put_back "$PREV/packs" "$APP/packs" && put_back "$PREV/talixio.toml" "$CONFIG" || return 1
     restore_unit || return 1
     # shellcheck disable=SC2016
@@ -280,7 +289,7 @@ apply() {
     fi
 
     touch "$SETUP/update-begun"   # for fleet-auto.sh: from here a failure is the version's
-    systemctl stop "$(service)"
+    stop_service
     # from here the service is stopped: whatever happens, it starts again
     set +e
     ( set -e; save )
@@ -310,6 +319,7 @@ apply() {
     if [ -n "$blind" ]; then echo "Not checked: see above."
     elif grep -q '^FAIL ' "$SETUP/check-after"; then echo "What the checks report was already so before the update."
     else echo "All good."; fi
+    [ -n "$blind" ] || grep '^note ' "$SETUP/check-after" || true
     echo "To go back: sudo fleet-update --rollback"
 }
 

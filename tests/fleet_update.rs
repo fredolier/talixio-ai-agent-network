@@ -669,6 +669,16 @@ fn the_service_changes_its_name_once_and_there_is_never_two() {
     assert!(!w.package().0.status.success());
     assert_eq!(units(&w), fleet);
     assert!(w.read("systemctl.log").contains("disable --now talixio-agent\n") && w.path("up").exists());
+    // the two at once, after an older package was put over this one: both are stopped before the copy, one is left, with its settings
+    let w = World::new();
+    write(&w.path("units/talixio-fleet.service"), OLD_UNIT, 0o644);
+    std::fs::create_dir(w.path("units/talixio-agent.service.d")).unwrap();
+    write(&w.path("units/talixio-agent.service.d/override.conf"), "[Service]\nMemoryMax=2G\n", 0o644);
+    write(&w.path("release/fleet-master.sh"), "exit 7\n", 0o755);
+    assert!(!w.package().0.status.success());
+    assert!(w.read("systemctl.log").starts_with("stop talixio-agent\nstop talixio-fleet\n"), "{}", w.read("systemctl.log"));
+    assert_eq!(units(&w), ["talixio-fleet.service", "talixio-fleet.service.d"]);
+    assert!(w.read("units/talixio-fleet.service.d/override.conf").contains("2G") && w.path("up").exists());
     // the backup agent's own service, on a machine whose master has the new name: never touched
     let w = World::new();
     let backup = "ExecStart=/usr/bin/talixio-agent run --config /etc/talixio/agent.toml\n";
