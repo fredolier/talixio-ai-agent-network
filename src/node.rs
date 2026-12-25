@@ -163,6 +163,8 @@ pub struct Node {
     /// The installed packs and the shelf, for the interface. The master only.
     pub packs: Vec<crate::pack::PackInfo>,
     pub shelf_dir: Option<PathBuf>,
+    /// Where the machine says how updates went (`update.rs`). The master only.
+    pub update_status: Option<PathBuf>,
     /// The files that go with this agent's own role (none for the master).
     pub role_files: Vec<crate::pack::RoleFile>,
     /// The master's vault of secrets for commands. No other agent has one.
@@ -475,6 +477,7 @@ impl Node {
             team_roles: Default::default(),
             packs: cfg.pack_infos.clone(),
             shelf_dir: cfg.shelf_dir.clone(),
+            update_status: Some(cfg.update_status.clone()),
             role_files: Vec::new(),
             vault: Some(crate::secrets::Vault::open(&cfg.state_dir, cfg.secret_commands.clone())?),
             secret_rate: Mutex::default(),
@@ -539,6 +542,7 @@ impl Node {
             team_roles: Default::default(),
             packs: Vec::new(),
             shelf_dir: None,
+            update_status: None,
             role_files: boot.role_files.clone(),
             vault: None,
             secret_rate: Mutex::default(),

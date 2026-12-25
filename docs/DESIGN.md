@@ -506,7 +506,8 @@ framing); API responses carry `Cache-Control: no-store` and `nosniff`.
 make narrower tokens for clients such as Talixio AI Assistant: `talixio-agent token add <name>
 --scope read|message|approve|admin`. Each scope includes the previous one: `read` sees the tree,
 journal, models, roles, packs, tasks, missions, spend and approvals; `message` also writes to
-the master, gives or stops a mission and stops an agent; `approve` also answers approvals;
+the master, gives or stops a mission and stops an agent; `approve` also answers approvals
+and asks for an update;
 `admin` is everything. Only a SHA-256 of each token is kept, in `<state_dir>/api-tokens.json`
 (private regular file, re-read when it changes); the token is printed once. A known token that
 is too narrow gets 403. Messages sent with a scoped token are attributed in the journal.
@@ -827,6 +828,14 @@ state; the new version put in place by `fleet-master.sh`; secrets confirmed; the
 with its result before. Any failure, or a check that passed before and no longer does, puts everything back and makes apt
 fail. The preinst refuses while a mission runs, so an ordinary `apt upgrade` never cuts one.
 
+**Updates without a terminal** (Decision 89, 0.66.0). Off until the person runs `fleet-auto button` or `fleet-auto auto` as root.
+The master still cannot install anything: `POST /api/update` drops an empty file in its state directory, which a systemd path
+unit watches as root. `fleet-auto.sh` then runs `fleet-update.sh`: the latest published release, checksum verified, same
+transaction. Nothing is read from the request. An hourly timer looks for a new version, and in `auto` installs it when no
+mission runs and no agent is at work. A version that failed, or that the person went back from, is only tried again on request.
+Root writes the outcome outside the state directory; `GET /api/update` serves it, bounded and cleaned (`src/update.rs`).
+Stated limit: the checksum comes with the release, which is not signed, so `auto` trusts the GitHub account.
+
 **Permanent agents** (Decision 30). `spawn_agent` accepts `permanent: true`, at the master only.
 The master stores the creation request and replays it at each start through the ordinary creation
 path, so every check is made again. A local permanent agent keeps its identifier and its memory;
@@ -855,6 +864,7 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | POST | `/api/messages` | Sends a message to the master (`text`). |
 | POST | `/api/agents/{id}/stop` | Stops an agent and its descendants. |
 | GET | `/api/releases` | Running version and release notes. |
+| GET, POST | `/api/update` | The mode of updates without a terminal, the published version when newer, and how the last update went (scope `read`); asks the machine for the latest version, without any parameter (scope `approve`; refused when off, already asked or running, or while a mission runs). |
 | GET | `/api/models` | The master's models, its default model, and the catalogue of providers and models with their connection and activation state. Never a key. |
 | POST | `/api/providers/{id}/connect` | Tries a key (`key`) at the catalogue's address for the provider, then stores it. |
 | POST | `/api/providers/{id}/disconnect` | Removes models activated from the UI and deletes the key; refused while an agent holds one. |
@@ -888,8 +898,8 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | POST | `/api/approvals/{id}` | A person's answer (`decision`: `approve` or `refuse`, optional `note`; scope `approve`). |
 
 Scopes (section 3.7): every read route except `/api/secrets` needs `read`; `/api/messages`,
-`/api/agents/{id}/stop` and the mission routes need `message`; answering approvals needs
-`approve`; everything else needs `admin`.
+`/api/agents/{id}/stop` and the mission routes need `message`; answering approvals and
+asking for an update need `approve`; everything else needs `admin`.
 
 ## 7. Design decisions
 
@@ -935,6 +945,7 @@ Scopes (section 3.7): every read route except `/api/secrets` needs `read`; `/api
 | 86 | One harness for every model and every trade, each part of it measurable; what a trade needs stays in its role and its pack. | Published comparisons find no harness ahead on every kind of work, and general ones doing office work as well as code; a part whose gain cannot be measured is only cost. |
 | 87 | An agent may code itself (`code/worker`: `code-take`, `code-try`, `code-send`), on projects the owner marked `worker`; the project's code runs only in containers without secrets, and the push is a session's. File tools gain `edit_file`, `search_files` and partial reads. | The same coding task can be given to Claude Code or to any model, and compared, without a model key or a git token near the code that runs. |
 | 88 | A model that stops is replaced behind its alias, by itself when an inventory calls the replacement equivalent, after a person's yes otherwise. | Providers retire models every few months; an agent that names one would stop on that day, and nobody reads each provider's page. |
+| 89 | The machine updates the master when asked through the API, or by itself when nothing runs; off by default. | The person no longer opens a terminal for each version, and the master still has no right to install: it can only ask for the latest published release. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews
@@ -984,6 +995,7 @@ reviewer's.
 | 44 | Independent review of pass 43 and of the `debian` pack | 5: 3 medium, 2 low | 4 fixed and tested; 1 noted (the pack's reading commands hold the same key as `debian-run`; a key limited to reading is still to come) |
 | 45 | The harness and the bench (by the author, then reviewed by another session before release) | 5: 1 high, 1 medium, 2 low, 1 residual | 4 fixed or bounded; 1 residual (the bench runs Python that models write: a disposable container is required) |
 | 48 | What the first real coding trials showed (by the author, then reviewed by another session before release) | 5: 3 medium, 2 low | 4 fixed and tested (rights written beside `capabilities` are read there and bounded like the others; a step the model refuses twice leaves the conversation); 1 noted (a call made again after a cut connection may be billed twice) |
+| 49 | Updates without a terminal: `POST /api/update`, `fleet-auto.sh`, the systemd units (by the author, then reviewed by another session before release) | 15: 3 high, 7 medium, 4 low, 1 info | 14 fixed and tested (the request is an empty file nobody reads, handled under the master's own account; checksum before apt; a failed or undone version is not retried by itself); 1 noted. Residual: releases are not signed |
 
 Findings knowingly left open:
 

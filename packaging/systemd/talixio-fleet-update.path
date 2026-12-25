@@ -1,0 +1,10 @@
+# The button: the master drops an empty file (POST /api/update), root looks. Enabled by: sudo fleet-auto button|auto
+[Unit]
+Description=Talixio Fleet: an update was asked for
+
+[Path]
+PathExists=/var/lib/talixio/.talixio/update-wanted
+Unit=talixio-fleet-update.service
+
+[Install]
+WantedBy=multi-user.target

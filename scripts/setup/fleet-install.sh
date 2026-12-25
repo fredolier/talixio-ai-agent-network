@@ -35,7 +35,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="${TALIXIO_REPO:-fredolier/talixio-ai-agent-network}"   # owner/name
 BRANCH="${FLEET_BRANCH:-main}"
 RAW="https://raw.githubusercontent.com/$REPO/$BRANCH/scripts/setup"
-SCRIPTS=(fleet-master.sh fleet-sessions-host.sh fleet-live-login.sh fleet-jump-host.sh fleet-admin-host.sh fleet-secrets.sh fleet-check.sh fleet-measure.sh fleet-update.sh fleet.env.example)
+SCRIPTS=(fleet-master.sh fleet-sessions-host.sh fleet-live-login.sh fleet-jump-host.sh fleet-admin-host.sh fleet-secrets.sh fleet-check.sh fleet-measure.sh fleet-update.sh fleet-auto.sh fleet.env.example)
 jump="" sjump="" master="" sessions="" admin="" admin_root="" admin_like="" admin_key="" projects="" from="" from_source=""
 while [ $# -gt 0 ]; do
     case "$1" in

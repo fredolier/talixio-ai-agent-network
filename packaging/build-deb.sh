@@ -21,7 +21,10 @@ for f in "$root"/scripts/setup/fleet-*.sh; do
     [ "$(basename "$f")" = fleet-install.sh ] || install -m 755 "$f" "$lib/"
 done
 install -m 644 "$root/scripts/setup/fleet.env.example" "$lib/"
-for c in fleet-update fleet-secrets fleet-check; do ln -s "../lib/talixio-fleet/$c.sh" "$tree/usr/sbin/$c"; done
+for c in fleet-update fleet-auto fleet-secrets fleet-check; do ln -s "../lib/talixio-fleet/$c.sh" "$tree/usr/sbin/$c"; done
+# updates without a terminal: installed, never enabled here (sudo fleet-auto button|auto)
+install -d -m 755 "$tree/usr/lib/systemd/system"
+install -m 644 "$root"/packaging/systemd/talixio-fleet-update.{path,timer,service} "$tree/usr/lib/systemd/system/"
 install -m 644 "$root/LICENSE" "$tree/usr/share/doc/talixio-fleet/copyright"
 install -m 755 "$root"/packaging/debian/{preinst,postinst,prerm,postrm} "$tree/DEBIAN/"
 # read by preinst, before anything of the package is on the disk
