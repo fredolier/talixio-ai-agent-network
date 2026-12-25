@@ -219,6 +219,8 @@ class Forge(BaseHTTPRequestHandler):
         repo = "/api/v4/projects/" + urllib.parse.quote(PROJECT, safe="")
         if path == repo and self.command == "GET":
             return self.reply(200, {"id": 7, "path_with_namespace": PROJECT, "default_branch": "main"})
+        if path == repo + "/repository/branches/main" and self.command == "GET":
+            return self.reply(200, {"name": "main", "protected": True, "can_push": False})
         if path == repo + "/merge_requests" and self.command == "GET":
             return self.reply(200, [])
         if path == repo + "/merge_requests" and self.command == "POST":

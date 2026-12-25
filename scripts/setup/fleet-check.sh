@@ -156,7 +156,8 @@ for item in filter(None, env.get("CODE_PROJECTS", "").split(";")):
         path = urllib.parse.quote(repo.strip().rstrip("/").removeprefix(f"https://{host}/").removesuffix(".git"), safe="")
         base = (gitlab or f"https://{host}") + "/api/v4"
         code, info = call(f"/projects/{path}", token, base=base, insecure=False)
-        if not report(code == 200, f"{pname}: the git token reads its GitLab project", "a project token with the scopes api and write_repository"):
+        if not report(code == 200, f"{pname}: the git token reads its GitLab project",
+                      f"{host} did not answer: {info.get('error', '')[:200]}" if code == 0 else "a project token with the scopes api and write_repository"):
             continue
         branch = info.get("default_branch") or "main"
         code, b = call(f"/projects/{path}/repository/branches/{urllib.parse.quote(branch, safe='')}", token, base=base, insecure=False)
