@@ -42,6 +42,10 @@ text = "Un compte rendu trop long dit que son début a été coupé."
 kind = "correction"
 text = "Quand Claude demande un texte à la flotte, le maître l'écrit dans son résultat, au lieu de l'annoncer sans le donner."
 
+[[release.changes]]
+kind = "correction"
+text = "La mise à jour montre toujours ses dernières lignes : il arrivait que l'écran s'arrête avant de dire si la version précédente était revenue."
+
 [[release]]
 version = "0.76.0"
 date = "2026-12-25"
