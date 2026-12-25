@@ -236,3 +236,37 @@ fn a_link_in_place_of_the_masters_token_does_not_have_root_read_its_own_files() 
         assert!(!heard.contains("words-only-root-reads") && !printed.contains("words-only-root-reads") && heard.contains("/api/health"), "{printed}\n{heard}");
     }
 }
+
+/// The rules of a project (`|email=…`, `|max=2`) follow its address: they are not part of the repository's name.
+#[test]
+fn a_project_with_rules_is_looked_up_by_its_address_alone() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("fleet.env"), "CODE_GIT_TOKEN=t\nCODE_PROJECTS=demo=https://github.com/owner/demo|email=1+owner@users.noreply.github.com|max=2;plain=https://github.com/owner/plain.git\n").unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        for mut stream in listener.incoming().flatten() {
+            let mut buffer = [0u8; 4096];
+            let n = stream.read(&mut buffer).unwrap_or(0);
+            let asked = String::from_utf8_lossy(&buffer[..n]).split(' ').nth(1).unwrap_or("").to_string();
+            let (status, body) = match asked.as_str() {
+                "/repos/owner/demo" | "/repos/owner/plain" => ("200 OK", r#"{"default_branch":"main","permissions":{"push":true}}"#),
+                "/repos/owner/demo/branches/main" | "/repos/owner/plain/branches/main" => ("200 OK", r#"{"protected":true}"#),
+                _ => ("404 X", "{}"),
+            };
+            let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    let out = Command::new("bash")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/setup/fleet-check.sh"))
+        .envs([("FLEET_SETUP", tmp.path().to_str().unwrap()), ("FLEET_STATE", tmp.path().to_str().unwrap()), ("FLEET_URL", &url), ("FLEET_GITHUB_API", &url), ("FLEET_EXE", "/bin/true")])
+        .env("no_proxy", "127.0.0.1")
+        .output()
+        .unwrap();
+    let printed = String::from_utf8_lossy(&out.stdout);
+    for project in ["demo", "plain"] {
+        assert!(printed.contains(&format!("ok   {project}: the git token reads owner/{project}\n")), "{printed}");
+        assert!(printed.contains(&format!("ok   {project}: main is protected")), "{printed}");
+    }
+}
