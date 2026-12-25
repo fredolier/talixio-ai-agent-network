@@ -85,6 +85,9 @@ pub struct RootConfig {
     /// the catalogue agent keeps the packs agents propose. The master only reads it.
     #[serde(default)]
     pub shelf_dir: Option<PathBuf>,
+    /// Where the machine says how updates went (`fleet-auto.sh`). Written by root, only read here.
+    #[serde(default = "default_update_status")]
+    pub update_status: PathBuf,
     /// Les rôles des paquets installés (jamais lus dans le fichier).
     #[serde(skip)]
     pub pack_roles: BTreeMap<String, crate::pack::InstalledRole>,
@@ -800,6 +803,10 @@ fn default_role() -> String {
 fn default_listen() -> SocketAddr {
     ([127, 0, 0, 1], 7700).into()
 }
+fn default_update_status() -> PathBuf {
+    "/var/lib/talixio-fleet/update.json".into()
+}
+
 fn default_state_dir() -> PathBuf {
     ".talixio".into()
 }

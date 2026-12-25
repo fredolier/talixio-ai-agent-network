@@ -1,0 +1,15 @@
+# Runs once, as root, when asked by the path or the timer beside it. It takes no parameter from anyone.
+[Unit]
+Description=Talixio Fleet: check for a new version, and install it if asked
+Documentation=https://github.com/fredolier/talixio-ai-agent-network/blob/main/docs/GETTING-STARTED.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/talixio-fleet/fleet-auto.sh run
+Environment=HOME=/root LANG=C.UTF-8
+# TALIXIO_GITHUB_TOKEN of a private repository, if it is one
+EnvironmentFile=-/root/fleet-setup/update.env
+# the sessions' image may be rebuilt on the way
+TimeoutStartSec=2h

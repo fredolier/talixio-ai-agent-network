@@ -16,7 +16,8 @@ It downloads the package `talixio-fleet` of the latest release, checks its check
 file in hand, `sudo apt install ./talixio-fleet_<version>_amd64.deb` does the same. Then, for each new version:
 
 - `sudo apt update && sudo apt upgrade` where the machine reads a package repository that has `talixio-fleet`;
-- `sudo fleet-update` otherwise (`--check` only says whether there is a newer version).
+- `sudo fleet-update` otherwise (`--check` only says whether there is a newer version);
+- or without a terminal, once turned on (0.66.0, off by default): see below.
 
 | What | How |
 |---|---|
@@ -29,6 +30,22 @@ file in hand, `sudo apt install ./talixio-fleet_<version>_amd64.deb` does the sa
 
 The copy for going back is in `/root/fleet-setup/previous` (root only: it holds the master's keys) and does not include the
 team's work folder. The log is `/root/fleet-setup/update.log`; closing the terminal does not stop an update.
+
+### Updates without a terminal
+
+Turned on once, as root on the master:
+
+| Command | What it does |
+|---|---|
+| `sudo fleet-auto button` | looks for a new version every hour; installs it when the button is pressed in the assistant (My agent team), or on `POST /api/update` |
+| `sudo fleet-auto auto` | the same, and installs it by itself once no mission runs and no agent is at work |
+| `sudo fleet-auto off` | neither, as after the installation |
+| `sudo fleet-auto` | the mode, and how the last update went |
+
+Only the latest published release can be installed, its checksum verified, with the same copy, checks and way back as
+above. A version that failed, or that you went back from, waits for you to ask. Releases are not signed: with `auto`, the
+master trusts whatever the GitHub account publishes. Where the repository is private, put
+`TALIXIO_GITHUB_TOKEN=…` in `/root/fleet-setup/update.env` (root only). Log: `/root/fleet-setup/auto.log`.
 
 ## The quick path: four scripts
 

@@ -1609,12 +1609,7 @@ Demandé le 2026-11-20. Rien n'est codé.
       le maître avec talixio-backup : renommer ce service en `talixio-fleet`, avec le passage de l'ancien au nouveau.
     - Pas fait : le dépôt apt privé (talixio-debian y prend les `.deb` des versions publiées, par un verrou de sommes) ;
       les fichiers de version ne sont pas signés ; le dossier de travail de l'équipe n'est pas dans la copie.
-    - **Proposé, pas codé : l'assistant déclenche la mise à jour.** Raisonnable, sur le modèle de sa 1.238.0. L'assistant
-      demande au maître (`POST /api/update`, portée à part `update`, sans aucun paramètre) ; le maître, sans droit root,
-      dépose un fichier vide dans son dossier d'état ; une unité systemd `path` de root lance `fleet-update`, qui ne sait
-      installer que la dernière version publiée, jamais une version ou une adresse reçue. Un agent qui déposerait le fichier
-      n'obtiendrait donc qu'une mise à jour officielle. Éteint par défaut, allumé par la personne sur le maître. Variante
-      sans l'assistant : une minuterie de nuit. À décider par Fred.
+    - Sans terminal, d'un bouton de l'assistant ou toute seule : décision 89.
     - Revue de sécurité : trente-huitième passe, section 7.
 80. **La flotte a son propre parc de machines, tenu par talixio-debian** (2026-12-24, v0.59.0 ; idée de Fred : « créer un
     parc flotte et restreindre l'accès à flotte juste à son parc à lui », « réservé du coup avec une clé unique » ;
@@ -1764,6 +1759,25 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Limites : essayé avec le vrai inventaire, sans vraie clé de fournisseur ; un accord sans réponse expire en une heure,
       la page garde la question.
     - Revue de sécurité : quarante-septième passe, section 7.
+89. **La flotte se met à jour sans terminal** (2026-12-25, v0.66.0 ; Fred : « pourquoi est-ce que je suis encore obligé de
+    faire des commandes à la main […] je pensais qu'on avait dit que tu serais autonome là-dessus »).
+    - Éteint par défaut. La personne l'allume une fois, en root sur le maître : `sudo fleet-auto button` (cherche chaque
+      heure, installe quand on appuie), `sudo fleet-auto auto` (installe aussi toute seule) ou `off`.
+    - Le maître n'a toujours aucun droit d'installer. `POST /api/update` (portée `approve`, celle de l'assistant, pas celle du
+      connecteur Claude) dépose un fichier vide dans son dossier d'état ; une unité systemd `path` de root lance
+      `fleet-auto.sh run`, qui appelle `fleet-update.sh`. Ni version ni adresse ne sont lues dans la demande : seule la
+      dernière version publiée, empreinte vérifiée, avec la même copie, les mêmes contrôles et le même retour qu'à la main.
+    - Toute seule : seulement si aucune mission ne tourne et si aucun agent ne travaille (une conversation, une tâche
+      planifiée). D'un bouton : si aucune mission ne tourne. Redemandé juste avant l'arrêt du maître.
+    - Une version qui a échoué, ou dont la personne est revenue, attend une demande. Un maître qui ne répond pas n'est pas mis
+      à jour à l'aveugle. Une mise à jour coupée par un redémarrage est dite, et laissée à la personne.
+    - Le résultat est écrit par root dans `/var/lib/talixio-fleet/update.json`, hors du dossier d'état (que le retour en arrière
+      remet comme avant), et servi par `GET /api/update` : c'est ce que montre l'assistant.
+    - Écartés : une portée `update` à part (la portée `approve` donne déjà plus : décider des accords) ; donner sudo au maître ;
+      `unattended-upgrades` (il faudrait un dépôt apt, il ne voit pas les missions).
+    - Limites : `SHA256SUMS` vient de la même version que le paquet et n'est pas signé, donc qui prend le compte GitHub
+      installe chez le maître, sans personne en mode `auto`. Une signature hors de GitHub y répondra.
+    - Revue de sécurité : quarante-neuvième passe, section 7.
 
 ## 5. Architecture
 
@@ -1784,6 +1798,7 @@ src/
   exchange.rs   messages entre agents, relayés par les parents (décision 83)
   delivery.rs   fichiers remis à la personne, gardés par le maître (décision 84)
   transfer.rs   fichiers pris par un parent chez son enfant (décision 50)
+  update.rs     mise à jour demandée à la machine, et son résultat (décision 89)
   tls.rs        certificats, TLS 1.3, épinglage par empreinte
   api.rs        écoute réseau : lien des enfants, API JSON du maître
   model/        format neutre ; connecteurs Anthropic et compatible OpenAI
@@ -2015,6 +2030,21 @@ Passe de l'auteur, à relire par une autre session. Hypothèse : l'inventaire es
 | AF6 | Basse | Un jeton `approve` changerait de modèle. | ✅ Il ne peut que dire oui ou non à la suggestion déjà contrôlée ; un autre choix demande `admin`. Test (401 sans jeton). |
 | AF7 | Basse | Une réponse énorme ou lente bloquerait le maître. | ✅ 4 Mio et 60 secondes au plus, tâche à part, 1 000 modèles gardés. |
 | AF8 | Résiduel | Un inventaire compromis peut faire prendre un modèle moins bon du même fournisseur, ou plus cher en mentant sur les prix. | 📌 Un prix annoncé à plus d'un quart au-dessus demande un oui (test). Dit au journal, réversible ; `switch = "ask"` l'interdit tant que l'ancien modèle répond ; les plafonds par alias restent. |
+
+### Quarante-neuvième passe (2026-12-25) : la mise à jour sans terminal (décision 89)
+
+Passe de l'auteur. Hypothèse : le compte du maître est compromis, ou un agent y dépose des fichiers ; root répond à sa demande.
+
+| # | Gravité | Constat | Traitement |
+|---|---|---|---|
+| AH1 | Haute | Une version ou une adresse prise dans la demande ferait installer n'importe quoi en root. | ✅ La demande est un fichier vide, jamais lu ; la route ignore son corps. Test. |
+| AH2 | Haute | Root qui touche au fichier de demande suivrait un lien posé dans le dossier du maître. | ✅ Regardé et effacé par le compte du maître ; le maître le crée sans jamais ouvrir ce qui est là. Test. |
+| AH3 | Haute | Un paquet remplacé en route. | ✅ Empreinte vérifiée avant apt ; une autre arrête tout, le maître n'est pas arrêté. Test. 📌 Elle vient de la même version, non signée (X8) : le compte GitHub reste la racine de confiance. |
+| AH4 | Moyenne | Le connecteur Claude (portée `message`), ou un jeton de lecture, lancerait une mise à jour. | ✅ Portée `approve`. Test. |
+| AH5 | Moyenne | Demandes répétées : le maître redémarré sans fin. | ✅ Rien ne s'arrête si la version est déjà la dernière ou si quelque chose tourne ; systemd coupe une rafale, et la recherche de l'heure suivante remet la surveillance. |
+| AH6 | Moyenne | Une version qui échoue réinstallée chaque heure, ou une version annulée par la personne qui revient. | ✅ Notée par root, retentée sur demande seulement. Tests. |
+| AH7 | Basse | Le résultat affiché, écrit ou allongé par un agent. | ✅ Dans un dossier de root, borné et nettoyé à l'écriture et à la lecture ; l'assistant le reçoit comme du texte. Test. |
+| AH8 | Info | Un agent qui a la commande d'un shell sous le compte du maître peut déposer la demande. | Il n'obtient que la dernière version officielle, et seulement si la personne a allumé la fonction. |
 
 ### Quarante-huitième passe (2026-12-25) : ce que les premiers essais ont montré (décision 87, v0.65.2)
 

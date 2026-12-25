@@ -18,11 +18,22 @@ class H(http.server.BaseHTTPRequestHandler):
     def say(self, code, body):
         data = json.dumps(body).encode()
         self.send_response(code); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+    def file(self, data):
+        self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+    def github(self):   # one release: what is in root/published, a version, and the two files of root/assets
+        base = f"http://127.0.0.1:{self.server.server_port}/repos/o/r/"
+        if "/assets/" in self.path: return self.file(open(f"{root}/assets/" + self.path.rsplit("/", 1)[1], "rb").read())
+        if not os.path.exists(f"{root}/published"): return self.say(502, {})
+        if self.path.endswith("/latest"): return self.say(200, {"tag_name": "v" + open(f"{root}/published").read().strip()})
+        self.say(200, {"assets": [{"name": n, "url": f"{base}assets/{n}"} for n in os.listdir(f"{root}/assets")]})
     def do_GET(self):
+        if self.path.startswith("/repos/"): return self.github()
         up = os.path.exists(f"{root}/up")
         if not up: return self.say(503, {})
         if self.path == "/api/health": return self.say(200, {"ok": True})
         if self.headers.get("Authorization") != "Bearer the-token": return self.say(401, {})
+        if self.path == "/api/tree":
+            return self.say(200, {"name": "master", "status": "idle", "children": [{"name": "writer", "status": "working" if os.path.exists(f"{root}/working") else "idle", "children": []}]})
         if self.path == "/api/missions":
             return self.say(200, {"missions": [{"state": "running", "objective": "write a page"}] if os.path.exists(f"{root}/busy") else [{"state": "achieved", "objective": "old"}]})
         installed = open(f"{root}/app/talixio-agent").read()
@@ -41,6 +52,9 @@ s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
 open(f"{root}/port.new", "w").write(str(s.server_port)); os.rename(f"{root}/port.new", f"{root}/port")
 s.serve_forever()
 "#;
+
+/// Of the text « the package ».
+const PACKAGE_SHA256: &str = "ab326f16dec533ba65139949246581c016b9d4c77d0de0046e65f48e575372a3";
 
 struct World {
     dir: tempfile::TempDir,
@@ -96,7 +110,7 @@ impl World {
         write(&root.join("bin/id"), "#!/bin/sh\n[ \"$1\" = -u ] && echo 0\n", 0o755);
         write(
             &root.join("bin/systemctl"),
-            &format!("#!/bin/sh\necho \"$*\" >> '{0}/systemctl.log'\ncase \"$1\" in stop) rm -f '{0}/up' ;; reset-failed) : > '{0}/starts' ;; start|restart) echo x >> '{0}/starts'; [ \"$(wc -l < '{0}/starts')\" -le 5 ] || exit 1; touch '{0}/up' ;; esac\n", root.display()),
+            &format!("#!/bin/sh\necho \"$*\" >> '{0}/systemctl.log'\ncase \"$*\" in \"stop talixio-agent\") rm -f '{0}/up' ;; reset-failed*) : > '{0}/starts' ;; \"start talixio-agent\"|\"restart talixio-agent\") echo x >> '{0}/starts'; [ \"$(wc -l < '{0}/starts')\" -le 5 ] || exit 1; touch '{0}/up' ;; esac\n", root.display()),
             0o755,
         );
         // as systemd, no more than five starts in a row: four were made just before
@@ -107,9 +121,19 @@ impl World {
         write(&root.join("etc/agent.toml"), "of another program\n", 0o600);
         write(&release.join("fleet-master.sh"), &master_script(""), 0o755);
         write(&release.join("fleet-check.sh"), "echo 'ok   service'\necho 'FAIL main is not protected'\n", 0o755);
-        for name in ["fleet-update.sh", "fleet-secrets.sh", "fleet.env.example"] {
+        for name in ["fleet-update.sh", "fleet-auto.sh", "fleet-secrets.sh", "fleet.env.example"] {
             std::fs::copy(scripts.join(name), release.join(name)).unwrap();
         }
+        // a release at GitHub, and an apt that does what the package's postinst does
+        write(&root.join("published"), "2.0.0\n", 0o644);
+        write(&root.join("assets/talixio-fleet_2.0.0_amd64.deb"), "the package", 0o644);
+        write(&root.join("assets/SHA256SUMS"), &format!("{}  talixio-fleet_2.0.0_amd64.deb\n", PACKAGE_SHA256), 0o644);
+        write(&root.join("bin/dpkg"), "#!/bin/sh\necho amd64\n", 0o755);
+        write(
+            &root.join("bin/apt-get"),
+            &format!("#!/bin/sh\necho \"$*\" >> '{0}/apt.log'\ncase \"$*\" in *install*) exec bash '{0}/release/fleet-update.sh' --from-package ;; esac\n", root.display()),
+            0o755,
+        );
         write(&root.join("api.py"), API, 0o644);
         let api = Command::new("python3").arg(root.join("api.py")).arg(root).stdout(Stdio::null()).spawn().unwrap();
         let port = (0..100)
@@ -130,13 +154,20 @@ impl World {
     }
 
     fn update(&self, args: &[&str]) -> (Output, String) {
+        self.script("fleet-update.sh", args)
+    }
+
+    fn script(&self, name: &str, args: &[&str]) -> (Output, String) {
         let root = self.dir.path();
         let out = Command::new("bash")
-            .arg(root.join("release/fleet-update.sh"))
+            .arg(root.join("release").join(name))
             .args(args)
             .env("PATH", format!("{}:{}", root.join("bin").display(), std::env::var("PATH").unwrap()))
             .envs([("FLEET_SETUP", "setup"), ("FLEET_APP", "app"), ("FLEET_CONFIG", "etc/talixio.toml"), ("FLEET_HOME", "home"), ("FLEET_UNIT", "unit"), ("FLEET_PAYLOAD", "release")].map(|(k, v)| (k, root.join(v))))
             .env("FLEET_URL", format!("http://127.0.0.1:{}", self.port))
+            .env("FLEET_STATUS", root.join("status/update.json"))
+            .env("FLEET_GITHUB_API", format!("http://127.0.0.1:{}", self.port))
+            .env("TALIXIO_REPO", "o/r")
             .env("FLEET_WAIT", "2")
             .env("FLEET_RETRY", "0")
             .output()
@@ -261,9 +292,13 @@ fn the_debian_package_brings_programs_and_no_setting() {
         assert!(line.contains(" root/root "), "{line}");
         assert!(!["/etc/", "/var/", "/opt/", "/root/"].iter().any(|d| line.contains(&format!(" .{d}"))), "it would write over the machine's own files: {line}");
     }
-    for name in ["talixio-agent", "fleet-master.sh", "fleet-secrets.sh", "fleet-check.sh", "fleet-update.sh", "fleet.env.example"] {
+    for name in ["talixio-agent", "fleet-master.sh", "fleet-secrets.sh", "fleet-check.sh", "fleet-update.sh", "fleet-auto.sh", "fleet.env.example"] {
         assert!(list.contains(&format!("./usr/lib/talixio-fleet/{name}")), "{name} is missing:\n{list}");
     }
+    for unit in ["path", "timer", "service"] {
+        assert!(list.contains(&format!("./usr/lib/systemd/system/talixio-fleet-update.{unit}")), "{list}");
+    }
+    assert!(!list.contains(".wants/"), "updates without a terminal must be off until asked for: {list}");
     run("dpkg-deb", &["-e", deb, dir.path().join("control").to_str().unwrap()]);
     for name in ["preinst", "postinst", "prerm", "postrm"] {
         run("sh", &["-n", dir.path().join("control").join(name).to_str().unwrap()]);
@@ -291,4 +326,164 @@ fn a_dropped_connection_does_not_stop_the_update() {
     child.kill().unwrap();
     child.wait().unwrap();
     assert!(wait(&|| w.read("setup/update.log").contains("UPDATED: 1.0.0 → 2.0.0")), "{}", w.read("setup/update.log"));
+}
+
+/// Updates without a terminal: scripts/setup/fleet-auto.sh, as systemd runs it.
+impl World {
+    fn auto(&self, mode: &str) {
+        let (out, text) = self.script("fleet-auto.sh", &[mode]);
+        assert!(out.status.success(), "{text}");
+    }
+
+    /// The button: what the master's API drops.
+    fn ask(&self) {
+        write(&self.path("home/.talixio/update-wanted"), "", 0o600);
+    }
+
+    fn turn(&self) -> serde_json::Value {
+        let (_, text) = self.script("fleet-auto.sh", &["run"]);
+        assert!(!self.path("home/.talixio/update-wanted").exists(), "the request is still there, systemd would run this again at once: {text}");
+        serde_json::from_str(&self.read("status/update.json")).unwrap_or_default()
+    }
+
+    fn installed(&self, version: &str) -> bool {
+        self.read("app/talixio-agent").contains(version)
+    }
+}
+
+#[test]
+fn without_a_word_from_the_person_a_request_does_nothing() {
+    let w = World::new();
+    w.ask();
+    let (out, text) = w.script("fleet-auto.sh", &["run"]);
+    assert!(out.status.success() && w.installed("1.0.0") && !w.path("status/update.json").exists() && !w.path("apt.log").exists(), "{text}");
+    // turned on, then off again
+    w.auto("button");
+    assert!(w.read("systemctl.log").contains("enable --now talixio-fleet-update.path talixio-fleet-update.timer"));
+    assert!(!w.path("home/.talixio/update-wanted").exists(), "a request from before must not count");
+    w.auto("off");
+    assert!(w.read("systemctl.log").contains("disable --now talixio-fleet-update.path talixio-fleet-update.timer"));
+    assert!(!w.path("status/update.json").exists());
+    w.ask();
+    w.script("fleet-auto.sh", &["run"]);
+    assert!(w.installed("1.0.0") && !w.path("apt.log").exists());
+    assert_eq!(w.script("fleet-auto.sh", &["always"]).0.status.code(), Some(2));
+}
+
+#[test]
+fn the_button_installs_and_the_clock_only_looks() {
+    let w = World::new();
+    w.auto("button");
+    let s = w.turn();
+    assert_eq!((&s["available"], &s["state"]), (&"2.0.0".into(), &serde_json::Value::Null));
+    assert!(w.installed("1.0.0") && !w.path("apt.log").exists());
+    w.ask();
+    let s = w.turn();
+    assert_eq!((&s["state"], &s["from"], &s["to"], &s["mode"]), (&"updated".into(), &"1.0.0".into(), &"2.0.0".into(), &"button".into()), "{}", w.read("setup/auto.log"));
+    assert!(w.installed("2.0.0") && w.read("apt.log").contains("DPkg::Lock::Timeout"));
+    // the master reads it, and only root writes it
+    let mode = |p: &str| std::fs::metadata(w.path(p)).unwrap().permissions().mode() & 0o777;
+    assert_eq!((mode("status"), mode("status/update.json"), mode("setup")), (0o755, 0o644, 0o700));
+    w.ask();
+    assert_eq!(w.turn()["state"], "current");
+}
+
+#[test]
+fn a_package_that_is_not_the_published_one_is_never_installed() {
+    let w = World::new();
+    let before = w.snapshot();
+    w.auto("auto");
+    write(&w.path("assets/talixio-fleet_2.0.0_amd64.deb"), "another package", 0o644);
+    let s = w.turn();
+    assert!(s["state"] == "failed" && s["detail"].as_str().unwrap().contains("unexpected checksum"), "{s}");
+    assert!(w.snapshot() == before && !w.read("apt.log").contains("install"));
+    assert_eq!(w.read("systemctl.log").lines().filter(|l| l.starts_with("stop")).count(), 0);
+}
+
+#[test]
+fn by_itself_it_waits_for_what_is_running() {
+    let w = World::new();
+    w.auto("auto");
+    for (what, word) in [("busy", "missions"), ("working", "agents are at work")] {
+        write(&w.path(what), "", 0o644);
+        let s = w.turn();
+        assert_eq!(s["state"], "busy", "{what}: {s}");
+        assert!(w.installed("1.0.0") && !w.path("apt.log").exists(), "{word}");
+        std::fs::remove_file(w.path(what)).unwrap();
+    }
+    assert_eq!(w.turn()["state"], "updated");
+    assert!(w.installed("2.0.0"));
+}
+
+#[test]
+fn a_mission_is_not_cut_by_the_button_either() {
+    let w = World::new();
+    w.auto("button");
+    write(&w.path("busy"), "", 0o644);
+    w.ask();
+    assert_eq!(w.turn()["state"], "busy");
+    // one that starts while the package is on its way: refused by the installation itself, and still not a failure
+    std::fs::remove_file(w.path("busy")).unwrap();
+    write(&w.path("bin/dpkg"), &format!("#!/bin/sh\ntouch '{}'\necho amd64\n", w.path("busy").display()), 0o755);
+    w.ask();
+    let s = w.turn();
+    assert!(s["state"] == "busy" && w.installed("1.0.0") && !w.path("setup/update-refused").exists(), "{s}{}", w.read("setup/auto.log"));
+}
+
+#[test]
+fn a_version_that_failed_waits_for_a_person() {
+    let w = World::new();
+    write(&w.path("release/fleet-master.sh"), &master_script("exit 7"), 0o755);
+    let before = w.snapshot();
+    w.auto("auto");
+    let s = w.turn();
+    assert!(s["state"] == "failed" && s["to"] == "2.0.0" && s["detail"].as_str().unwrap().contains("auto.log"), "{s}");
+    assert_eq!(w.snapshot(), before, "the version before is not back");
+    // an hour later: not again
+    write(&w.path("release/fleet-master.sh"), &master_script(""), 0o755);
+    let installs = w.read("apt.log");
+    assert_eq!(w.turn()["state"], "failed");
+    assert_eq!(w.read("apt.log"), installs);
+    w.ask();
+    assert_eq!(w.turn()["state"], "updated");
+    // nor one the person went back from
+    assert!(w.update(&["--rollback"]).0.status.success() && w.installed("1.0.0"));
+    w.turn();
+    assert!(w.installed("1.0.0"), "it undid what the person did");
+}
+
+#[test]
+fn what_cannot_be_done_safely_is_said_and_left() {
+    let w = World::new();
+    w.auto("auto");
+    // GitHub does not answer: nothing but a word, and the last result stays
+    std::fs::remove_file(w.path("published")).unwrap();
+    let s = w.turn();
+    assert!(!s["check_error"].as_str().unwrap().is_empty() && s["state"].is_null(), "{s}");
+    write(&w.path("published"), "2.0.0\n", 0o644);
+    // a master that does not answer is not updated blind
+    std::fs::remove_file(w.path("up")).unwrap();
+    let s = w.turn();
+    assert!(s["state"] == "failed" && s["check_error"] == "" && s["detail"].as_str().unwrap().contains("does not answer") && !w.path("apt.log").exists(), "{s}");
+    write(&w.path("up"), "", 0o644);
+    // an update cut half way: the way back is a person's
+    write(&w.path("setup/update-running"), "1.0.0", 0o600);
+    assert_eq!(w.turn()["state"], "interrupted");
+    std::fs::remove_file(w.path("setup/update-running")).unwrap();
+    assert!(!w.path("apt.log").exists());
+    // the service was killed before it began: « running » does not stay
+    w.auto("button");
+    write(&w.path("status/update.json"), "{\"mode\": \"button\", \"state\": \"running\", \"to\": \"2.0.0\"}", 0o644);
+    let s = w.turn();
+    assert!(s["state"] == "failed" && s["detail"].as_str().unwrap().contains("stopped"), "{s}");
+}
+
+/// The three places that name the request and the status agree: the unit, the script, the master.
+#[test]
+fn everyone_means_the_same_files() {
+    let read = |p: &str| std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(p)).unwrap();
+    assert!(read("packaging/systemd/talixio-fleet-update.path").contains("PathExists=/var/lib/talixio/.talixio/update-wanted\n"));
+    let script = read("scripts/setup/fleet-auto.sh");
+    assert!(script.contains("${FLEET_HOME:-/var/lib/talixio}/.talixio/update-wanted") && read("src/update.rs").contains("\"update-wanted\""));
+    assert!(script.contains("/var/lib/talixio-fleet/update.json") && read("src/config.rs").contains("\"/var/lib/talixio-fleet/update.json\""));
 }
