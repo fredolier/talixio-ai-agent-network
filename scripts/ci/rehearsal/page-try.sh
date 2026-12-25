@@ -17,9 +17,9 @@ HTML
 cat > "$dir/try.sh" <<'SH'
 php -r 'foreach (["curl", "gd", "mbstring", "pdo_sqlite", "sqlite3", "dom", "zip"] as $e) if (!extension_loaded($e)) { echo "PHP lacks $e\n"; exit(1); } echo "php ok\n";'
 psql "$(postgres-start page_test)" -Atc "SELECT 'database ' || current_database()"
-# its ready-made file is on GitHub, out of reach: it is built here
-( mkdir /tmp/native && cd /tmp/native && npm init -y && npm install --no-audit --no-fund bcrypt@5.1.1 ) > /tmp/native.log 2>&1 || tail -n 20 /tmp/native.log
-( cd /tmp/native && node -e "console.log('native module:', require('bcrypt').compareSync('a', require('bcrypt').hashSync('a', 4)))" )
+# its ready-made file is on GitHub, out of reach: it is built here (not in /tmp, where nothing runs)
+( mkdir "$HOME/native" && cd "$HOME/native" && npm init -y && npm install --no-audit --no-fund bcrypt@5.1.1 ) > /tmp/native.log 2>&1 || tail -n 20 /tmp/native.log
+( cd "$HOME/native" && node -e "console.log('native module:', require('bcrypt').compareSync('a', require('bcrypt').hashSync('a', 4)))" )
 php -S 127.0.0.1:8000 >/dev/null 2>&1 &
 sleep 1
 cat > /tmp/page.cjs <<'JS'
