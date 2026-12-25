@@ -21,6 +21,10 @@ kind = "sécurité"
 text = "Un dépôt marqué `client` ou `europe` dans les réglages du maître ne s'ouvre pas de cette façon, même si la ligne est écrite après. La mémoire d'une session ne passe plus à un autre dépôt du même nom. Seul un jeton « approve » décide ; un agent ne le peut pas et ne voit pas les dépôts non ouverts."
 
 [[release.changes]]
+kind = "amélioration"
+text = "Le tableau de l'assistant dit ce que fait une session ouverte dans l'appli Claude (l'outil et sa cible), au lieu de « Claude Code: … »."
+
+[[release.changes]]
 kind = "correction"
 text = "Un script que Claude Code écrit dans son dossier temporaire démarre : il échouait avec « Permission denied »."
 

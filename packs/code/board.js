@@ -3,6 +3,7 @@
 // nothing to the session. Everything Claude Code wrote is data here: parsed, cut, passed on, never run.
 //
 //   node board.js event <kind> [text file] [question file]   tells the board; prints "<sequence number> [stop]"
+//                                                            PreToolUse: the text file is what Claude Code gives its hook
 //   node board.js cost <claude.json>                         what the session cost, for the plan's week
 //   node board.js wait <sequence number> <seconds> <file>    waits for a reply and writes it to the file;
 //                                                            exit 0: a reply, 1: none in time, 3: the board waits no more
@@ -43,10 +44,19 @@ async function event(kind, more = {}) {
 }
 
 const UNKNOWN = { tool_name: 'Claude Code', tool_input: { query: '…' } };   // at work, without knowing on what
+/** What a tool is doing, without the content it writes. */
+function shown(name, given) {
+  const input = given && typeof given === 'object' ? given : {};
+  const key = SHOWN.find((k) => typeof input[k] === 'string');
+  return { tool_name: String(name || '').slice(0, 60), tool_input: key ? { [key]: input[key].slice(0, DETAIL_MAX) } : {} };
+}
+function noted(file) {
+  try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); return j.tool_name ? shown(j.tool_name, j.tool_input) : UNKNOWN; } catch { return UNKNOWN; }
+}
 const TEXT_FIELD = { UserPromptSubmit: 'prompt', Stop: 'last_assistant_message', Notification: 'message' };
 
 async function tell(kind, textFile, questionFile) {
-  const more = kind === 'PreToolUse' ? { ...UNKNOWN } : {};
+  const more = kind === 'PreToolUse' ? { ...noted(textFile) } : {};
   if (textFile && TEXT_FIELD[kind]) more[TEXT_FIELD[kind]] = read(textFile, TEXT_MAX);
   const question = questionFile ? read(questionFile, QUESTION_MAX).trim() : '';
   if (question) more.question = question;
@@ -90,9 +100,7 @@ async function follow(answerFile, stopFile) {
     const parts = j.type === 'assistant' && j.message && Array.isArray(j.message.content) ? j.message.content : [];
     for (const p of parts) {
       if (!p || p.type !== 'tool_use') continue;
-      const input = p.input && typeof p.input === 'object' ? p.input : {};
-      const key = SHOWN.find((k) => typeof input[k] === 'string');
-      doing = { tool_name: String(p.name || '').slice(0, 60), tool_input: key ? { [key]: input[key].slice(0, DETAIL_MAX) } : {} };
+      doing = shown(p.name, p.input);
     }
   };
   const beat = async () => {
