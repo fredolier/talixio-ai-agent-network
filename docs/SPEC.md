@@ -1866,7 +1866,7 @@ Demandé le 2026-11-20. Rien n'est codé.
     - L'assistant montre toujours la version, la date de la dernière recherche et le bouton.
     - Écarté : que l'assistant demande lui-même à GitHub (deux avis possibles sur « la dernière version »).
     - Revue de sécurité : cinquante-cinquième passe, section 7.
-96. **Les dépôts des sessions se choisissent depuis l'assistant** (2026-12-25, v0.74.0, paquet `code` v23). Demandé par Fred après
+97. **Les dépôts des sessions se choisissent depuis l'assistant** (2026-12-25, v0.75.0, paquet `code` v24). Demandé par Fred après
     avoir ouvert son compte GitHub par un bloc collé dans un terminal : un bouton « + Dépôt Git », GitLab compris.
     - Le maître tient les choix (`src/projects.rs`, `code-projects.json`), à part de `CODE_PROJECTS`, et les pose par-dessus à chaque
       remise du réglage à une commande. `fleet-secrets.sh` relancé ne les efface donc pas.
@@ -1877,7 +1877,7 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Écartés : écrire dans `fleet.env` depuis l'API (fichier de root) ; donner la liste entière aux agents (noms de clients) ;
       saisir le jeton d'une nouvelle forge dans l'assistant (il passerait par lui : à faire sur la page du maître, plus tard).
     - Limites : une session déjà ouverte continue quand on ferme son dépôt ; 64 Kio de liste, soit environ 500 dépôts.
-    - Revue de sécurité : cinquante-sixième passe, section 7.
+    - Revue de sécurité : cinquante-septième passe, section 7.
 
 ## 5. Architecture
 
@@ -2153,25 +2153,25 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 | AH14 | Basse | Une version publiée entre les deux lectures faisait passer une réussite pour un échec. | ✅ La version choisie est celle qui est installée (`--only`). |
 | AH15 | Basse | Un texte du maître dans le journal faisait passer un échec pour « occupé », donc retenté chaque heure. | ✅ Dit par un fichier de root, plus par le journal. Test. |
 
-### Cinquante-sixième passe (2026-12-25) : les dépôts choisis depuis l'assistant (décision 96)
+### Cinquante-septième passe (2026-12-25) : les dépôts choisis depuis l'assistant (décision 97)
 
-Passe de l'auteur (AO1 à AO8), puis relecture par une autre session, qui a rejoué les attaques (AO9 à AO13). Hypothèses : le jeton « approve » de l'assistant a fui ; un nom de dépôt est hostile.
+Passe de l'auteur (AP1 à AP8), puis relecture par une autre session, qui a rejoué les attaques (AP9 à AP13). Hypothèses : le jeton « approve » de l'assistant a fui ; un nom de dépôt est hostile.
 
 | N° | Gravité | Constat | Suite |
 |---|---|---|---|
-| AO1 | Haute | L'écran lèverait la règle `client` ou `europe` posée par l'opérateur. | ✅ Refusé ; ce qui est choisi ne fait qu'ajouter un refus à sa ligne. Tests. |
-| AO2 | Haute | Une demande ouvrirait une adresse de son choix, ou glisserait une règle (`worker`) ou une ligne. | ✅ Seulement un dépôt rendu par les jetons, forme stricte, règles fixes. Tests. |
-| AO3 | Moyenne | Un jeton « approve » volé ouvre tous les dépôts que les jetons git atteignent. | 📌 Il peut déjà approuver et lancer. Borné : une branche et une demande de fusion en brouillon, ligne au journal, refus de l'opérateur intacts. Écrire `client` dans `CODE_PROJECTS` pour ce qui ne doit jamais s'ouvrir. |
-| AO4 | Moyenne | Des choix illisibles rouvriraient un dépôt fermé. | ✅ Aucun projet tant que le fichier ne se lit pas. Test. |
-| AO5 | Moyenne | Un dépôt fermé, renommé chez la forge, s'ouvrirait par la ligne du compte. | ✅ Son numéro est noté avec le choix. Test. |
-| AO6 | Moyenne | Le jeton d'un projet irait à une autre forge. | ✅ Seulement si ce projet est encore sur la même. Tests. |
-| AO7 | Moyenne | Un jeton GitLab personnel peut pousser sur `main` des dépôts qu'on ouvre. | 📌 La session ne voit pas le jeton et root ne pousse que sa branche. Protéger `main` chez GitLab reste la vraie barrière. |
-| AO8 | Basse | Un agent lirait les noms des dépôts non ouverts, clients compris. | ✅ Aucune forme de commande ne le permet. |
-| AO9 | Haute | Une ligne `client` écrite après une ouverture ne l'emportait pas (adresse écrite autrement, compte entier). | ✅ Relevé à la relecture. `shield` compare adresse, numéro, compte et jeton avant chaque départ. Test qui rejoue. |
-| AO10 | Haute | Des dépôts d'un client paraissaient à ouvrir : atteints par le seul jeton de son projet, ou dans un sous-groupe de son compte. | ✅ Relevé à la relecture. Le refus est hérité et verrouillé. Test. |
-| AO11 | Moyenne à haute | Un dépôt qui prenait le nom d'un autre recevait la mémoire de ses sessions. | ✅ Relevé à la relecture. Le nom d'un choix ne change plus, même fermé ; le volume porte le dépôt et un autre est refusé. Tests. 📌 Une mémoire d'avant la 0.74.0 n'a pas de marque : elle reste à son projet, jamais à un dépôt choisi. |
-| AO12 | Moyenne | La ligne de l'opérateur retirée, ses règles (`worker`, `ci`) survivaient dans le choix ; de deux lignes d'un même dépôt, une seule était fermée. | ✅ Relevé à la relecture. Seul l'état est gardé, posé sur toutes ses lignes. Test. |
-| AO13 | Basse | Le jeton d'un projet retiré partait vers la forge d'un dépôt choisi du même nom ; un dépôt renommé ne se fermait plus ; une liste coupée se lisait de travers ; la liste était ouverte aux jetons `read`. | ✅ Relevé à la relecture. Jeton de projet réservé aux lignes de l'opérateur, dépôt retrouvé par son numéro, liste coupée refusée, portée `approve`. Tests. |
+| AP1 | Haute | L'écran lèverait la règle `client` ou `europe` posée par l'opérateur. | ✅ Refusé ; ce qui est choisi ne fait qu'ajouter un refus à sa ligne. Tests. |
+| AP2 | Haute | Une demande ouvrirait une adresse de son choix, ou glisserait une règle (`worker`) ou une ligne. | ✅ Seulement un dépôt rendu par les jetons, forme stricte, règles fixes. Tests. |
+| AP3 | Moyenne | Un jeton « approve » volé ouvre tous les dépôts que les jetons git atteignent. | 📌 Il peut déjà approuver et lancer. Borné : une branche et une demande de fusion en brouillon, ligne au journal, refus de l'opérateur intacts. Écrire `client` dans `CODE_PROJECTS` pour ce qui ne doit jamais s'ouvrir. |
+| AP4 | Moyenne | Des choix illisibles rouvriraient un dépôt fermé. | ✅ Aucun projet tant que le fichier ne se lit pas. Test. |
+| AP5 | Moyenne | Un dépôt fermé, renommé chez la forge, s'ouvrirait par la ligne du compte. | ✅ Son numéro est noté avec le choix. Test. |
+| AP6 | Moyenne | Le jeton d'un projet irait à une autre forge. | ✅ Seulement si ce projet est encore sur la même. Tests. |
+| AP7 | Moyenne | Un jeton GitLab personnel peut pousser sur `main` des dépôts qu'on ouvre. | 📌 La session ne voit pas le jeton et root ne pousse que sa branche. Protéger `main` chez GitLab reste la vraie barrière. |
+| AP8 | Basse | Un agent lirait les noms des dépôts non ouverts, clients compris. | ✅ Aucune forme de commande ne le permet. |
+| AP9 | Haute | Une ligne `client` écrite après une ouverture ne l'emportait pas (adresse écrite autrement, compte entier). | ✅ Relevé à la relecture. `shield` compare adresse, numéro, compte et jeton avant chaque départ. Test qui rejoue. |
+| AP10 | Haute | Des dépôts d'un client paraissaient à ouvrir : atteints par le seul jeton de son projet, ou dans un sous-groupe de son compte. | ✅ Relevé à la relecture. Le refus est hérité et verrouillé. Test. |
+| AP11 | Moyenne à haute | Un dépôt qui prenait le nom d'un autre recevait la mémoire de ses sessions. | ✅ Relevé à la relecture. Le nom d'un choix ne change plus, même fermé ; le volume porte le dépôt et un autre est refusé. Tests. 📌 Une mémoire d'avant la 0.75.0 n'a pas de marque : elle reste à son projet, jamais à un dépôt choisi. |
+| AP12 | Moyenne | La ligne de l'opérateur retirée, ses règles (`worker`, `ci`) survivaient dans le choix ; de deux lignes d'un même dépôt, une seule était fermée. | ✅ Relevé à la relecture. Seul l'état est gardé, posé sur toutes ses lignes. Test. |
+| AP13 | Basse | Le jeton d'un projet retiré partait vers la forge d'un dépôt choisi du même nom ; un dépôt renommé ne se fermait plus ; une liste coupée se lisait de travers ; la liste était ouverte aux jetons `read`. | ✅ Relevé à la relecture. Jeton de projet réservé aux lignes de l'opérateur, dépôt retrouvé par son numéro, liste coupée refusée, portée `approve`. Tests. |
 
 ### Cinquante-cinquième passe (2026-12-25) : la recherche à la demande (décision 95)
 
