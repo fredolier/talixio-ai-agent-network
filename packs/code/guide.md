@@ -177,7 +177,9 @@ token reaches.
 it at its forge, keeps it in its state directory (`code-tokens.json`, readable by its account alone, as the other secrets), and only
 says whose it is and until when. It takes the place of the one written here for that forge; removed there, this one serves again. A
 project's own token stays that project's. Only GitHub, GitLab and the forges your `CODE_PROJECTS` names take one: for a new one, write one of
-its repositories here first. Never write a token in a conversation.
+its repositories here first. Never write a token in a conversation. It goes wherever `CODE_GIT_TOKEN` goes: to every agent you allow that secret,
+on another machine too, and in place of a narrower one you gave a single role. If the page says that the file of the git tokens cannot be read, the
+tokens written here serve; correct or remove `code-tokens.json` on the master, then give the tokens again.
 
 **Then, by asking**: "open a session on cards", "another one on cards, for the export, from the branch develop", "which
 sessions are open?", "stop the export one". The assistant asks the master directly, without a model in between

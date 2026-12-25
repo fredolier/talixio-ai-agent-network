@@ -310,21 +310,27 @@ fn a_line_that_refuses_wins_over_a_persons_choice() {
     assert!(out.contains("two\thttps://gitlab.com/grp/sub/two\tclient\t") && out.contains("three\thttps://gitlab.com/else/three\t-\t"), "{out}");
     // reached by the token given for a client's project; and what a person opened with that token before
     let app = "app=https://gitlab.com/grp/one|client=claude";
-    let with = |projects: &str, args: &[&str]| {
+    let with_tokens = |tokens: &str, projects: &str, args: &[&str]| {
         let out = Command::new(concat!(env!("CARGO_MANIFEST_DIR"), "/packs/code/code-repos"))
             .args(args)
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
             .env("TALIXIO_AGENT", "/opt/talixio-agent")
             .env("TALIXIO_CODE_FORGE_API", &api)
-            .env("CODE_GIT_TOKEN", "app=tok-app;site=tok-old")
+            .env("CODE_GIT_TOKEN", tokens)
             .env("CODE_PROJECTS", projects)
             .output()
             .unwrap();
         format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
     };
+    let with = |projects: &str, args: &[&str]| with_tokens("app=tok-app;site=tok-old", projects, args);
     let out = with(app, &["--all"]);
     assert!(out.contains("three\thttps://gitlab.com/else/three\tclient=claude\t\tapp\t13"), "{out}");
+    // the same token given twice, for the forge or for another project too: still the client's
+    for tokens in ["app=tok-app;gitlab.com=tok-app", "other=tok-app;app=tok-app"] {
+        let out = with_tokens(tokens, &format!("other=https://gitlab.com/grp/sub/two;{app}"), &["--all"]);
+        assert!(out.contains("three\thttps://gitlab.com/else/three\tclient=claude\t"), "{tokens}: {out}");
+    }
     let three = "three=https://gitlab.com/else/three|companion|chosen|id=13|token=app";
     assert_eq!(with(&format!("{app};{three}"), &["three"]), "three=https://gitlab.com/else/three|client=claude\n");
     // but closing a project says nothing of the others its token reaches
@@ -378,6 +384,18 @@ fn the_tokens_are_told_without_being_shown() {
         .output()
         .unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout), "gitlab.com\tapp\tacme-lab\t2027-03-01\tapi, write_repository\t\ngithub.com\t\t\t\t\tno token\ngitlab.com\t\t\t\t\tno token\n");
+    // an answer that is not what a forge gives leaves the others told
+    let odd = forge_of(vec![
+        ("/user", r#"{"login":["x"]}"#.into()),
+        ("/api/v4/user", r#"{"username":7}"#.into()),
+        ("/api/v4/personal_access_tokens/self", r#"{"scopes":5,"expires_at":{}}"#.into()),
+        ("/user/repos", "[5]".into()),
+        ("/api/v4/projects", "[5]".into()),
+    ]);
+    let (ok, out) = repos("a=https://github.com/acme/a", &odd, &["--tokens"]);
+    assert!(ok && out.contains("gitlab.com\t\t7\t\t\t\n") && out.contains("github.com\t\t"), "{out}");
+    let (ok, out) = repos("a=https://github.com/acme/a", &odd, &["--all"]);
+    assert!(ok && out.matches("gave something else than a list of repositories").count() == 2 && !out.contains("Traceback"), "{out}");
     let (refusing, _) = forge("{}", "401 Unauthorized");
     let (ok, out) = repos("a=https://github.com/acme/a", &refusing, &["--tokens"]);
     assert!(ok && out.matches("answered 401: this token is refused there, or has ended").count() == 2, "{out}");

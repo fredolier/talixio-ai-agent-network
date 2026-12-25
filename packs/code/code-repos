@@ -132,6 +132,8 @@ def reached(host, token):
         if not isinstance(found, list):
             die(f"{host} gave something else than a list of repositories")
         for item in found:
+            if not isinstance(item, dict):
+                die(f"{host} gave something else than a list of repositories")
             path = str(item.get("full_name" if github else "path_with_namespace") or "")
             # an address of ours, from a path checked here: never one the forge's answer would name
             if not re.fullmatch(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+", path) or item.get("archived"):
@@ -266,7 +268,8 @@ def bearer(host, token):
     else:
         _, own, _ = ask(api(host) + "/personal_access_tokens/self", token)
         own = own if isinstance(own, dict) else {}
-        until, scopes = str(own.get("expires_at") or ""), ", ".join(map(str, own.get("scopes") or []))
+        scopes = own.get("scopes")
+        until, scopes = str(own.get("expires_at") or ""), ", ".join(map(str, scopes)) if isinstance(scopes, list) else ""
     plain = lambda text: re.sub(r"[^A-Za-z0-9 _.,:@/-]", "", text)[:120]
     return plain(str(user.get("login") or user.get("username") or "")), plain(until)[:10], plain(scopes)
 
@@ -276,6 +279,7 @@ def everything():
     listed, seen, asked, rows, silent = list(projects()), {}, set(), [], []
     refused = {name: refusal(rules, SHARED) for name, _, rules in lines()}
     theirs = {}   # what the token given for a client's project reaches is that client's
+    kept = {(host, token): refused[project] for host, token, project in tokens() if refused.get(project)}   # the same one may be given twice
     for host, token, project in tokens():
         if (host, token) in asked:
             continue
@@ -283,8 +287,8 @@ def everything():
         try:
             for path, at, number in reached(host, token):
                 # reached by the forge's token and by a project's: the forge's, which comes first, is the one used
-                if refused.get(project):
-                    theirs[same(f"https://{host}/{path}")] = refused[project]
+                if (host, token) in kept:
+                    theirs[same(f"https://{host}/{path}")] = kept[host, token]
                 seen.setdefault(same(f"https://{host}/{path}"), (f"https://{host}/{path}", at, number, project))
         except SystemExit as why:
             silent.append(("", host, "", str(why).removeprefix("code-repos: "), "", ""))

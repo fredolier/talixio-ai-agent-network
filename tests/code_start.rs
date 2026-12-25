@@ -332,6 +332,14 @@ fn a_forge_receives_its_own_token_and_never_another_ones() {
         assert!(ok && env.contains(&format!("CODE_GIT_TOKEN={wanted}\n")) && env.matches("tok-").count() == 1, "{project}: {out}\n{env}");
         assert_eq!(env.lines().find_map(|l| l.strip_prefix("CODE_FROM=")), base, "{env}");
     }
+    // a forge written another way is the same one, in a project's address as in the list of tokens
+    for (address, given) in [("www.github.com", "github.com"), ("github.com:443", "github.com"), ("GitHub.com", "github.com"), ("github.com", "www.github.com")] {
+        let t = tempfile::tempdir().unwrap();
+        fake_docker(t.path(), 0);
+        let (ok, out) = start_with(t.path(), &format!("site=https://{address}/acme/site"), "site", &[], &[("CODE_GIT_TOKEN", &format!("{given}=tok-hub;gitlab.com=tok-lab"))]);
+        let env = std::fs::read_to_string(t.path().join("copied/session.env")).unwrap_or_default();
+        assert!(ok && env.contains("CODE_GIT_TOKEN=tok-hub\n") && !env.contains("tok-lab"), "{address}: {out}");
+    }
     // a forge nobody gave a token for: refused, and no other token is tried there
     let t = tempfile::tempdir().unwrap();
     fake_docker(t.path(), 0);

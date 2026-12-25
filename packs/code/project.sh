@@ -35,12 +35,15 @@ find_project() {
     CODE_PROJECTS="$found"
 }
 
+# forge_name <host>: the one form of a forge's name, whatever way it is written, as host_of in code-repos.
+forge_name() { local name="${1,,}"; name="${name%:443}"; printf '%s' "${name#www.}"; }
+
 # git_token: the token of this project alone. CODE_GIT_TOKEN is one token for every project, or a list
 # name=token;host=token: a project's own first, then its forge's. A forge never receives the token of another one.
 # After project_rules, whose rule token=<project> names the project whose token serves this one too: on the same forge only.
 # Sets CODE_GIT_TOKEN.
 git_token() {
-    local project="$1" host entries entry own="" forges=""
+    local project="$1" host forge entries entry own="" forges=""
     [ -n "${CODE_GIT_TOKEN:-}" ] || die "no git token was given to this command (CODE_GIT_TOKEN): this is for the operator"
     [[ "$CODE_GIT_TOKEN" = *=* ]] || return 0
     host="${url#https://}"; host="${host%%/*}"
@@ -54,9 +57,11 @@ git_token() {
     elif [ -n "$chosen" ]; then
         project=""   # a token given to an operator's project of that name is not for this one
     fi
+    forge="$(forge_name "$host")"
     IFS=';' read -r -a entries <<< "$CODE_GIT_TOKEN"
     for entry in ${entries[@]+"${entries[@]}"}; do
-        case "${entry%%=*}" in "$project") own="${entry#*=}" ;; "$host") forges="${entry#*=}" ;; esac
+        if [ "${entry%%=*}" = "$project" ]; then own="${entry#*=}"
+        elif [ "$(forge_name "${entry%%=*}")" = "$forge" ]; then forges="${entry#*=}"; fi
     done
     CODE_GIT_TOKEN="${own:-$forges}"
     [ -n "$CODE_GIT_TOKEN" ] || die "no git token for project \"$project\" nor for $host in CODE_GIT_TOKEN: this is for the operator"

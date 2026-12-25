@@ -2202,6 +2202,10 @@ Passe de l'auteur. Hypothèses : le jeton « approve » de l'assistant a fui ; l
 | AR5 | Basse | Un jeton contenant « ; » ou « = » ajouterait une ligne à la liste. | ✅ Lettres, chiffres, « _ », « - », « . », de 20 à 255 caractères. Test. |
 | AR6 | Basse | Le fichier illisible laisserait le maître sans jeton, ou une erreur en citerait un morceau. | ✅ Les jetons de l'opérateur servent, l'erreur ne dit que la ligne. Test. |
 | AR7 | Info | Gardé en clair dans le dossier d'état. | 📌 Lisible par le seul compte du maître, comme le coffre. Une copie du disque le contient : donner une date de fin aux jetons. |
+| AR8 | Moyenne | Le même jeton donné pour un projet de client et pour sa forge ôtait la règle « client » aux autres dépôts. | ✅ Relevé à la relecture, corrigé dès la 0.75.0 (AP18). |
+| AR9 | Basse | Un projet écrit avec `www.` ou `:443` perdait son jeton dès qu'un jeton était donné depuis l'assistant. | ✅ Une seule forme de nom de forge, dans `project.sh` comme dans `code-repos`. Test. |
+| AR10 | Basse | Une forge à la réponse étrange faisait tomber toute la liste des jetons. | ✅ Chaque réponse est vérifiée, les autres jetons restent dits. Test. |
+| AR11 | Info | Le jeton va partout où l'opérateur a permis `CODE_GIT_TOKEN`, une autre machine comprise, et remplace un jeton plus étroit donné à un seul rôle. | 📌 Dit dans le guide. |
 
 ### Cinquante-huitième passe (2026-12-25) : ce dont le maître est fait (décision 98)
 
@@ -2236,6 +2240,7 @@ Passe de l'auteur (AP1 à AP8), puis deux lectures par une autre session, qui a 
 | AP15 | Basse | Un dépôt ouvert, renommé, puis remplacé par un autre à son ancienne adresse : la session s'ouvrait sur le remplaçant. | ✅ Relevé à la seconde lecture. Le numéro donné par la forge est comparé à celui du choix avant chaque départ. Test. |
 | AP16 | Info | `/tmp` d'une session accepte les programmes : Claude Code y écrit des scripts, qui échouaient (code 126). | 📌 Rien de perdu : `/work` et le dossier personnel en acceptaient déjà ; `nosuid` et `nodev` restent. |
 | AP17 | Basse | Le tableau reçoit l'outil en cours d'une session ouverte, noté par elle : contenu d'un fichier, ou lien vers un fichier de root. | ✅ Lu sous le compte de l'agent, dans un temps borné ; seuls l'outil et sa cible partent (300 caractères), comme pour les autres sessions. Tests. |
+| AP18 | Moyenne | Le même jeton donné au projet d'un client et à sa forge : les autres dépôts de ce client se proposaient comme les autres. | ✅ Relevé par la relecture des jetons (AR). Le refus suit le jeton, d'où qu'il soit donné. Test qui rejoue l'attaque. |
 
 ### Cinquante-sixième passe (2026-12-25) : le tour ajouté pour une page pas ouverte (décision 96)
 
