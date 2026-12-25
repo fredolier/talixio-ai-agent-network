@@ -124,12 +124,14 @@ forget() {
 # the wait starts. The moment is this machine's: the date GitHub gives is not believed.
 announced() {
     local sum version="" known="" since="" now
+    [ ! -s "$SEEN" ] || read -r version known since < "$SEEN" || true
+    # another version took its place on the screen: the one before starts from nothing if it comes back
+    if [ -n "$version" ] && [ "$version" != "$1" ]; then forget; version=""; fi
     if ! sum="$(fleet_update --only "$1" --sum 2>"$LOG")"; then
         status check_error="the checksum of $1 could not be read"   # still shown as coming, and still stoppable
         return 1
     fi
     now="$(date +%s)"
-    [ ! -s "$SEEN" ] || read -r version known since < "$SEEN" || true
     if [ "$version" = "$1" ] && [ "$known" != "$sum" ]; then
         status state=failed from="$(installed)" to="$1" at=@now detail="the published file of $1 changed after it was announced: the wait starts again. Did you publish it?"
     fi

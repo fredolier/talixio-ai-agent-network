@@ -540,6 +540,12 @@ fn a_version_withdrawn_then_back_is_announced_again() {
     assert_eq!(w.turn()["planned_at"], 0);
     write(&w.path("published"), "2.0.0\n", 0o644);
     assert!(w.turn()["planned_at"].as_u64().unwrap() > 86400 * 1000 * 1000 && w.installed("1.0.0"));
+    // the same behind another version, whose checksums cannot be read: what was on the screen was that one
+    long_ago();
+    write(&w.path("published"), "2.0.1\n", 0o644);
+    assert_eq!(w.turn()["planned_at"], 0);
+    write(&w.path("published"), "2.0.0\n", 0o644);
+    assert!(w.turn()["planned_at"].as_u64().unwrap() > 86400 * 1000 * 1000 && w.installed("1.0.0"));
     // its checksums cannot be read: it stays announced, and can be stopped
     let sums = w.read("assets/SHA256SUMS");
     std::fs::remove_file(w.path("assets/SHA256SUMS")).unwrap();

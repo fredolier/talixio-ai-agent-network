@@ -246,7 +246,7 @@ apply() {
         refuse_if_busy   # asked last, right before the service stops
         if [ "${FLEET_UNATTENDED:-}" = auto ]; then
             refuse_if_working
-            ! briefly test -e "$STATE/update-hold" || die "stopped from the assistant: nothing was changed"
+            ! { briefly test -e "$STATE/update-hold" || briefly test -L "$STATE/update-hold"; } || die "stopped from the assistant: nothing was changed"
         fi
     elif [ -n "${FLEET_UNATTENDED:-}" ]; then
         die "the master stopped answering: nothing was changed"
