@@ -241,7 +241,7 @@ fn a_link_in_place_of_the_masters_token_does_not_have_root_read_its_own_files() 
 #[test]
 fn a_project_with_rules_is_looked_up_by_its_address_alone() {
     let tmp = tempfile::tempdir().unwrap();
-    std::fs::write(tmp.path().join("fleet.env"), "CODE_GIT_TOKEN=t\nCODE_PROJECTS=demo=https://github.com/owner/demo|email=1+owner@users.noreply.github.com|max=2;plain=https://github.com/owner/plain.git\n").unwrap();
+    std::fs::write(tmp.path().join("fleet.env"), "CODE_GIT_TOKEN=github.com=t;gitlab.com=l\nCODE_PROJECTS=cards=https://gitlab.com/g/cards|companion;far=https://git.example.org/a/b;demo=https://github.com/owner/demo|email=1+owner@users.noreply.github.com|max=2;plain=https://github.com/owner/plain.git\n").unwrap();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || {
@@ -253,6 +253,8 @@ fn a_project_with_rules_is_looked_up_by_its_address_alone() {
             let (status, body) = match asked.as_str() {
                 "/repos/owner/demo" | "/repos/owner/plain" => ("200 OK", r#"{"default_branch":"main","permissions":{"push":true}}"#),
                 "/repos/owner/demo/branches/main" | "/repos/owner/plain/branches/main" => ("200 OK", r#"{"protected":true}"#),
+                "/api/v4/projects/g%2Fcards" if String::from_utf8_lossy(&buffer[..n]).contains("Bearer l\r\n") => ("200 OK", r#"{"default_branch":"main"}"#),
+                "/api/v4/projects/g%2Fcards/repository/branches/main" => ("200 OK", r#"{"protected":true,"can_push":true}"#),
                 _ => ("404 X", "{}"),
             };
             let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
@@ -260,11 +262,14 @@ fn a_project_with_rules_is_looked_up_by_its_address_alone() {
     });
     let out = Command::new("bash")
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/setup/fleet-check.sh"))
-        .envs([("FLEET_SETUP", tmp.path().to_str().unwrap()), ("FLEET_STATE", tmp.path().to_str().unwrap()), ("FLEET_URL", &url), ("FLEET_GITHUB_API", &url), ("FLEET_EXE", "/bin/true")])
+        .envs([("FLEET_SETUP", tmp.path().to_str().unwrap()), ("FLEET_STATE", tmp.path().to_str().unwrap()), ("FLEET_URL", &url), ("FLEET_GITHUB_API", &url), ("FLEET_GITLAB_API", &url), ("FLEET_EXE", "/bin/true")])
         .env("no_proxy", "127.0.0.1")
         .output()
         .unwrap();
     let printed = String::from_utf8_lossy(&out.stdout);
+    // each forge with its own token; one that could push to the main branch is said
+    assert!(printed.contains("ok   cards: the git token reads its GitLab project") && printed.contains("ok   cards: main is protected"), "{printed}");
+    assert!(!printed.contains("ok   cards: the token cannot push to main") && !printed.contains("ok   far:") && printed.contains("far: a git token is given for it"), "{printed}");
     for project in ["demo", "plain"] {
         assert!(printed.contains(&format!("ok   {project}: the git token reads owner/{project}\n")), "{printed}");
         assert!(printed.contains(&format!("ok   {project}: main is protected")), "{printed}");

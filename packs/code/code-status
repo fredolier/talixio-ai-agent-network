@@ -26,4 +26,5 @@ session_id "$1"
 state="$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "talixio-code-$1" 2>/dev/null)" || die "no session $1 on $where"
 echo "session $1: $state"
 case "$state" in running*) docker stats --no-stream --format 'load: cpu {{.CPUPerc}}, memory {{.MemUsage}}' "talixio-code-$1" 2>/dev/null | plain || true ;; esac
+docker logs "talixio-code-$1" 2>&1 | grep -F '[talixio-code] talk to it: ' | tail -n 1 | cut -c1-300 | plain || true
 docker logs --tail 15 "talixio-code-$1" 2>&1 | cut -c1-300 | plain

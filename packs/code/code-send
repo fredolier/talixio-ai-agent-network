@@ -14,14 +14,14 @@ small_file "$message" "the message"
 [[ "$(readlink -f "$message")" != "$(readlink -f "$dir")"/* ]] || die "the message file is among the project's files and would be pushed with them: write it outside $dir"
 read_record "$dir"
 worker_rules "$project"
-[ -n "${CODE_GIT_TOKEN:-}" ] || die "no git token was given to this command (CODE_GIT_TOKEN): this is for the operator"
+git_token "$project"
 pull_request
 [ -z "$(docker ps --quiet --filter label=talixio.code-branch="$branch")" ] || die "a Claude Code session works on $branch: wait for it to end"
 mkdir "$work/in"
 give_tree "$dir"
 cp "$message" "$work/in/brief.md"
 ( umask 077
-  printf 'CODE_GIT_TOKEN=%s\nCODE_CONTINUE=%s\nCODE_BASE=%s\n' "$CODE_GIT_TOKEN" "$sent" "$base" > "$work/in/session.env"
+  printf 'CODE_GIT_TOKEN=%s\nCODE_CONTINUE=%s\nCODE_BASE=%s\nCODE_FROM=%s\n' "$CODE_GIT_TOKEN" "$sent" "$base" "$from" > "$work/in/session.env"
   [ -z "$openpr" ] || printf 'CODE_OPEN_PR=%s\nCODE_FORGE=%s\n' "$openpr" "$forge" >> "$work/in/session.env"
   [ -z "$ci" ] || printf 'CODE_CI=1\n' >> "$work/in/session.env"
   [ -z "$projemail" ] || printf 'CODE_GIT_EMAIL=%s\n' "$projemail" >> "$work/in/session.env" )

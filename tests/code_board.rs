@@ -3,11 +3,14 @@
 //! session; without a question the session ends at once; a stop asked there ends the work and keeps what was done.
 #![cfg(target_os = "linux")]
 
-use std::io::{BufRead, Read, Write};
+mod board;
+
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
+
+use board::board;
 
 /// The sessions run as the same account, and each one ends by stopping every process of that account: in turn.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -28,36 +31,6 @@ fn run(program: &str, args: &[&str]) -> String {
     let out = Command::new(program).args(args).output().unwrap();
     assert!(out.status.success(), "{program} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
     String::from_utf8_lossy(&out.stdout).into_owned()
-}
-
-/// A stand-in for the board: keeps each request, and answers what `answer(path, body)` says.
-fn board(answer: impl Fn(&str, &str) -> (u16, String) + Send + 'static) -> (u16, Arc<Mutex<Vec<String>>>) {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let heard = Arc::new(Mutex::new(Vec::new()));
-    let kept = heard.clone();
-    std::thread::spawn(move || {
-        for mut stream in listener.incoming().flatten() {
-            let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
-            let (mut first, mut length, mut line) = (String::new(), 0usize, String::new());
-            while reader.read_line(&mut line).unwrap_or(0) > 0 && line != "\r\n" {
-                if first.is_empty() {
-                    first = line.split(' ').nth(1).unwrap_or("").to_string();
-                }
-                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                    length = v.trim().parse().unwrap_or(0);
-                }
-                line.clear();
-            }
-            let mut body = vec![0; length];
-            let _ = reader.read_exact(&mut body);
-            let body = String::from_utf8_lossy(&body).into_owned();
-            let (status, text) = answer(&first, &body);
-            kept.lock().unwrap().push(format!("{first} {body}"));
-            let _ = write!(stream, "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len());
-        }
-    });
-    (port, heard)
 }
 
 struct Session {

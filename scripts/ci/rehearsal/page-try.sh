@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # What an agent of the cluster can check of a page, in the real image: runs the pack's own `code-try` on a small page, with
 # the network restricted as the guide advises. The browser must open the page, click, and report an error of the page; it
-# must not reach a host outside the list. PHP must have what a project's tests usually ask.
+# must not reach a host outside the list. PHP must have what a project's tests usually ask, and a database must start.
 # Usage: page-try.sh <path of code-try>. Needs Docker and the image `code-image` builds. Test code.
 set -euo pipefail
 try="$(readlink -f "$1")"
@@ -16,6 +16,7 @@ document.querySelector('button').onclick = () => { document.querySelector('outpu
 HTML
 cat > "$dir/try.sh" <<'SH'
 php -r 'foreach (["curl", "gd", "mbstring", "pdo_sqlite", "sqlite3", "dom", "zip"] as $e) if (!extension_loaded($e)) { echo "PHP lacks $e\n"; exit(1); } echo "php ok\n";'
+psql "$(postgres-start page_test)" -Atc "SELECT 'database ' || current_database()"
 php -S 127.0.0.1:8000 >/dev/null 2>&1 &
 sleep 1
 cat > /tmp/page.cjs <<'JS'
@@ -43,6 +44,6 @@ SH
 said="$(env -i PATH="$PATH" TMPDIR="$dir" TALIXIO_AGENT=/opt/talixio/talixio-agent CODE_SSH_KEY=this-machine \
     CODE_PROJECTS='page=https://forge.invalid/page|worker' CODE_EGRESS_HOSTS=registry.npmjs.org bash "$try" "$dir/repo" "$dir/try.sh" 2>&1)" || { echo "$said"; exit 1; }
 echo "$said"
-for line in 'php ok' 'page error: missing is not defined' 'output: 1' 'picture: true' 'outside: refused' 'past the proxy: refused' 'ended with status 0'; do
+for line in 'php ok' 'database page_test' 'page error: missing is not defined' 'output: 1' 'picture: true' 'outside: refused' 'past the proxy: refused' 'ended with status 0'; do
     grep -qF "$line" <<< "$said" || { echo "page-try: \"$line\" is missing" >&2; exit 1; }
 done
