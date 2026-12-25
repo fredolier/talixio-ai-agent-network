@@ -28,7 +28,7 @@ diagnose() {
     printf '
 ######## Diagnostics
 '
-    journalctl -u talixio-agent -n 80 --no-pager 2>/dev/null | cut -c1-400 || true
+    journalctl -u talixio-fleet -u talixio-agent -n 80 --no-pager 2>/dev/null | cut -c1-400 || true
     echo "--- stand-ins (last events)"; tail -n 40 "$DIR/events.jsonl" | cut -c1-600 || true
     command -v docker >/dev/null || return 0
     echo "--- containers"; docker ps -a --filter label=talixio.code || true
@@ -65,7 +65,7 @@ step "1. fleet-master.sh --from-source (branch ${FLEET_BRANCH:-default})"
 bash "$ROOT/scripts/setup/fleet-master.sh" --from-source
 
 step "The master's model: the stand-in (Fred connects his provider in the web interface instead)"
-cfg="$(systemctl cat talixio-agent | sed -n 's/.*--config[= ]"\{0,1\}\([^" ]*\).*/\1/p' | head -n1)"
+cfg="$(systemctl cat talixio-fleet | sed -n 's/.*--config[= ]"\{0,1\}\([^" ]*\).*/\1/p' | head -n1)"
 [ -f "$cfg" ] || die "no configuration found for the service"
 echo "configuration: $cfg"
 install -d -o talixio-agent -g talixio-agent -m 755 "$WORK"
@@ -88,7 +88,7 @@ open(path, "w").write(text)
 PY
 # checked as the service runs it: as root, packs owned by root would read as the master's own
 runuser -u talixio-agent -- /opt/talixio/talixio-agent check --config "$cfg"
-systemctl restart talixio-agent
+systemctl restart talixio-fleet
 for _ in $(seq 30); do curl -fsk https://127.0.0.1:7700/api/health >/dev/null 2>&1 && break; sleep 2; done
 
 step "2. fleet-sessions-host.sh on this same machine (the master reaches it over ssh)"
@@ -159,17 +159,38 @@ on_version() {   # on_version <version> <when>
     echo "ok: $2: $1"
 }
 config="$(sha256sum < /etc/talixio/talixio.toml)"
+one_service() {   # one_service <when>: ours under its name, the backup agent's own unit visible, as it was, and not started
+    systemctl is-active -q talixio-fleet && systemctl is-enabled -q talixio-fleet || die "$1: talixio-fleet is not active, or does not start with the machine"
+    [ ! -e /etc/systemd/system/talixio-agent.service ] || die "$1: the service of the former name is still there"
+    [ "$(readlink -f "$(systemctl show -p FragmentPath --value talixio-agent)")" = "$backup" ] && [ "$(sha256sum < "$backup")" = "$backup_sum" ] \
+        || die "$1: the backup agent's service changed: $(systemctl show -p FragmentPath -p LoadState talixio-agent | paste -sd' ')"   # /lib on Debian 12
+    [ "$(systemctl show -p Environment --value talixio-fleet)" = REHEARSAL=kept ] && [ -z "$(systemctl show -p DropInPaths --value talixio-agent)" ] || die "$1: the person's settings did not follow the service"
+    ! systemctl is-active -q talixio-agent || die "$1: the backup agent's service was started"
+}
+# both names at once, as an older package put over this one leaves them
+both() { cp /etc/systemd/system/talixio-fleet.service /etc/systemd/system/talixio-agent.service; systemctl daemon-reload; systemctl enable talixio-agent; }
+# as a master installed before 0.72.0: its service has the name of Talixio Backup's agent, whose own unit it hides
+backup=/usr/lib/systemd/system/talixio-agent.service
+printf '[Service]\nExecStart=/bin/sleep infinity\n[Install]\nWantedBy=multi-user.target\n' > "$backup"
+backup_sum="$(sha256sum < "$backup")"
+systemctl disable --now talixio-fleet
+mv /etc/systemd/system/talixio-fleet.service /etc/systemd/system/talixio-agent.service
+mkdir /etc/systemd/system/talixio-agent.service.d   # a setting of the person's, as `systemctl edit` writes it
+printf '[Service]\nEnvironment=REHEARSAL=kept\n' > /etc/systemd/system/talixio-agent.service.d/override.conf
+systemctl daemon-reload && systemctl enable --now talixio-agent
+for _ in $(seq 30); do curl -fsk https://127.0.0.1:7700/api/health >/dev/null 2>&1 && break; sleep 2; done
 export DEBIAN_FRONTEND=noninteractive
 if apt-get install -y "$DIR/deb-broken/talixio-fleet_98.0.0_$arch.deb"; then die "apt did not see that the upgrade failed"; fi
-on_version "$now" "after an upgrade that failed"
+on_version "$now" "after an upgrade that failed"; one_service "after an upgrade that failed"
 apt-get install -y "$DIR/deb/talixio-fleet_99.0.0_$arch.deb" || die "the package was not installed"
-on_version 99.0.0 "after the package"
+on_version 99.0.0 "after the package"; one_service "after the package"
 [ "$(dpkg-query -W -f '${Status}' talixio-fleet)" = "install ok installed" ] || die "dpkg: $(dpkg-query -W -f '${Status}' talixio-fleet)"
 docker image inspect talixio-code:99 >/dev/null || die "the new version's image was not built"
 fleet-update --rollback || die "going back failed"
-on_version "$now" "after going back"
+on_version "$now" "after going back"; one_service "after going back"
+both
 dpkg-reconfigure talixio-fleet || die "the package was not set up again"
-on_version 99.0.0 "after dpkg-reconfigure"
+on_version 99.0.0 "after dpkg-reconfigure"; one_service "after an update that found both names"
 
 step "4c. The same without a terminal: off, then asked through the API, systemd doing the rest"
 fleet-update --rollback || die "going back failed"
@@ -220,18 +241,12 @@ image=talixio-code:99
 step "The session image, with the stand-in Claude Code and the forge's CA on top (no Claude token in CI)"
 ctx="$(mktemp -d)"
 cp "$DIR/ca.crt" "$ctx/rehearsal-ca.crt"
-cat > "$ctx/claude" <<'SH'
-#!/bin/bash
-# stand-in for Claude Code in the rehearsal: reads the brief, commits HELLO.md, answers with the last line of `claude -p --output-format stream-json`
-cat > /dev/null
-echo "hello from the rehearsal" > HELLO.md
-git add HELLO.md && git -c user.name="Stand-in" -c user.email=stand-in@rehearsal.invalid commit -qm "Add HELLO.md"
-printf '{"type":"result","is_error":false,"num_turns":1,"duration_ms":1200,"total_cost_usd":0,"result":"Added HELLO.md at the root."}\n'
-SH
+cp "$HERE/claude" "$HERE/account.js" "$ctx/"
 cat > "$ctx/Dockerfile" <<DOCKER
 FROM $image
 COPY rehearsal-ca.crt /usr/local/share/ca-certificates/rehearsal-ca.crt
 COPY claude /usr/local/bin/claude
+COPY account.js /usr/local/lib/talixio/account.js
 RUN chmod 755 /usr/local/bin/claude && update-ca-certificates >/dev/null
 ENV NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/rehearsal-ca.crt
 DOCKER
@@ -255,18 +270,26 @@ check "main did not move" '[ "$(git -C "$DIR/git/acme/e2e" rev-list --count main
 check "a draft merge request was opened for that branch, towards main" 'grep "forge.merge_request" "$DIR/events.jsonl" | python3 -c "import json,sys; r=[json.loads(l)[\"request\"] for l in sys.stdin]; b=sys.argv[1]; sys.exit(0 if any(x[\"source_branch\"]==b and x[\"target_branch\"]==\"main\" and x[\"title\"].startswith(\"Draft: \") for x in r) else 1)" "$branch"'
 check "the git token went to the forge only with authentication asked (no token in a URL)" '! grep -q "e2e-git-token" <(docker ps -a --format "{{.Command}}")'
 check "the session's container is gone after code-result" '[ -z "$(docker ps -aq --filter label=talixio.code)" ]'
+check "sessions that stay open share one sign-in, keep their memory and are stopped" 'bash "$HERE/open-sessions.sh" "$src/packs/code" "$bridge:$FORGE_PORT" "$DIR/git/acme/e2e" e2e-git-token-0123456789 "$DIR/ca.crt"'
 sshq() { ssh -i /root/fleet-setup/fleet-code -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 fleet@127.0.0.1 "$@" 2>/dev/null; }
 check "the master's key logs in on the sessions machine" 'sshq true'
 bash "$ROOT/scripts/setup/fleet-sessions-host.sh" --revoke
 check "after fleet-sessions-host.sh --revoke, it no longer does (PRD S-15)" '! sshq true'
 step "The package removed: the service is gone, what is the person's stays"
+systemctl enable --now talixio-agent   # the backup agent, at work from here on
 apt-get purge -y talixio-fleet
 check "nothing looks for updates any more" '[ ! -e /usr/lib/systemd/system/talixio-fleet-update.path ] && [ ! -e /var/lib/talixio-fleet ] && ! systemctl is-active -q talixio-fleet-update.timer'
-check "the service is gone" '! systemctl is-active -q talixio-agent && [ ! -e /etc/systemd/system/talixio-agent.service ]'
+check "the service is gone" '! systemctl is-active -q talixio-fleet && [ ! -e /etc/systemd/system/talixio-fleet.service ]'
+check "the backup agent's still runs" 'systemctl is-active -q talixio-agent && [ "$(sha256sum < "$backup")" = "$backup_sum" ]'
 check "the configuration, the memory and the settings are kept" '[ -f /etc/talixio/talixio.toml ] && [ -f "$STATE/api-token" ] && [ -f /root/fleet-setup/fleet.env ]'
 step "And installed on a machine without a master"
 rm -rf /var/lib/talixio /etc/talixio /root/fleet-setup/assistant-token
 apt-get install -y "$DIR/deb/talixio-fleet_99.0.0_$arch.deb"
 check "a new master answers" 'curl -fsk https://127.0.0.1:7700/api/health >/dev/null && [ -s /root/fleet-setup/assistant-token ]'
+check "beside the backup agent" 'systemctl is-active -q talixio-agent && [ "$(sha256sum < "$backup")" = "$backup_sum" ]'
+step "Both names at once: a removal leaves none"
+both
+apt-get purge -y talixio-fleet
+check "no master after the removal" '[ ! -e /etc/systemd/system/talixio-agent.service ] && [ ! -e /etc/systemd/system/talixio-fleet.service ] && [ "$(sha256sum < "$backup")" = "$backup_sum" ]'
 [ "$fail" = 0 ] || die "see above"
 echo; echo "REHEARSAL PASSED"

@@ -1,20 +1,21 @@
 // What one session leaves in the sign-in volume must not reach the next one: a hook, an MCP server or a
 // transcript written there by a misled session would run, or be read, in the following session of the project.
 // Keeps the sign-in, and what the person accepted by hand (plain flags, never a list, a command or a key); removes the rest. Run as Claude Code's account, before it.
-// node live-login.js <configuration folder> <work folder> [keep]
+// node live-login.js <configuration folder> <work folder> <sign-in folder> [keep]
+// The sign-in is in a folder of its own, which every live session shares: the person's plain answers come from there.
 // `keep`, for a companion: its last conversation (the one named in .companion) and its notes on this work folder stay too, as
 // plain text files, nothing else.
 'use strict';
 const fs = require('fs');
 const path = require('path');
 
-const [dir, work, keep] = process.argv.slice(2);
-const CREDENTIALS = '.credentials.json', STATE = '.claude.json', SETTINGS = 'settings.json', COMPANION = '.companion';
+const [dir, work, signIn, keep] = process.argv.slice(2);
+const STATE = '.claude.json', SETTINGS = 'settings.json', COMPANION = '.companion';
 const ACCOUNT = 'oauthAccount', TEXTS = ['theme', 'userID', 'installMethod', 'lastOnboardingVersion', 'firstStartTime'];
 
 const read = (name) => {
   try {
-    const value = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
+    const value = JSON.parse(fs.readFileSync(path.join(signIn, name), 'utf8'));
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
   } catch (e) {
     return {};
@@ -46,7 +47,6 @@ const clean = (folder) => {
 
 for (const name of fs.readdirSync(dir)) {
   const file = path.join(dir, name);
-  if (name === CREDENTIALS && fs.lstatSync(file).isFile()) continue;
   if (talk && name === COMPANION) continue;
   if (keep === 'keep' && name === 'projects' && fs.lstatSync(file).isDirectory()) { clean(name); continue; }
   fs.rmSync(file, { recursive: true, force: true });

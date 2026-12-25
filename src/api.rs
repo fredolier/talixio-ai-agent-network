@@ -75,6 +75,9 @@ pub async fn start_listener(
             .route("/api/missions/review", get(missions_review))
             .route("/api/missions/{id}", get(mission))
             .route("/api/missions/{id}/stop", post(mission_stop))
+            .route("/api/sessions", get(sessions).post(session_start))
+            .route("/api/sessions/projects", get(session_projects))
+            .route("/api/sessions/{id}/stop", post(session_stop))
             .route("/api/files", get(files))
             .route("/api/files/{id}", get(file))
             .route("/api/spend", get(spend))
@@ -660,6 +663,36 @@ async fn mission_stop(State(app): State<App>, headers: HeaderMap, Path(id): Path
         Err(denied) => return denied,
     };
     changed(crate::missions::stop(&app.node, &id, &caller.name))
+}
+
+/// The code sessions on the sessions' machine, and the projects they may work on: what the `code` pack answers.
+async fn sessions(State(app): State<App>, headers: HeaderMap) -> Response {
+    match authorize(&app, &headers, Scope::Read) {
+        Ok(_) => changed(crate::sessions::list(&app.node).await),
+        Err(denied) => denied,
+    }
+}
+
+async fn session_projects(State(app): State<App>, headers: HeaderMap) -> Response {
+    match authorize(&app, &headers, Scope::Read) {
+        Ok(_) => changed(crate::sessions::projects(&app.node).await),
+        Err(denied) => denied,
+    }
+}
+
+/// Opens a session the person talks to, without a model in between.
+async fn session_start(State(app): State<App>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    match authorize(&app, &headers, Scope::Message) {
+        Ok(caller) => changed(crate::sessions::start(&app.node, &body, &caller.name).await),
+        Err(denied) => denied,
+    }
+}
+
+async fn session_stop(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>) -> Response {
+    match authorize(&app, &headers, Scope::Message) {
+        Ok(caller) => changed(crate::sessions::stop(&app.node, &id, &caller.name).await),
+        Err(denied) => denied,
+    }
 }
 
 #[derive(Deserialize)]

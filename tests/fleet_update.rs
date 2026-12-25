@@ -52,6 +52,9 @@ open(f"{root}/port.new", "w").write(str(s.server_port)); os.rename(f"{root}/port
 s.serve_forever()
 "#;
 
+/// The service of a master before 0.72.0, whose name is also the one of Talixio Backup's agent.
+const OLD_UNIT: &str = "ExecStart=\"/opt/talixio/talixio-agent\" root --config \"/etc/talixio/talixio.toml\"\n";
+
 /// Of the text « the package ».
 const PACKAGE_SHA256: &str = "ab326f16dec533ba65139949246581c016b9d4c77d0de0046e65f48e575372a3";
 
@@ -81,7 +84,7 @@ fn exe(version: &str) -> String {
 /// The master script of a release, reduced to what the update relies on; `then` runs once the new version is in place.
 fn master_script(then: &str) -> String {
     format!(
-        "set -e\ncp \"$FLEET_BIN\" \"$FLEET_APP/talixio-agent\"\necho new > \"$FLEET_APP/packs/code/pack.toml\"\necho changed >> \"$FLEET_CONFIG\"\necho migrated >> \"$FLEET_HOME/.talixio/store\"\nsystemctl restart talixio-agent\n{then}\n"
+        "set -e\ncp \"$FLEET_BIN\" \"$FLEET_APP/talixio-agent\"\necho new > \"$FLEET_APP/packs/code/pack.toml\"\necho changed >> \"$FLEET_CONFIG\"\necho migrated >> \"$FLEET_HOME/.talixio/store\"\nsystemctl disable --now talixio-agent\nrm -f \"$FLEET_UNITS/talixio-agent.service\"\necho 'ExecStart=\"x\" root --config \"y\" # new' > \"$FLEET_UNITS/talixio-fleet.service\"\nsystemctl restart talixio-fleet\n{then}\n"
     )
 }
 
@@ -109,9 +112,10 @@ impl World {
         write(&root.join("bin/id"), "#!/bin/sh\n[ \"$1\" = -u ] && echo 0\n", 0o755);
         write(
             &root.join("bin/systemctl"),
-            &format!("#!/bin/sh\necho \"$*\" >> '{0}/systemctl.log'\ncase \"$*\" in \"stop talixio-agent\") rm -f '{0}/up' ;; reset-failed*) : > '{0}/starts' ;; \"start talixio-agent\"|\"restart talixio-agent\") echo x >> '{0}/starts'; [ \"$(wc -l < '{0}/starts')\" -le 5 ] || exit 1; touch '{0}/up' ;; esac\n", root.display()),
+            &format!("#!/bin/sh\necho \"$*\" >> '{0}/systemctl.log'\ncase \"$*\" in \"stop talixio-\"*|\"disable --now talixio-agent\") rm -f '{0}/up' ;; reset-failed*) : > '{0}/starts' ;; \"start talixio-\"*|\"restart talixio-\"*) echo x >> '{0}/starts'; [ \"$(wc -l < '{0}/starts')\" -le 5 ] || exit 1; touch '{0}/up' ;; esac\n", root.display()),
             0o755,
         );
+        write(&root.join("units/talixio-agent.service"), OLD_UNIT, 0o644);
         // as systemd, no more than five starts in a row: four were made just before
         write(&root.join("starts"), "x\nx\nx\nx\n", 0o644);
         // what the package brings: fleet-update.sh and fleet-secrets.sh are the real ones
@@ -163,7 +167,7 @@ impl World {
             .arg(root.join("release").join(name))
             .args(args)
             .env("PATH", format!("{}:{}", root.join("bin").display(), std::env::var("PATH").unwrap()))
-            .envs([("FLEET_SETUP", "setup"), ("FLEET_APP", "app"), ("FLEET_CONFIG", "etc/talixio.toml"), ("FLEET_HOME", "home"), ("FLEET_UNIT", "unit"), ("FLEET_PAYLOAD", "release")].map(|(k, v)| (k, root.join(v))))
+            .envs([("FLEET_SETUP", "setup"), ("FLEET_APP", "app"), ("FLEET_CONFIG", "etc/talixio.toml"), ("FLEET_HOME", "home"), ("FLEET_UNITS", "units"), ("FLEET_PAYLOAD", "release")].map(|(k, v)| (k, root.join(v))))
             .env("FLEET_URL", format!("http://127.0.0.1:{}", self.port))
             .env("FLEET_STATUS", root.join("status/update.json"))
             .env("FLEET_GITHUB_API", format!("http://127.0.0.1:{}", self.port))
@@ -222,7 +226,7 @@ fn an_update_installs_confirms_the_secrets_that_were_fine_and_can_be_undone() {
 fn whatever_fails_the_master_is_back_exactly_as_it_was() {
     let cases: [(&str, &str, &str); 4] = [
         ("the installation stops half way", "fleet-master.sh", "exit 7"),
-        ("the new version never answers", "fleet-master.sh", "systemctl stop talixio-agent"),
+        ("the new version never answers", "fleet-master.sh", "systemctl stop talixio-fleet"),
         ("something that worked no longer does", "fleet-check.sh", "echo 'ok   service'; echo 'FAIL main is not protected'; grep -q 2.0.0 \"$FLEET_EXE\" && echo 'FAIL ssh to the sessions machine'"),
         ("a secret cannot be saved", "fleet-secrets.sh", "exit 1"),
     ];
@@ -319,7 +323,7 @@ fn a_dropped_connection_does_not_stop_the_update() {
         .arg(root.join("release/fleet-update.sh"))
         .arg("--from-package")
         .env("PATH", format!("{}:{}", root.join("bin").display(), std::env::var("PATH").unwrap()))
-        .envs([("FLEET_SETUP", "setup"), ("FLEET_APP", "app"), ("FLEET_CONFIG", "etc/talixio.toml"), ("FLEET_HOME", "home"), ("FLEET_UNIT", "unit"), ("FLEET_PAYLOAD", "release")].map(|(k, v)| (k, root.join(v))))
+        .envs([("FLEET_SETUP", "setup"), ("FLEET_APP", "app"), ("FLEET_CONFIG", "etc/talixio.toml"), ("FLEET_HOME", "home"), ("FLEET_UNITS", "units"), ("FLEET_PAYLOAD", "release")].map(|(k, v)| (k, root.join(v))))
         .env("FLEET_URL", format!("http://127.0.0.1:{}", w.port))
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -566,7 +570,7 @@ fn two_lines_for_the_package_are_not_a_checksum() {
     let name = "talixio-fleet_2.0.0_amd64.deb";
     for first in ["z".repeat(64), "0".repeat(64)] {
         write(&w.path("assets/SHA256SUMS"), &format!("{first}  {name}\n{PACKAGE_SHA256}  {name}\n"), 0o644);
-        assert!(!w.update(&["--only", "2.0.0", "--sum"]).0.status.success());
+        assert!(!w.update(&["--to", "2.0.0", "--sum"]).0.status.success());
         let (out, text) = w.update(&[]);
         assert!(!out.status.success() && text.contains("unexpected checksum") && w.installed("1.0.0"), "{text}");
     }
@@ -606,9 +610,9 @@ fn a_stop_counts_until_the_last_moment() {
 #[test]
 fn what_is_installed_is_what_was_announced() {
     let w = World::new();
-    let (_, text) = w.script("fleet-update.sh", &["--only", "2.0.0", "--sum"]);
+    let (_, text) = w.script("fleet-update.sh", &["--to", "2.0.0", "--sum"]);
     assert_eq!(text.trim(), PACKAGE_SHA256);
-    let mut announced = w.command("fleet-update.sh", &["--only", "2.0.0"]);
+    let mut announced = w.command("fleet-update.sh", &["--to", "2.0.0"]);
     let out = announced.env("FLEET_ANNOUNCED_SUM", "0".repeat(64)).output().unwrap();
     assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("not the one that was announced") && w.installed("1.0.0") && !w.path("apt.log").exists());
 }
@@ -633,6 +637,84 @@ fn a_version_stopped_by_the_person_waits_for_them() {
     // the person changes their mind
     w.ask();
     assert_eq!(w.turn()["state"], "updated");
+}
+
+/// The rename of 0.72.0, on a master already installed.
+#[test]
+fn the_service_changes_its_name_once_and_there_is_never_two() {
+    let units = |w: &World| {
+        let mut names: Vec<String> = std::fs::read_dir(w.path("units")).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        names
+    };
+    let fleet = ["talixio-fleet.service"];
+    // it works, then the person goes back: the former definition under the new name, started with the machine
+    let w = World::new();
+    assert!(w.package().0.status.success());
+    assert_eq!(units(&w), fleet);
+    assert!(w.read("systemctl.log").starts_with("stop talixio-agent\n"), "{}", w.read("systemctl.log"));
+    let calls = w.read("systemctl.log").len();
+    assert!(w.update(&["--rollback"]).0.status.success());
+    assert_eq!((units(&w).as_slice(), w.read("units/talixio-fleet.service")), (&fleet.map(String::from)[..], OLD_UNIT.into()));
+    assert!(w.read("systemctl.log")[calls..].contains("enable talixio-fleet\n") && w.path("up").exists());
+    // stopped before the new name is there: the former one stays
+    let w = World::new();
+    write(&w.path("release/fleet-master.sh"), "exit 7\n", 0o755);
+    assert!(!w.package().0.status.success());
+    assert_eq!((units(&w), w.read("units/talixio-agent.service")), (vec!["talixio-agent.service".into()], OLD_UNIT.into()));
+    assert!(w.path("up").exists());
+    // stopped between the two
+    let w = World::new();
+    write(&w.path("release/fleet-master.sh"), "cp \"$FLEET_UNITS/talixio-agent.service\" \"$FLEET_UNITS/talixio-fleet.service\"\nexit 7\n", 0o755);
+    assert!(!w.package().0.status.success());
+    assert_eq!(units(&w), fleet);
+    assert!(w.read("systemctl.log").contains("disable --now talixio-agent\n") && w.path("up").exists());
+    // the two at once, after an older package was put over this one: both are stopped before the copy, one is left, with its settings
+    let w = World::new();
+    write(&w.path("units/talixio-fleet.service"), OLD_UNIT, 0o644);
+    std::fs::create_dir(w.path("units/talixio-agent.service.d")).unwrap();
+    write(&w.path("units/talixio-agent.service.d/override.conf"), "[Service]\nMemoryMax=2G\n", 0o644);
+    write(&w.path("release/fleet-master.sh"), "exit 7\n", 0o755);
+    assert!(!w.package().0.status.success());
+    assert!(w.read("systemctl.log").starts_with("daemon-reload\nstop talixio-agent\nstop talixio-fleet\n"), "{}", w.read("systemctl.log"));
+    assert_eq!(units(&w), ["talixio-fleet.service", "talixio-fleet.service.d"]);
+    assert!(w.read("units/talixio-fleet.service.d/override.conf").contains("2G") && w.path("up").exists());
+    // the backup agent's own service, on a machine whose master has the new name: never touched
+    let w = World::new();
+    let backup = "ExecStart=/usr/bin/talixio-agent run --config /etc/talixio/agent.toml\n";
+    std::fs::rename(w.path("units/talixio-agent.service"), w.path("units/talixio-fleet.service")).unwrap();
+    write(&w.path("units/talixio-agent.service"), backup, 0o644);
+    write(&w.path("release/fleet-master.sh"), "exit 7\n", 0o755);
+    assert!(!w.package().0.status.success());
+    assert_eq!(w.read("units/talixio-agent.service"), backup);
+    assert!(!w.read("systemctl.log").contains("talixio-agent"), "{}", w.read("systemctl.log"));
+}
+
+/// What a tool that manages several machines asks: this version, this file, and not while someone works.
+#[test]
+fn a_tool_can_ask_for_one_version() {
+    let w = World::new();
+    // something newer was published since: not that one
+    write(&w.path("published"), "3.0.0\n", 0o644);
+    let to = |w: &World, more: &[&str]| w.update(&[&["--to", "2.0.0"], more].concat());
+    let nothing = |w: &World, (out, text): (Output, String), code: i32, word: &str| {
+        assert!(out.status.code() == Some(code) && text.contains(word) && w.installed("1.0.0") && w.path("up").exists(), "{word}: {:?} {text}", out.status);
+    };
+    nothing(&w, to(&w, &["--check"]), 0, "asked for: 2.0.0");
+    nothing(&w, to(&w, &["--sha256", &"0".repeat(64)]), 1, "nothing was changed");
+    nothing(&w, to(&w, &["--sha256", "abc"]), 1, "64 hexadecimal");
+    nothing(&w, w.update(&["--sha256", PACKAGE_SHA256]), 1, "goes with --to");
+    nothing(&w, w.update(&["--to"]), 1, "which version");
+    // the stand-in apt does what the package's preinst and postinst do
+    write(&w.path("working"), "", 0o644);
+    nothing(&w, to(&w, &["--when-idle"]), 75, "agents are at work");
+    std::fs::remove_file(w.path("working")).unwrap();
+    let (out, text) = to(&w, &["--sha256", PACKAGE_SHA256, "--when-idle"]);
+    assert!(out.status.success() && w.installed("2.0.0"), "{text}");
+    assert!(to(&w, &[]).0.status.success(), "already there");
+    // an older one than what is installed is a way back, not an update
+    let (out, text) = w.update(&["--to", "1.5.0"]);
+    assert!(out.status.code() == Some(1) && text.contains("newer than 1.5.0") && w.installed("2.0.0"), "{text}");
 }
 
 /// Replays what an account turned against its machine could leave in place of the request or of the token (review of PR 50).

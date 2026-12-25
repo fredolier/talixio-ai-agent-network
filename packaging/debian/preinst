@@ -3,12 +3,6 @@
 set -e
 case "$1" in
     install|upgrade)
-        # the backup agent of talixio-backup is a package and a program named talixio-agent, very likely its service too:
-        # the master's service, in /etc/systemd/system, would hide it, and nothing would be backed up any more
-        if [ "$(dpkg-query -W -f '${db:Status-Status}' talixio-agent 2>/dev/null)" = installed ]; then
-            echo "talixio-fleet: the backup agent (package talixio-agent) is on this machine, and both use the service name talixio-agent. Nothing was changed." >&2
-            exit 1
-        fi
         # beside this script while the package is being unpacked; dpkg-reconfigure runs it from dpkg's own folder instead
         ready="$(dirname "$0")/fleet-update.sh"
         [ -f "$ready" ] || ready=/usr/lib/talixio-fleet/fleet-update.sh

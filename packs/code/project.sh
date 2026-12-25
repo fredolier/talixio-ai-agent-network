@@ -18,6 +18,19 @@ branch_for() {
 # branch_name <name>: whether git takes it as a branch and no program as an option
 branch_name() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] && [[ "$1" != *..* && "$1" != *//* && "$1" != */ && "$1" != *.lock && "$1" != *. && "$1" != */.* ]]; }
 
+# find_project: a project that is not in the list but whose repository belongs to an account the operator opened
+# (name=https://…/account/*) joins it, for this run, with that line's rules. The list itself wins: a repository named there
+# keeps its rules whatever name it is asked by. Sets $project and $CODE_PROJECTS.
+find_project() {
+    local entries entry found
+    case "${CODE_PROJECTS:-}" in *'/*'*) ;; *) return 0 ;; esac
+    IFS=';' read -r -a entries <<< "$CODE_PROJECTS"
+    for entry in ${entries[@]+"${entries[@]}"}; do [ "${entry%%=*}" != "$project" ] || return 0; done
+    found="$("$here/code-repos" "$project" 2>"$work/err")" || die "$(tail -n 1 "$work/err" | cut -c1-600 | plain)"
+    project="${found%%=*}"; project_name "$project"
+    CODE_PROJECTS="$found"
+}
+
 # git_token: the token of this project alone. CODE_GIT_TOKEN is one token for every project, or a list
 # name=token;host=token: a project's own first, then its forge's. A forge never receives the token of another one.
 # After project_rules. Sets CODE_GIT_TOKEN.
@@ -52,6 +65,7 @@ project_rules() {
     for entry in ${entries[@]+"${entries[@]}"}; do
         [ "${entry%%=*}" = "$project" ] && url="${entry#*=}"
     done
+    [[ "$url" != *'/*'* ]] || die "\"$project\" opens a whole account: name one of its repositories"
     [ -n "$url" ] || die "no project \"$project\" in the operator's list (CODE_PROJECTS): ask your parent which projects exist (code-status lists them)"
     # the operator's rules for this project, after the address: name=https://…|client|client=claude|europe|worker|ask=N|max=N|pr=draft|gitlab|ci|email=…|base=…|companion
     client=""; europe=0; ask=30; projmax=""; projpr=""; forge=""; projemail=""; ci=""; worker=""; from=""; companion=""
@@ -61,7 +75,7 @@ project_rules() {
         case "$flag" in
             live) projlive="$LIVE_IDLE" ;;
             live=[1-9] | live=[1-9][0-9] | live=[1-4][0-9][0-9]) projlive="${flag#live=}" ;;
-            # one session of the project that stays open and keeps its memory: it never ends for want of a message
+            # sessions of the project may stay open and keep their memory: they never end for want of a message
             companion) companion=1 ;;
             base=*) from="${flag#base=}"; branch_name "$from" || die "CODE_PROJECTS: \"$flag\" is not a branch name: this is for the operator" ;;
             worker) worker=1 ;;               # agents of the cluster may code on it themselves (code-take, code-try, code-send)
@@ -84,10 +98,16 @@ project_rules() {
     [[ "$url" =~ ^https://[a-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._/-]+$ ]] || die "the operator's address for \"$project\" is not an https address of a git repository"
 }
 
+# what a project's tools fetch from: a live session, which always has a list of hosts, gets these besides the operator's.
+# Without github.com, api.github.com nor crates.io: writing there needs no more than a token someone planted. Nor Go's proxy, which
+# fetches whatever address it is given. It narrows the ways out, it does not close them: npm takes publications too.
+USUAL_HOSTS="registry.npmjs.org registry.yarnpkg.com pypi.org files.pythonhosted.org repo.packagist.org codeload.github.com raw.githubusercontent.com objects.githubusercontent.com index.crates.io static.crates.io"
+
 # way_out: the hosts a run may reach (CODE_EGRESS_HOSTS). Sets $egress and $netcap.
 way_out() {
     # the session's way out (optional): only these hosts, through a proxy in the container, which
     # then needs NET_ADMIN to set its own firewall (its network namespace only, never the host's)
+    [ -z "${live:-}" ] || CODE_EGRESS_HOSTS="${CODE_EGRESS_HOSTS:+$CODE_EGRESS_HOSTS,}${USUAL_HOSTS// /,}"
     egress=""; netcap=() # expanded as ${netcap[@]+…}: bash 3.2 (macOS) calls an empty array unbound under set -u
     if [ -n "${CODE_EGRESS_HOSTS:-}" ]; then
         IFS=', ' read -r -a hosts <<< "$CODE_EGRESS_HOSTS"

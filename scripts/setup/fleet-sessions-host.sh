@@ -26,7 +26,7 @@ if [ "${1:-}" = --revoke ]; then
     fi
     echo "ok: the master's key no longer logs in as $ACCOUNT, and no code session runs here."
     if command -v docker >/dev/null && [ -n "$(docker volume ls -q --filter label=talixio.code-login)" ]; then
-        echo "Your own Claude sign-ins for live sessions are still here: fleet-live-login.sh --forget <project> removes each one."
+        echo "Your own Claude sign-in for live sessions is still here: fleet-live-login.sh --forget removes it."
     fi
     echo "To let it back in: sudo bash $0 '<its public key>' (a new key from the master, if this one may have leaked)."
     exit 0
