@@ -255,6 +255,8 @@ fn a_companion_talks_on_the_board_and_in_the_app_and_takes_up_its_conversation_l
     let all = heard.lock().unwrap().join("\n");
     let at = |what: &str| all.find(what).unwrap_or_else(|| panic!("{what} not in {all}"));
     assert!(at("\"question\":\"red or blue?\"") < at("Blue it is.") && at("Blue it is.") < at("\"prompt\":\"and from the app\"") && at("and from the app") < at("Seen."), "{all}");
+    // a reply of the board is not told back to it: it would show as a second message, without text
+    assert!(!all.contains("\"prompt\":\"\""), "{all}");
     assert!(!all.contains("\"prompt\":\"ignored\"") && all.matches("Seen.").count() == 1 && all.contains("SessionEnd"), "{all}");
 
     // started again: the same conversation and notes, without what is neither

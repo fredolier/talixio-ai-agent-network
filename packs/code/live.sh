@@ -83,16 +83,14 @@ live_answered() {
     live_told=1
 }
 
-# live_asked: a message was given to Claude Code: the board shows it, unless it came from there or is the brief
+# live_asked: a message was given to Claude Code: the board shows it, unless it came from there (it already has it) or is the brief
 live_asked() {
-    local first="$1"
-    busy=1; beat=$SECONDS; live_told=""
+    local first="$1" from_there="$typed"
+    busy=1; beat=$SECONDS; live_told=""; typed=""
     stop_waiting
-    [ -n "$boardurl" ] && [ -z "$first" ] || { typed=""; return 0; }
-    : > "$S/live-prompt"
-    [ -n "$typed" ] || as_agent sh -c 'head -c 200000 "$HOME/live/asked"' 2>/dev/null \
+    [ -n "$boardurl" ] && [ -z "$first" ] && [ -z "$from_there" ] || return 0
+    as_agent sh -c 'head -c 200000 "$HOME/live/asked"' 2>/dev/null \
         | node -e 'let s = ""; process.stdin.on("data", (d) => { s += d; }).on("end", () => { try { process.stdout.write(String(JSON.parse(s).prompt || "")); } catch { /* shown without its text */ } })' > "$S/live-prompt"
-    typed=""
     board event UserPromptSubmit "$S/live-prompt" >/dev/null
 }
 
