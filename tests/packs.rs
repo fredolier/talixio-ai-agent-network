@@ -31,8 +31,18 @@ async fn fake_model(State(program): State<String>, Json(body): Json<Value>) -> J
     let message = match (is_root, last["role"].as_str().unwrap()) {
         (true, "user") if text.contains("salue") => {
             assert!(system.contains("# Installed roles") && system.contains("a child of the pack's role that has that command") && system.contains("- bonjour/salueur : Dit bonjour."), "{system}");
-            let name = if text.contains("encore") { "second" } else { "premier" };
-            call("spawn_agent", json!({ "name": name, "role": "bonjour/salueur", "objective": "Dis bonjour.", "success_criteria": "Le bonjour est rendu.", "capabilities": { "fs_write": [work] } }))
+            // no directory, although the role writes: refused before the agent exists
+            call("spawn_agent", greeter(text))
+        }
+        (true, "tool") if text.contains("was given no directory to write in") => {
+            let asked = messages.iter().rev().find(|m| m["role"] == "user").unwrap()["content"].as_str().unwrap();
+            let mut again = greeter(asked);
+            // the second time next to the name, as some models write it: it counts all the same
+            match asked.contains("encore") {
+                true => again["fs_write"] = json!([work]),
+                false => again["capabilities"] = json!({ "fs_write": [work] }),
+            }
+            call("spawn_agent", again)
         }
         (true, _) => say("C'est noté."),
         (false, "user") => {
@@ -51,6 +61,11 @@ async fn fake_model(State(program): State<String>, Json(body): Json<Value>) -> J
         (false, _) => finish(format!("Rendu : {}", text.chars().take(300).collect::<String>())),
     };
     Json(json!({ "choices": [{ "message": message }], "usage": { "prompt_tokens": 10, "completion_tokens": 5 } }))
+}
+
+fn greeter(asked: &str) -> Value {
+    let name = if asked.contains("encore") { "second" } else { "premier" };
+    json!({ "name": name, "role": "bonjour/salueur", "objective": "Dis bonjour.", "success_criteria": "Le bonjour est rendu." })
 }
 
 struct Api {
@@ -126,7 +141,7 @@ async fn un_paquet_installe_sert_et_reste_verifie() {
     std::fs::create_dir_all(tmp.join("work")).unwrap();
     std::fs::write(
         source.join("pack.toml"),
-        "name = 'bonjour'\nversion = '1'\ndescription = 'Dire bonjour.'\n[[command]]\nprogram = 'dire'\nargs = ['*']\n\
+        "name = 'bonjour'\nversion = '1'\ndescription = 'Dire bonjour.'\n[[command]]\nprogram = 'dire'\nargs = ['*']\n[[command]]\nprogram = 'dire'\nargs = ['*', '{write}']\n\
          [[role]]\nname = 'salueur'\ndescription = 'Dit bonjour.'\ninstructions = 'CONSIGNE-DU-ROLE : lance ta commande.'\ncommands = ['dire']\nfiles = ['modele.conf']\n",
     )
     .unwrap();

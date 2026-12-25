@@ -343,6 +343,9 @@ fn what_cannot_be_sent_is_said() {
     write(&dir.join("run.log"), "kept here\n", 0o644);
     write(&dir.join("new.txt"), "sent\n", 0o644);
     let message = b.file("message", "New\n");
+    let (ok, out) = b.open("code-send", &[d, &b.file("mine/message", "New\n")]);
+    assert!(!ok && out.contains("write it outside"), "{out}");
+    std::fs::remove_file(dir.join("message")).unwrap();
     let (ok, out) = b.open("code-send", &[d, &message]);
     assert!(!ok && out.contains("other is a submodule") && b.branches().is_empty(), "{out}");
     std::fs::remove_dir_all(dir.join("other")).unwrap();
@@ -364,8 +367,11 @@ fn only_a_project_its_owner_opened_is_taken() {
     }
     let bad = [["notes", "main", d], ["../notes", "topic", d], ["notes", "refs/heads/main", d]];
     assert!(bad.iter().skip(1).all(|args| !b.open("code-take", args).0));
-    // a directory that holds something, or a link
+    // a directory that is there already (the agent's own: its notes would be pushed), or a link
     write(&b.at("full/x"), "x", 0o644);
+    std::fs::create_dir(b.at("own")).unwrap();
+    let (ok, out) = b.open("code-take", &["notes", "topic", b.at("own").to_str().unwrap()]);
+    assert!(!ok && out.contains("own/repo"), "{out}");
     symlink(b.at("full"), b.at("link")).unwrap();
     for name in ["full", "link"] {
         assert!(!b.open("code-take", &["notes", "topic", b.at(name).to_str().unwrap()]).0, "{name}");

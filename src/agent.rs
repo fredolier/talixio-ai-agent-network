@@ -25,6 +25,8 @@ const MAX_INPUT_CHARS: usize = 100_000;
 pub async fn run_agent(node: Arc<Node>, mut inbox: mpsc::UnboundedReceiver<Input>) {
     let system = system_prompt(&node);
     let mut history: Vec<Message> = Vec::new();
+    // set while the thread ends with a step no model has read yet: where to go back to if it is refused again
+    let mut unread: Option<Mark> = None;
     node.set_status(Status::Idle);
 
     while let Some(first) = inbox.recv().await {
@@ -35,24 +37,24 @@ pub async fn run_agent(node: Arc<Node>, mut inbox: mpsc::UnboundedReceiver<Input
         for input in &inputs {
             note_input(&node, input);
         }
-        // de quoi revenir en arrière : un tour qui échoue ne doit pas laisser dans le fil un
-        // message que le modèle refusera à chaque appel suivant
-        let mark = (history.len(), history.last().filter(|m| m.role == Role::User).map(|m| m.content.len()));
+        let mark = Mark::of(&history);
         // un bloc par message : aucun ne peut déborder sur le suivant
         push_user(&mut history, inputs.iter().map(|i| Block::Text { text: render(&node, i) }).collect());
 
         node.set_status(Status::Working);
-        let outcome = turn(&node, &system, &mut history).await;
-        if outcome.is_err() {
-            match mark {
-                (len, Some(blocks)) => {
-                    history.truncate(len);
-                    if let Some(last) = history.last_mut() {
-                        last.content.truncate(blocks);
-                    }
-                }
-                (len, None) => history.truncate(len),
-            }
+        let mut read = None;
+        let outcome = turn(&node, &system, &mut history, &mut read).await;
+        match (&outcome, read) {
+            // a turn can end on results no model has read: the last step allowed, or a mission just closed
+            (Ok(_), read) => unread = read.filter(|_| history.last().is_some_and(|m| m.role == Role::User)),
+            // the model read this far: the work of the turn stays, so that a call lost on the way does not
+            // make the agent forget its mission and what it has done
+            (Err(_), Some(read)) => unread = Some(read),
+            // nothing new was read: what the model refuses must not be sent again at each call
+            (Err(_), None) => match unread.take() {
+                Some(read) => unread = take_back(&node, &mut history, read),
+                None => mark.restore(&mut history),
+            },
         }
         match outcome {
             Ok(text) => {
@@ -73,6 +75,46 @@ pub async fn run_agent(node: Arc<Node>, mut inbox: mpsc::UnboundedReceiver<Input
         let suspended = node.uplink.as_ref().is_some_and(|u| !u.is_connected());
         node.set_status(if suspended { Status::Suspended } else { Status::Idle });
     }
+}
+
+/// A place in the thread: how many messages, and how many blocks in the last one when it is a « user » message.
+#[derive(Clone, Copy)]
+struct Mark {
+    messages: usize,
+    blocks: Option<usize>,
+}
+
+impl Mark {
+    fn of(history: &[Message]) -> Mark {
+        Mark { messages: history.len(), blocks: history.last().filter(|m| m.role == Role::User).map(|m| m.content.len()) }
+    }
+
+    fn restore(self, history: &mut Vec<Message>) {
+        history.truncate(self.messages);
+        if let (Some(blocks), Some(last)) = (self.blocks, history.last_mut()) {
+            last.content.truncate(blocks);
+        }
+    }
+}
+
+/// Takes out what no model could read since `read`, and says so. First the tools' step, with their names (they are not
+/// to be run again blindly): the messages received since stay, and the place to go back to if they are refused too.
+/// Then those messages.
+fn take_back(node: &Node, history: &mut Vec<Message>, read: Mark) -> Option<Mark> {
+    let step = &history[read.messages.min(history.len())..];
+    let ran: Vec<String> = step.iter().flat_map(|m| m.tool_uses()).map(|(_, name, _)| name).collect();
+    let received: Vec<Block> = step.iter().filter(|m| m.role == Role::User).flat_map(|m| &m.content).filter(|b| matches!(b, Block::Text { .. })).cloned().collect();
+    read.restore(history);
+    let (note, received) = if ran.is_empty() {
+        ("The last messages you received could not be read and were taken out of this conversation: if something seems to be missing, ask for it again.".to_string(), Vec::new())
+    } else {
+        let note = format!("Your last step could not be read back and was taken out of this conversation. It had called: {}. These calls were made: check what they did before making them again.", ran.join(", "));
+        (note, received)
+    };
+    push_user(history, vec![Block::Text { text: render(node, &Input::System(note)) }]);
+    let read = (!ran.is_empty()).then(|| Mark::of(history));
+    push_user(history, received);
+    read
 }
 
 /// Met à jour l'état de la mission d'après ce qui arrive.
@@ -130,7 +172,8 @@ fn after_turn(node: &Node) {
 }
 
 /// Un tour : appels de modèle et d'outils jusqu'à ce que le modèle n'ait plus rien à faire.
-async fn turn(node: &Arc<Node>, system: &str, history: &mut Vec<Message>) -> Result<String, String> {
+/// `read`: the thread as it was when a model last answered it.
+async fn turn(node: &Arc<Node>, system: &str, history: &mut Vec<Message>, read: &mut Option<Mark>) -> Result<String, String> {
     let specs = tools::specs(node);
     let mut watch = Watch::default();
     // an agent whose mission is already closed may still answer another one
@@ -154,6 +197,7 @@ async fn turn(node: &Arc<Node>, system: &str, history: &mut Vec<Message>) -> Res
             tools: specs.clone(),
         };
         let mut response = node.complete(&node.id, request).await?;
+        *read = Some(Mark::of(history));
         node.tokens_used.fetch_add(response.usage.total(), Ordering::Relaxed);
         node.tree_dirty.notify_one();
 

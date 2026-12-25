@@ -11,6 +11,7 @@ SEND_SECONDS=300
 [ $# -eq 2 ] || die "usage: code-send <directory> <message file>"
 dir="$1"; message="$2"
 small_file "$message" "the message"
+[[ "$(readlink -f "$message")" != "$(readlink -f "$dir")"/* ]] || die "the message file is among the project's files and would be pushed with them: write it outside $dir"
 read_record "$dir"
 worker_rules "$project"
 [ -n "${CODE_GIT_TOKEN:-}" ] || die "no git token was given to this command (CODE_GIT_TOKEN): this is for the operator"

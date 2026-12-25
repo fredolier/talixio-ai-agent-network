@@ -57,6 +57,11 @@ async fn the_file_tools_stay_in_the_folders_of_the_agent() {
     refused(&node, "read_file", json!({ "path": outside.join("secret") })).await;
     refused(&node, "read_file", at("../other/secret")).await;
     refused(&node, "write_file", json!({ "path": outside.join("new"), "content": "x" })).await;
+    // the directories on the way are made where the agent may write, and nowhere else
+    execute(&node, "write_file", &json!({ "path": work.join("new/deep/note"), "content": "x" })).await.unwrap();
+    assert_eq!(std::fs::read_to_string(work.join("new/deep/note")).unwrap(), "x");
+    refused(&node, "write_file", json!({ "path": outside.join("new/note"), "content": "x" })).await;
+    refused(&node, "write_file", json!({ "path": work.join("../elsewhere/note"), "content": "x" })).await;
     refused(&node, "make_dir", json!({ "path": outside.join("dir") })).await;
     assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 1);
     // the master's own state (its token, its journal) is never read, whatever the rights

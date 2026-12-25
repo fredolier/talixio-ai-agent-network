@@ -540,6 +540,16 @@ mod tests {
     }
 
     #[test]
+    fn without_an_inventory_the_former_aki_names_stop_with_their_model_and_are_asked_about() {
+        for (model, end) in [("gpt-oss-120b", "2027-01-07"), ("mistral4-119b", "2027-01-07"), ("qwen3.8-27b", "2027-01-07"), ("glm5.3-754b", "2027-01-15")] {
+            let f = known(&Saved::default(), "aki", model).unwrap_or_else(|| panic!("{model} is not said to stop"));
+            assert_eq!(f.ends.as_deref(), Some(end), "{model}");
+            let to = f.suggested.clone().unwrap_or_else(|| panic!("nothing is suggested for {model}"));
+            assert!(fits(&f, &to) && !harmless(&f, &to), "{model}: asked, never replaced without a yes");
+        }
+    }
+
+    #[test]
     fn a_model_the_inventory_does_not_know_is_left_to_the_catalogue() {
         assert!(finding(&json!({ "provider": "aki", "model": "m", "verdict": "unknown" })).is_none());
     }

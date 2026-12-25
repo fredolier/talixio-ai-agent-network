@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::{extract::State, routing::post, Json, Router};
+use axum::{extract::State, http::StatusCode, routing::post, Json, Router};
 use serde_json::{json, Value};
 
 use talixio_agent::agent;
@@ -17,25 +17,35 @@ use talixio_agent::node::{Input, Node};
 struct Script {
     call: Value,
     times: usize,
+    /// The requests it refuses, by their number from 1.
+    refuses: Vec<usize>,
     seen: Mutex<Vec<Value>>,
 }
 
-async fn stubborn(State(script): State<Arc<Script>>, Json(body): Json<Value>) -> Json<Value> {
+async fn stubborn(State(script): State<Arc<Script>>, Json(body): Json<Value>) -> Result<Json<Value>, StatusCode> {
     let mut seen = script.seen.lock().unwrap();
     seen.push(body);
+    if script.refuses.contains(&seen.len()) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
     let message = if seen.len() > script.times {
         json!({ "role": "assistant", "content": "I stop." })
     } else {
         json!({ "role": "assistant", "content": null, "tool_calls": [{ "id": format!("c{}", seen.len()), "type": "function", "function": { "name": "read_file", "arguments": script.call.to_string() } }] })
     };
-    Json(json!({ "choices": [{ "message": message }], "usage": { "prompt_tokens": 1, "completion_tokens": 1 } }))
+    Ok(Json(json!({ "choices": [{ "message": message }], "usage": { "prompt_tokens": 1, "completion_tokens": 1 } })))
 }
 
 /// A master that reads `file` again and again: what its model was sent, once it has stopped, and
 /// the journal of what the harness did.
 async fn run(dir: &Path, harness: &str, file: &str, times: usize) -> (Vec<Value>, Vec<String>) {
+    run_refused(dir, harness, file, times, &[]).await
+}
+
+/// The same, with requests the model refuses: the person says « Go on. » after each, and after a turn cut at its last step.
+async fn run_refused(dir: &Path, harness: &str, file: &str, times: usize, refuses: &[usize]) -> (Vec<Value>, Vec<String>) {
     let work = dir.join("work");
-    let script = Arc::new(Script { call: json!({ "path": work.join(file) }), times, seen: Mutex::default() });
+    let script = Arc::new(Script { call: json!({ "path": work.join(file) }), times, refuses: refuses.to_vec(), seen: Mutex::default() });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let model = listener.local_addr().unwrap();
     let app = Router::new().route("/v1/chat/completions", post(stubborn)).with_state(script.clone());
@@ -52,8 +62,16 @@ async fn run(dir: &Path, harness: &str, file: &str, times: usize) -> (Vec<Value>
     tokio::spawn(agent::run_agent(node.clone(), inbox));
     node.inbox.send(Input::User("Read it.".into())).unwrap();
     let journal = node.activity.as_ref().unwrap();
+    let mut resumed = 0;
     tokio::time::timeout(Duration::from_secs(30), async {
         while !journal.after(0, usize::MAX).iter().any(|e| e.kind == "message" && e.text == "I stop.") {
+            let failed = journal.after(0, usize::MAX).iter().filter(|e| e.kind == "error").count();
+            // one error at the model's side and one at the agent's, both this node here
+            let cut = journal.after(0, usize::MAX).iter().filter(|e| e.kind == "message" && e.text.contains("limite d'étapes")).count();
+            while resumed < failed / 2 + cut {
+                node.inbox.send(Input::User("Go on.".into())).unwrap();
+                resumed += 1;
+            }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
@@ -104,4 +122,49 @@ async fn a_call_that_only_fails_is_run_five_times_at_most() {
     assert_eq!(last.iter().filter(|text| text.contains("not run")).count(), 4, "{last:?}");
     assert_eq!(did.len(), 4, "{did:?}");
     assert!(last[2].contains("3 times") && !last[1].contains("times"), "{last:?}");
+}
+
+/// Seen on a real provider: a call lost in the middle of a mission, and the agent no longer knew what it had been asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_that_fails_does_not_make_the_agent_forget() {
+    let said = |request: &Value| request["messages"].to_string();
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    std::fs::create_dir(base.join("work")).unwrap();
+    std::fs::write(base.join("work/note.txt"), "what it read").unwrap();
+    let (seen, _) = run_refused(&base, "", "note.txt", 1, &[2]).await;
+    assert_eq!(seen.len(), 3);
+    let last = seen.last().unwrap();
+    assert!(said(last).contains("Read it.") && said(last).contains("Go on."), "{last:#}");
+    assert_eq!(results(last), ["what it read"]);
+
+    // refused a second time: it is the step itself the model cannot read. It goes, the mission stays
+    let other = tempfile::tempdir().unwrap();
+    let base = other.path().canonicalize().unwrap();
+    std::fs::create_dir(base.join("work")).unwrap();
+    std::fs::write(base.join("work/note.txt"), "what it read").unwrap();
+    let (seen, _) = run_refused(&base, "", "note.txt", 1, &[2, 3]).await;
+    let last = seen.last().unwrap();
+    assert!(said(last).contains("Read it.") && said(last).contains("It had called: read_file"), "{last:#}");
+    assert!(results(last).is_empty() && seen.len() == 4, "{last:#}");
+    // what the person said meanwhile was not the step: it is still there, the first time and the second
+    assert_eq!(said(last).matches("Go on.").count(), 2, "{last:#}");
+}
+
+/// Found by a review: a turn that ends on the last step allowed leaves results no model has read. Refused, they were sent for ever.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_cut_at_its_last_step_can_still_be_taken_back() {
+    const STEPS: usize = 60;
+    let said = |request: &Value| request["messages"].to_string();
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    std::fs::create_dir(base.join("work")).unwrap();
+    std::fs::write(base.join("work/note.txt"), "what it read").unwrap();
+    // refused with its last results, then with the messages alone, then heard
+    let (seen, _) = run_refused(&base, "off = [\"repeat\"]", "note.txt", STEPS, &[STEPS + 1, STEPS + 2]).await;
+    let last = seen.last().unwrap();
+    assert_eq!(seen.len(), STEPS + 3);
+    assert_eq!(results(&seen[STEPS]).len(), STEPS);
+    assert_eq!(results(last).len(), STEPS - 1, "the step no model read is gone, the others stay");
+    assert!(said(last).contains("It had called: read_file") && said(last).contains("were taken out"), "{}", last["messages"].as_array().unwrap().last().unwrap());
 }
