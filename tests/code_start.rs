@@ -304,9 +304,9 @@ fn code_result_keeps_the_letters_of_every_language() {
     let t = tempfile::tempdir().unwrap();
     fake_docker(t.path(), 0);
     std::fs::write(t.path().join("state"), "exited\n").unwrap();
-    std::fs::write(t.path().join("logs"), "before\n=== talixio-code result ===\nTâche « où ça » — 日本 🙂\n\u{1b}[31mred \u{85}\u{202e}\u{200b}\u{2066}\u{feff}\u{e0041}end\n").unwrap();
+    std::fs::write(t.path().join("logs"), "before\n=== talixio-code result ===\nTâche « où ça » — 日本 🙂\n\u{1b}[31mred \u{85}\u{202e}\u{200b}\u{2066}\u{feff}\u{e0041}end\n\u{ad}\u{34f}\u{61c}\u{115f}\u{17b4}\u{180e}\u{2800}\u{3164}\u{fe00}\u{ffa0}\u{fff9}. ❤\u{fe0f} مرحبا 한글\n").unwrap();
     let (ok, out) = about("code-result", t.path(), "cs-0123456789ab");
-    assert!(ok && out.contains("Tâche « où ça » — 日本 🙂\n?[31mred ??????end\n") && !out.contains("before"), "{out:?}");
+    assert!(ok && out.contains("Tâche « où ça » — 日本 🙂\n?[31mred ??????end\n???????????. ❤\u{fe0f} مرحبا 한글\n") && !out.contains("before"), "{out:?}");
 }
 
 /// An answer longer than what is kept says so, and keeps its end; the question it ends on is still found.

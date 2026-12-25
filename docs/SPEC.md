@@ -2213,7 +2213,7 @@ Passe de l'auteur. Hypothèse : la session écrit ce qu'elle veut dans son compt
 
 | N° | Gravité | Constat | Suite |
 |---|---|---|---|
-| AR1 | Moyenne | Laisser passer les lettres accentuées laisserait aussi passer un texte caché ou retourné. | ✅ Contrôles C1, caractères invisibles, de sens d'écriture et étiquettes Unicode deviennent « ? » ; le terminal reste protégé. Test. |
+| AR1 | Moyenne | Laisser passer les lettres accentuées laisserait aussi passer un texte caché ou retourné. | ✅ Contrôles C1, caractères invisibles, de sens d'écriture et étiquettes Unicode deviennent « ? » ; le terminal reste protégé. Test. Liste complétée après la relecture d'une autre session (marque arabe, trait d'union invisible, remplisseurs coréens…). Un terminal ancien, qui ne lit pas l'UTF-8, n'est pas couvert : l'octet 0x9B est aussi dans des lettres ordinaires (« Û »). |
 | AR2 | Basse | Des lettres qui se ressemblent peuvent tromper une personne. | 📌 Accepté : un compte rendu est une donnée, jamais une consigne ni un accord. |
 
 ### Cinquante-huitième passe (2026-12-25) : ce dont le maître est fait (décision 98)
