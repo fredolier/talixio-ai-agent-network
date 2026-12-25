@@ -1,7 +1,6 @@
 //! The models that stop: a real master, its API, a fake provider and a fake inventory.
 
 use std::path::Path;
-use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -103,19 +102,34 @@ impl Fleet {
         if let Some(mut root) = self.root.take() {
             root.kill().await.unwrap();
         }
-        let _ = std::fs::remove_file(self.state.join("tls-fingerprint"));
-        self.root = Some(spawn(&self.config));
         let start = Instant::now();
-        let fingerprint = loop {
-            if let Ok(text) = std::fs::read_to_string(self.state.join("tls-fingerprint")) {
-                break text;
+        // the port is free while the master is down, and another test may take it: the master then ends, and gets another one
+        while !self.answers(start).await {
+            let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+            let config = std::fs::read_to_string(&self.config).unwrap().replace(&format!("\"127.0.0.1:{}\"", self.port), &format!("\"127.0.0.1:{port}\""));
+            std::fs::write(&self.config, config).unwrap();
+            self.port = port;
+        }
+    }
+
+    /// Starts the master: true once it answers, false when it ended instead.
+    async fn answers(&mut self, start: Instant) -> bool {
+        let _ = std::fs::remove_file(self.state.join("tls-fingerprint"));
+        let log = self.config.with_extension("log");
+        let mut root = spawn(&self.config, &log);
+        loop {
+            if let Ok(fingerprint) = std::fs::read_to_string(self.state.join("tls-fingerprint")) {
+                self.http = reqwest::Client::builder().use_preconfigured_tls(talixio_agent::tls::pinned_client(&fingerprint).unwrap()).build().unwrap();
+                if self.http.get(self.url("/api/health")).timeout(Duration::from_secs(2)).send().await.is_ok() {
+                    self.root = Some(root);
+                    return true;
+                }
             }
-            assert!(start.elapsed() < Duration::from_secs(20), "the master does not start");
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        };
-        self.http = reqwest::Client::builder().use_preconfigured_tls(talixio_agent::tls::pinned_client(&fingerprint).unwrap()).build().unwrap();
-        while self.http.get(self.url("/api/health")).send().await.is_err() {
-            assert!(start.elapsed() < Duration::from_secs(20), "the master does not answer");
+            let ended = root.try_wait().unwrap();
+            assert!(start.elapsed() < Duration::from_secs(20), "the master does not answer ({ended:?}): {}", std::fs::read_to_string(&log).unwrap_or_default());
+            if ended.is_some() {
+                return false;
+            }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }
@@ -163,11 +177,11 @@ impl Fleet {
     }
 }
 
-fn spawn(config: &Path) -> tokio::process::Child {
+fn spawn(config: &Path, log: &Path) -> tokio::process::Child {
     tokio::process::Command::new(env!("CARGO_BIN_EXE_talixio-agent"))
         .args(["root", "--config", config.to_str().unwrap()])
         .env("TALIXIO_API_TOKEN", TOKEN)
-        .stderr(Stdio::null())
+        .stderr(std::fs::File::create(log).unwrap())
         .kill_on_drop(true)
         .spawn()
         .unwrap()

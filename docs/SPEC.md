@@ -2211,6 +2211,7 @@ Passe de l'auteur (AP1 à AP8), puis deux lectures par une autre session, qui a 
 | AP14 | Moyenne (usage) | Fermer un projet fermait aussi tous les dépôts que son jeton atteint. | ✅ Relevé à la seconde lecture. Par le jeton, seuls `client` et `europe` s'héritent. Test. |
 | AP15 | Basse | Un dépôt ouvert, renommé, puis remplacé par un autre à son ancienne adresse : la session s'ouvrait sur le remplaçant. | ✅ Relevé à la seconde lecture. Le numéro donné par la forge est comparé à celui du choix avant chaque départ. Test. |
 | AP16 | Info | `/tmp` d'une session accepte les programmes : Claude Code y écrit des scripts, qui échouaient (code 126). | 📌 Rien de perdu : `/work` et le dossier personnel en acceptaient déjà ; `nosuid` et `nodev` restent. |
+| AP17 | Basse | Le tableau reçoit l'outil en cours d'une session ouverte, noté par elle : contenu d'un fichier, ou lien vers un fichier de root. | ✅ Lu sous le compte de l'agent, dans un temps borné ; seuls l'outil et sa cible partent (300 caractères), comme pour les autres sessions. Tests. |
 
 ### Cinquante-sixième passe (2026-12-25) : le tour ajouté pour une page pas ouverte (décision 96)
 

@@ -5,6 +5,7 @@
   "permissions": { "deny": ["SendMessage", "ListAgents"] },
   "statusLine": { "type": "command", "command": "cat > \"$HOME/live/status.tmp\" && mv \"$HOME/live/status.tmp\" \"$HOME/live/status.json\"; echo Talixio Fleet" },
   "hooks": {
+    "PreToolUse": [{ "hooks": [{ "type": "command", "command": "cat > \"$HOME/live/doing.$$\" && mv \"$HOME/live/doing.$$\" \"$HOME/live/doing\" || true" }] }],
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "cat > \"$HOME/live/asked.tmp\" && mv \"$HOME/live/asked.tmp\" \"$HOME/live/asked\" || true" }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "cat > \"$HOME/live/stop.tmp\" && mv \"$HOME/live/stop.tmp\" \"$HOME/live/stop.json\" || true" }] }]
   }

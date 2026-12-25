@@ -405,6 +405,45 @@ fn a_companion_stopped_on_the_board_ends_and_keeps_its_work() {
     }
 }
 
+/// The board says what an open session is doing: the last tool since it was written to, never what a file receives.
+#[test]
+fn a_companion_at_work_shows_its_tool_and_no_content() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    if !root_with_tools() {
+        return;
+    }
+    let settings: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/live-settings.json")).unwrap()).unwrap();
+    let hook = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap();
+    let command = r#"{"tool_name":"Bash","tool_input":{"command":"cat > src/app.js <<X\nsecret words\nX"}}"#;
+    // stopped once the board has seen the tool, or after the silence of a note that is a link to a file of root's
+    let tool = r#"{"session_id":"x","tool_name":"Write","tool_input":{"content":"secret words","file_path":"src/app.js"}}"#;
+    for (work, shown) in [
+        (format!("prompt brief; sleep 1\ncat > \"$HOME/hook\" <<'HOOK'\n{hook}\nHOOK\necho '{tool}' | sh \"$HOME/hook\"; sleep 100\n"), Some("src/app.js")),
+        (format!("prompt brief; sleep 1; printf '%s' '{command}' > \"$HOME/live/doing\"; sleep 100\n"), Some("cat > src/app.js <<X")),
+        ("prompt brief; sleep 1; ln -s \"$RUN_OF_ROOT\" \"$HOME/live/doing\"; sleep 100\n".into(), None),
+        (format!("echo '{tool}' > \"$HOME/live/doing\"; sleep 1; prompt brief; sleep 100\n"), None),   // of the turn before
+    ] {
+        let seen = std::sync::atomic::AtomicUsize::new(0);
+        let (port, heard) = board(move |path, body| match path {
+            p if p.starts_with("/api/agents/wait") => (204, String::new()),
+            _ if body.contains("PreToolUse") && (body.contains("app.js") || seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= 3) => (200, r#"{"seq":8,"stop":true}"#.into()),
+            _ => (200, r#"{"seq":7}"#.into()),
+        });
+        let s = Session::new(true, &format!("{TALKS}{work}"));
+        let work = std::fs::read_to_string(s.dir.join("bin/claude")).unwrap().replace("$RUN_OF_ROOT", s.dir.join("run/board-auth").to_str().unwrap());
+        script(&s.dir.join("bin/claude"), &work);
+        run("git", &["-C", s.dir.join("seed").to_str().unwrap(), "push", "-q", s.dir.join("origin.git").to_str().unwrap(), "main:release"]);
+        s.companion(port);
+        let (ok, printed) = s.go_with("30");
+        let all = heard.lock().unwrap().join("\n");
+        assert!(ok && !all.contains("secret words") && !all.contains("Bearer"), "{printed}\n{all}");
+        match shown {
+            Some(what) => assert!(all.contains(&format!(r#""tool_input":{{"file_path":"{what}"}}"#)) || all.contains(&format!(r#""tool_input":{{"command":"{what}"}}"#)), "{all}"),
+            None => assert!(all.contains(r#""tool_name":"Claude Code""#) && !all.contains("app.js"), "{all}"),
+        }
+    }
+}
+
 /// Claude Code drops the prompt when a hook ends with status 2, which is what `sh` gives when it cannot open a file: in the
 /// sign-in session of fleet-live-login.sh, which has no `live` folder, what the person wrote was never read.
 #[test]
