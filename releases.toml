@@ -7,14 +7,14 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
-version = "0.73.0"
+version = "0.74.0"
 date = "2026-12-25"
 title = "Les dépôts des sessions se choisissent depuis l'assistant"
 summary = "Ouvrir un dépôt GitHub ou GitLab aux sessions de code, le fermer ou le marquer comme celui d'un client ne demande plus de terminal."
 
 [[release.changes]]
 kind = "nouveau"
-text = "Le maître donne la liste de tous les dépôts que ses jetons git atteignent, et retient pour chacun ce que tu décides : ouvert, fermé, à un client. L'assistant 1.272.0 en fait un écran."
+text = "Le maître donne la liste de tous les dépôts que ses jetons git atteignent, et retient pour chacun ce que tu décides : ouvert, fermé, à un client. L'assistant 1.273.0 en fait un écran."
 
 [[release.changes]]
 kind = "sécurité"
