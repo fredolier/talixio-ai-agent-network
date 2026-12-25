@@ -245,6 +245,23 @@ fn whatever_fails_the_master_is_back_exactly_as_it_was() {
 }
 
 #[test]
+fn the_last_lines_of_an_update_are_always_shown() {
+    let w = World::new();
+    // a tail that stops as soon as the process it watches has ended, without a last look at the file
+    write(
+        &w.path("bin/tail"),
+        "#!/bin/sh\ncase \"$*\" in *--pid=*) ;; *) exec /usr/bin/tail \"$@\" ;; esac\nfor f; do case \"$f\" in --pid=*) pid=${f#--pid=} ;; esac; done\nhead -n 2 \"$f\"\nwhile kill -0 \"$pid\" 2>/dev/null; do sleep 0.1; done\n",
+        0o755,
+    );
+    write(&w.path("release/fleet-master.sh"), &master_script("exit 7"), 0o755);
+    let (out, text) = w.package();
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("version 1.0.0 is back") && text.contains("NOT UPDATED"), "{text}");
+    let log = w.read("setup/update.log");
+    assert!(text.contains(&log), "the log is shown once, whole and in order: {text}\n---\n{log}");
+}
+
+#[test]
 fn nothing_is_touched_when_the_update_should_not_start() {
     let w = World::new();
     let before = w.snapshot();
