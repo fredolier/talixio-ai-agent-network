@@ -4,8 +4,9 @@
 LISTED=300               # files shown after a take
 SHOWN=20000              # bytes shown of what a try printed: its end
 
-# lay_tree: the agent's files into $W, written by the account without rights
-lay_tree() { tar -C "$S/tree" -c . | as_agent tar -C "$W" -x --no-same-owner --no-overwrite-dir; }
+# lay_tree: the agent's files into $W, written by the account without rights. Dated now (--touch): with the date of the copy,
+# a file changed without a change of size could look to git like the one it replaces, and would not be sent.
+lay_tree() { tar -C "$S/tree" -c . | as_agent tar -C "$W" -x --touch --no-same-owner --no-overwrite-dir; }
 
 # submodules: the path of each one at the commit the work starts from, ended by a null
 submodules() { git_root -C "$R" ls-tree -r -z "$base" | sed -nz 's/^160000 [a-z]* [0-9a-f]*\t//p'; }
