@@ -167,6 +167,8 @@ one_service() {   # one_service <when>: ours under its name, the backup agent's 
     [ "$(systemctl show -p Environment --value talixio-fleet)" = REHEARSAL=kept ] && [ -z "$(systemctl show -p DropInPaths --value talixio-agent)" ] || die "$1: the person's settings did not follow the service"
     ! systemctl is-active -q talixio-agent || die "$1: the backup agent's service was started"
 }
+# both names at once, as an older package put over this one leaves them
+both() { cp /etc/systemd/system/talixio-fleet.service /etc/systemd/system/talixio-agent.service; systemctl daemon-reload; systemctl enable talixio-agent; }
 # as a master installed before 0.70.0: its service has the name of Talixio Backup's agent, whose own unit it hides
 backup=/usr/lib/systemd/system/talixio-agent.service
 printf '[Service]\nExecStart=/bin/sleep infinity\n[Install]\nWantedBy=multi-user.target\n' > "$backup"
@@ -186,8 +188,9 @@ on_version 99.0.0 "after the package"; one_service "after the package"
 docker image inspect talixio-code:99 >/dev/null || die "the new version's image was not built"
 fleet-update --rollback || die "going back failed"
 on_version "$now" "after going back"; one_service "after going back"
+both
 dpkg-reconfigure talixio-fleet || die "the package was not set up again"
-on_version 99.0.0 "after dpkg-reconfigure"
+on_version 99.0.0 "after dpkg-reconfigure"; one_service "after an update that found both names"
 
 step "4c. The same without a terminal: off, then asked through the API, systemd doing the rest"
 fleet-update --rollback || die "going back failed"
@@ -289,11 +292,7 @@ rm -rf /var/lib/talixio /etc/talixio /root/fleet-setup/assistant-token
 apt-get install -y "$DIR/deb/talixio-fleet_99.0.0_$arch.deb"
 check "a new master answers" 'curl -fsk https://127.0.0.1:7700/api/health >/dev/null && [ -s /root/fleet-setup/assistant-token ]'
 check "beside the backup agent" 'systemctl is-active -q talixio-agent && [ "$(sha256sum < "$backup")" = "$backup_sum" ]'
-step "Both names at once, as an older package put over this one leaves them: an update keeps one, a removal none"
-both() { cp /etc/systemd/system/talixio-fleet.service /etc/systemd/system/talixio-agent.service; systemctl daemon-reload; systemctl enable talixio-agent; }
-both
-dpkg-reconfigure talixio-fleet || die "the package was not set up again"
-check "one master after the update" '[ ! -e /etc/systemd/system/talixio-agent.service ] && systemctl is-active -q talixio-fleet'
+step "Both names at once: a removal leaves none"
 both
 apt-get purge -y talixio-fleet
 check "no master after the removal" '[ ! -e /etc/systemd/system/talixio-agent.service ] && [ ! -e /etc/systemd/system/talixio-fleet.service ] && [ "$(sha256sum < "$backup")" = "$backup_sum" ]'
