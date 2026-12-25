@@ -1803,7 +1803,7 @@ Demandé le 2026-11-20. Rien n'est codé.
       pour tout agent qui a un parent et un budget, quel que soit le métier.
     - Écartés : le navigateur de Playwright (téléchargé sans signature, à chaque version) ; une image par langage (deux images à
       construire et à garder à jour) ; envoyer le travail d'office à la fin du budget (pousser un état que personne n'a relu).
-    - Limites : l'image grossit ; un projet qui fixe sa propre version de Playwright doit lui donner `CHROME_BIN` ; l'agent
+    - Limites : l'image grossit (1,4 Go, mesuré par la répétition CI) ; un projet qui fixe sa propre version de Playwright doit lui donner `CHROME_BIN` ; l'agent
       ne voit pas l'image d'une page, il lit ce qu'elle dit ; pas encore mesuré par un nouvel essai.
     - Revue de sécurité : cinquante et unième passe, section 7.
 

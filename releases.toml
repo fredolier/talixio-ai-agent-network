@@ -22,7 +22,7 @@ text = "Un agent est prévenu quand son budget de jetons touche à sa fin : il r
 
 [[release.changes]]
 kind = "attention"
-text = "L'image des sessions prend bien plus de place sur leur machine qu'avant : gardez 5 Go de disque libres. La mise à jour la construit elle-même."
+text = "L'image des sessions grossit (environ 1,4 Go) : gardez 3 Go de disque libres sur leur machine. La mise à jour la construit elle-même."
 
 [[release]]
 version = "0.67.0"
