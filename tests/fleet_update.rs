@@ -156,9 +156,10 @@ impl World {
         self.script("fleet-update.sh", args)
     }
 
-    fn script(&self, name: &str, args: &[&str]) -> (Output, String) {
+    fn command(&self, name: &str, args: &[&str]) -> Command {
         let root = self.dir.path();
-        let out = Command::new("bash")
+        let mut command = Command::new("bash");
+        command
             .arg(root.join("release").join(name))
             .args(args)
             .env("PATH", format!("{}:{}", root.join("bin").display(), std::env::var("PATH").unwrap()))
@@ -167,10 +168,14 @@ impl World {
             .env("FLEET_STATUS", root.join("status/update.json"))
             .env("FLEET_GITHUB_API", format!("http://127.0.0.1:{}", self.port))
             .env("TALIXIO_REPO", "o/r")
+            .env("FLEET_NOTICE_S", if self.path("notice").exists() { self.read("notice") } else { "0".into() })
             .env("FLEET_WAIT", "2")
-            .env("FLEET_RETRY", "0")
-            .output()
-            .unwrap();
+            .env("FLEET_RETRY", "0");
+        command
+    }
+
+    fn script(&self, name: &str, args: &[&str]) -> (Output, String) {
+        let out = self.command(name, args).output().unwrap();
         let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
         (out, text)
     }
@@ -341,7 +346,7 @@ impl World {
 
     fn turn(&self) -> serde_json::Value {
         let (_, text) = self.script("fleet-auto.sh", &["run"]);
-        assert!(!self.path("home/.talixio/update-wanted").exists(), "the request is still there, systemd would run this again at once: {text}");
+        assert!(!["wanted", "hold"].iter().any(|r| self.path(&format!("home/.talixio/update-{r}")).exists()), "the request is still there, systemd would run this again at once: {text}");
         serde_json::from_str(&self.read("status/update.json")).unwrap_or_default()
     }
 
@@ -480,6 +485,81 @@ fn what_cannot_be_done_safely_is_said_and_left() {
     assert!(s["state"] == "failed" && s["detail"].as_str().unwrap().contains("stopped"), "{s}");
 }
 
+/// Mode « auto » when the GitHub account is not the person's any more: a day to see it, and to stop it.
+#[test]
+fn by_itself_it_announces_a_version_a_day_before() {
+    let w = World::new();
+    write(&w.path("notice"), "86400", 0o644);
+    w.auto("auto");
+    let now = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let s = w.turn();
+    let planned = s["planned_at"].as_u64().unwrap() / 1000;
+    assert!(s["available"] == "2.0.0" && s["state"].is_null() && planned.abs_diff(now() + 86400) < 60, "{s}");
+    assert!(w.installed("1.0.0") && !w.path("apt.log").exists());
+    // an hour later the moment has not moved
+    assert_eq!(w.turn()["planned_at"].as_u64().unwrap() / 1000, planned);
+    // the day has passed on this machine
+    let seen = w.read("setup/update-announced");
+    write(&w.path("setup/update-announced"), &format!("2.0.0 {PACKAGE_SHA256} {}\n", now() - 86401), 0o600);
+    assert!(seen.starts_with(&format!("2.0.0 {PACKAGE_SHA256} ")), "{seen}");
+    let s = w.turn();
+    assert!(s["state"] == "updated" && s["planned_at"] == 0 && w.installed("2.0.0"), "{s}{}", w.read("setup/auto.log"));
+}
+
+#[test]
+fn a_file_replaced_after_the_announcement_is_not_installed() {
+    let w = World::new();
+    write(&w.path("notice"), "86400", 0o644);
+    w.auto("auto");
+    w.turn();
+    let old = w.read("setup/update-announced").replace(|c: char| c == '\n', "");
+    let long_ago = format!("{} 1000\n", old.rsplit_once(' ').unwrap().0);
+    write(&w.path("setup/update-announced"), &long_ago, 0o600);
+    // another package, with the checksum that goes with it
+    let other = "5bf8bc8a4f3b7a3c4b1fdd6f1d3d5bb2f8a1c0d9e7f6a5b4c3d2e1f00112233a";
+    write(&w.path("assets/SHA256SUMS"), &format!("{other}  talixio-fleet_2.0.0_amd64.deb\n"), 0o644);
+    // the button does not take it either
+    w.ask();
+    let s = w.turn();
+    assert!(s["state"] == "failed" && w.installed("1.0.0") && !w.path("apt.log").exists(), "{s}");
+    let s = w.turn();
+    assert!(s["state"] == "failed" && s["detail"].as_str().unwrap().contains("changed after it was announced"), "{s}");
+    assert!(s["planned_at"].as_u64().unwrap() > 86400 * 1000 * 1000 && w.read("setup/update-announced").contains(other) && w.installed("1.0.0"), "{s}");
+}
+
+/// The published file and its checksum replaced between the look and the download.
+#[test]
+fn what_is_installed_is_what_was_announced() {
+    let w = World::new();
+    let (_, text) = w.script("fleet-update.sh", &["--only", "2.0.0", "--sum"]);
+    assert_eq!(text.trim(), PACKAGE_SHA256);
+    let mut announced = w.command("fleet-update.sh", &["--only", "2.0.0"]);
+    let out = announced.env("FLEET_ANNOUNCED_SUM", "0".repeat(64)).output().unwrap();
+    assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("not the one that was announced") && w.installed("1.0.0") && !w.path("apt.log").exists());
+}
+
+#[test]
+fn a_version_stopped_by_the_person_waits_for_them() {
+    let w = World::new();
+    write(&w.path("notice"), "86400", 0o644);
+    w.auto("auto");
+    w.turn();
+    let hold = || write(&w.path("home/.talixio/update-hold"), "", 0o600);
+    // stopped even when GitHub does not answer, and even if something else asked for it at the same time
+    std::fs::remove_file(w.path("published")).unwrap();
+    hold();
+    w.ask();
+    let s = w.turn();
+    assert!(s["state"] == "held" && s["to"] == "2.0.0" && s["planned_at"] == 0, "{s}");
+    write(&w.path("published"), "2.0.0\n", 0o644);
+    write(&w.path("notice"), "0", 0o644);
+    let s = w.turn();
+    assert!(s["state"] == "held" && w.installed("1.0.0") && !w.path("apt.log").exists(), "{s}");
+    // the person changes their mind
+    w.ask();
+    assert_eq!(w.turn()["state"], "updated");
+}
+
 /// Replays what an account turned against its machine could leave in place of the request or of the token (review of PR 50).
 #[test]
 fn what_a_hostile_account_leaves_does_not_stop_the_hourly_look() {
@@ -533,8 +613,11 @@ fn a_pipe_in_place_of_the_token_is_not_read_for_ever() {
 
 #[test]
 fn what_changes_while_the_package_is_on_its_way_counts() {
-    // what the stand-in dpkg does happens once the version is chosen, before apt
-    let meanwhile = |w: &World, does: &str| write(&w.path("bin/dpkg"), &format!("#!/bin/sh\ncd '{}'\n{does}\necho amd64\n", w.dir.path().display()), 0o755);
+    // done once the package is downloaded and checked, by apt before the installation
+    let meanwhile = |w: &World, does: &str| {
+        let apt = w.read("bin/apt-get").replacen("#!/bin/sh\n", &format!("#!/bin/sh\n( cd '{}' && {does} )\n", w.dir.path().display()), 1);
+        write(&w.path("bin/apt-get"), &apt, 0o755);
+    };
     let w = World::new();
     w.auto("auto");
     meanwhile(&w, "touch working");
@@ -561,8 +644,10 @@ fn a_failure_cannot_pass_for_something_at_work() {
 #[test]
 fn everyone_means_the_same_files() {
     let read = |p: &str| std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(p)).unwrap();
-    assert!(read("packaging/systemd/talixio-fleet-update.path").contains("PathExists=/var/lib/talixio/.talixio/update-wanted\n"));
     let script = read("scripts/setup/fleet-auto.sh");
-    assert!(script.contains("${FLEET_HOME:-/var/lib/talixio}/.talixio/update-wanted") && read("src/update.rs").contains("\"update-wanted\""));
+    for request in ["update-wanted", "update-hold"] {
+        assert!(read("packaging/systemd/talixio-fleet-update.path").contains(&format!("PathExists=/var/lib/talixio/.talixio/{request}\n")));
+        assert!(script.contains(&format!("${{FLEET_HOME:-/var/lib/talixio}}/.talixio/{request}")) && read("src/update.rs").contains(&format!("\"{request}\"")));
+    }
     assert!(script.contains("/var/lib/talixio-fleet/update.json") && read("src/config.rs").contains("\"/var/lib/talixio-fleet/update.json\""));
 }

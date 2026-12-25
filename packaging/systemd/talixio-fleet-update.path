@@ -1,9 +1,10 @@
-# The button: the master drops an empty file (POST /api/update), root looks. Enabled by: sudo fleet-auto button|auto
+# The button: the master drops an empty file (POST /api/update, or /api/update/hold to stop one announced), root looks. Enabled by: sudo fleet-auto button|auto
 [Unit]
 Description=Talixio Fleet: an update was asked for
 
 [Path]
 PathExists=/var/lib/talixio/.talixio/update-wanted
+PathExists=/var/lib/talixio/.talixio/update-hold
 Unit=talixio-fleet-update.service
 
 [Install]

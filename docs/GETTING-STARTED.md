@@ -38,13 +38,14 @@ Turned on once, as root on the master:
 | Command | What it does |
 |---|---|
 | `sudo fleet-auto button` | looks for a new version every hour; installs it when the button is pressed in the assistant (My agent team), or on `POST /api/update` |
-| `sudo fleet-auto auto` | the same, and installs it by itself once no mission runs and no agent is at work |
+| `sudo fleet-auto auto` | the same, and installs it by itself a day after announcing it, once no mission runs and no agent is at work |
 | `sudo fleet-auto off` | neither, as after the installation |
 | `sudo fleet-auto` | the mode, and how the last update went |
 
 Only the latest published release can be installed, its checksum verified, with the same copy, checks and way back as
-above. A version that failed, or that you went back from, waits for you to ask. Releases are not signed: with `auto`, the
-master trusts whatever the GitHub account publishes. Where the repository is private, put
+above. A version that failed, or that you went back from, waits for you to ask. Releases are not signed: the
+day's notice of `auto` is there for you to see a version you did not publish, and to stop it (`POST /api/update/hold`, or the
+assistant). A file replaced after the announcement starts the day again. Where the repository is private, put
 `TALIXIO_GITHUB_TOKEN=…` in `/root/fleet-setup/update.env` (root only). Log: `/root/fleet-setup/auto.log`.
 
 ## The quick path: four scripts
