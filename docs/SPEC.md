@@ -1859,6 +1859,13 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Limites : le journal d'avant reste sous l'ancien nom ; un paquet d'avant la 0.72.0 posé à la main par-dessus ajouterait
       un second service. Un seul doit décider : `fleet-auto` à `off` quand Talixio Debian tient la version.
     - Revue de sécurité : cinquante-quatrième passe, section 7.
+95. **Chercher une nouvelle version tout de suite** (2026-12-25, v0.73.0). Fred venait de publier, et sa page ne montrait rien pour
+    installer : la machine ne regarde que chaque heure.
+    - `POST /api/update/check` dépose un troisième fichier vide ; root fait la recherche de chaque heure, rien de plus. Au plus toutes
+      les cinq minutes. `GET /api/update` dit si on peut la demander (`can_check`).
+    - L'assistant montre toujours la version, la date de la dernière recherche et le bouton.
+    - Écarté : que l'assistant demande lui-même à GitHub (deux avis possibles sur « la dernière version »).
+    - Revue de sécurité : cinquante-cinquième passe, section 7.
 96. **Les dépôts des sessions se choisissent depuis l'assistant** (2026-12-25, v0.74.0, paquet `code` v23). Demandé par Fred après
     avoir ouvert son compte GitHub par un bloc collé dans un terminal : un bouton « + Dépôt Git », GitLab compris.
     - Le maître tient les choix (`src/projects.rs`, `code-projects.json`), à part de `CODE_PROJECTS`, et les pose par-dessus à chaque
@@ -2148,7 +2155,7 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 
 ### Cinquante-sixième passe (2026-12-25) : les dépôts choisis depuis l'assistant (décision 96)
 
-Passe de l'auteur ; relecture par une autre session avant la fusion. Hypothèses : le jeton « approve » de l'assistant a fui ; un nom de dépôt est hostile.
+Passe de l'auteur (AO1 à AO8), puis relecture par une autre session, qui a rejoué les attaques (AO9 à AO13). Hypothèses : le jeton « approve » de l'assistant a fui ; un nom de dépôt est hostile.
 
 | N° | Gravité | Constat | Suite |
 |---|---|---|---|
@@ -2160,6 +2167,21 @@ Passe de l'auteur ; relecture par une autre session avant la fusion. Hypothèses
 | AO6 | Moyenne | Le jeton d'un projet irait à une autre forge. | ✅ Seulement si ce projet est encore sur la même. Tests. |
 | AO7 | Moyenne | Un jeton GitLab personnel peut pousser sur `main` des dépôts qu'on ouvre. | 📌 La session ne voit pas le jeton et root ne pousse que sa branche. Protéger `main` chez GitLab reste la vraie barrière. |
 | AO8 | Basse | Un agent lirait les noms des dépôts non ouverts, clients compris. | ✅ Aucune forme de commande ne le permet. |
+| AO9 | Haute | Une ligne `client` écrite après une ouverture ne l'emportait pas (adresse écrite autrement, compte entier). | ✅ Relevé à la relecture. `shield` compare adresse, numéro, compte et jeton avant chaque départ. Test qui rejoue. |
+| AO10 | Haute | Des dépôts d'un client paraissaient à ouvrir : atteints par le seul jeton de son projet, ou dans un sous-groupe de son compte. | ✅ Relevé à la relecture. Le refus est hérité et verrouillé. Test. |
+| AO11 | Moyenne à haute | Un dépôt qui prenait le nom d'un autre recevait la mémoire de ses sessions. | ✅ Relevé à la relecture. Le nom d'un choix ne change plus, même fermé ; le volume porte le dépôt et un autre est refusé. Tests. 📌 Une mémoire d'avant la 0.74.0 n'a pas de marque : elle reste à son projet, jamais à un dépôt choisi. |
+| AO12 | Moyenne | La ligne de l'opérateur retirée, ses règles (`worker`, `ci`) survivaient dans le choix ; de deux lignes d'un même dépôt, une seule était fermée. | ✅ Relevé à la relecture. Seul l'état est gardé, posé sur toutes ses lignes. Test. |
+| AO13 | Basse | Le jeton d'un projet retiré partait vers la forge d'un dépôt choisi du même nom ; un dépôt renommé ne se fermait plus ; une liste coupée se lisait de travers ; la liste était ouverte aux jetons `read`. | ✅ Relevé à la relecture. Jeton de projet réservé aux lignes de l'opérateur, dépôt retrouvé par son numéro, liste coupée refusée, portée `approve`. Tests. |
+
+### Cinquante-cinquième passe (2026-12-25) : la recherche à la demande (décision 95)
+
+Passe de l'auteur. Hypothèse : un agent écrit sous le compte du maître, ou un jeton de l'API a fui.
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| AN1 | Basse | La demande servirait à installer plus tôt une version annoncée. | ✅ Même chemin que la recherche de chaque heure : le préavis d'un jour reste. Test. |
+| AN2 | Basse | Demandée sans arrêt, elle épuiserait les démarrages permis par systemd, et le bouton ne répondrait plus pendant une heure. | ✅ Cinq minutes entre deux, et portée `approve`. Test. 📌 Un agent qui dépose lui-même les fichiers le peut déjà : la recherche de chaque heure relance la surveillance. |
+| AN3 | Basse | Une date de recherche dans le futur fermerait le bouton. | ✅ Elle n'est pas crue. Test. |
 
 ### Cinquante-quatrième passe (2026-12-25) : le service renommé et la version demandée (décision 94)
 

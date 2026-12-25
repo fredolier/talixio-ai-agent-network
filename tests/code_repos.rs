@@ -267,3 +267,64 @@ fn everything_the_tokens_reach_is_told_to_the_person() {
     let out = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(out.starts_with("anki\t") && out.contains("\n\tgithub.com\t\t") && out.contains(" answered 404 ") && !out.contains("tok-"), "{out}");
 }
+
+/// The attacks of the review of 2026-12-25: a repository a person opened, then refused by a line the operator wrote since, in
+/// another way; and a client's repositories shown as if nobody had said anything of them.
+#[test]
+fn a_line_that_refuses_wins_over_a_persons_choice() {
+    if !has_python() {
+        return;
+    }
+    let api = forge_of(vec![
+        ("/user/repos", r#"[{"full_name":"acme/customer","id":7},{"full_name":"acme/site","id":8}]"#.into()),
+        ("/repos/acme/before", "/repositories/7".into()),
+        ("/repositories/7", r#"{"id":7}"#.into()),
+        ("/repos/acme/site", r#"{"id":8}"#.into()),
+        ("/api/v4/projects", r#"[{"path_with_namespace":"grp/one","id":11},{"path_with_namespace":"grp/sub/two","id":12},{"path_with_namespace":"else/three","id":13}]"#.into()),
+    ]);
+    let chosen = "customer=https://github.com/acme/customer|companion|pr=draft|chosen|id=7";
+    for since in [
+        "c=https://github.com/acme/customer.git|client",
+        "c=https://www.github.com:443/Acme//customer|client",
+        "c=https://github.com/acme/before|client",
+        "c=https://github.com/acme/elsewhere|client|id=7",
+        "c=https://github.com/acme/*|client",
+    ] {
+        let list = format!("{since};{chosen}");
+        assert_eq!(repos(&list, &api, &["customer"]), (true, "customer=https://github.com/acme/customer|client\n".into()), "{since}");
+        let (ok, out) = repos(&list, &api, &["--all"]);
+        assert!(ok && out.contains("customer\thttps://github.com/acme/customer\tclient\t"), "{since}: {out}");
+    }
+    // a line whose repository the forge does not show may be this one: nothing opens
+    let (ok, out) = repos(&format!("c=https://github.com/acme/gone|europe;{chosen}"), &api, &["customer"]);
+    assert!(!ok && out.contains("the line \"c\""), "{out}");
+    // another repository's line changes nothing; opened by two accounts, the one that refuses counts
+    assert!(repos(&format!("c=https://github.com/acme/site|client;{chosen}"), &api, &["customer"]).1.contains("|companion|"), "{chosen}");
+    assert!(repos("a=https://github.com/acme/*|companion;b=https://github.com/acme/*|client", &api, &["site"]).1.ends_with("|client\n"));
+
+    // in a sub-group of a client's account
+    let (_, out) = repos("grp=https://gitlab.com/grp/*|client", &api, &["--all"]);
+    assert!(out.contains("two\thttps://gitlab.com/grp/sub/two\tclient\t") && out.contains("three\thttps://gitlab.com/else/three\t-\t"), "{out}");
+    // reached by the token given for a client's project; and what a person opened with that token before
+    let app = "app=https://gitlab.com/grp/one|client=claude";
+    let with = |projects: &str, args: &[&str]| {
+        let out = Command::new(concat!(env!("CARGO_MANIFEST_DIR"), "/packs/code/code-repos"))
+            .args(args)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("TALIXIO_AGENT", "/opt/talixio-agent")
+            .env("TALIXIO_CODE_FORGE_API", &api)
+            .env("CODE_GIT_TOKEN", "app=tok-app;site=tok-old")
+            .env("CODE_PROJECTS", projects)
+            .output()
+            .unwrap();
+        format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+    };
+    let out = with(app, &["--all"]);
+    assert!(out.contains("three\thttps://gitlab.com/else/three\tclient=claude\t\tapp\t13"), "{out}");
+    let three = "three=https://gitlab.com/else/three|companion|chosen|id=13|token=app";
+    assert_eq!(with(&format!("{app};{three}"), &["three"]), "three=https://gitlab.com/else/three|client=claude\n");
+    // the token of a project that is gone is not for a repository chosen since under that name
+    let out = with(&format!("{app};site=https://github.com/acme/site|companion|chosen|id=8"), &["--all"]);
+    assert!(!out.contains("github.com\t") && !out.contains("customer"), "{out}");
+}

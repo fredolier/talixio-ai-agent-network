@@ -157,12 +157,12 @@ async fn a_person_opens_lists_and_stops_a_session_without_a_model() {
     }
     assert_eq!(states().await, "demo closed, their client locked, site open, cards client");
     let kept = std::fs::read_to_string(state.join("code-projects.json")).unwrap();
-    assert!(kept.contains("companion|pr=draft|token=demo") && kept.contains("\"by\": \"owner\""), "{kept}");
+    assert!(kept.contains("\"via\": \"demo\"") && kept.contains("\"by\": \"owner\""), "{kept}");
     // opened again: nothing is left of the choice
     for (name, state) in [("demo", "open"), ("site", "closed"), ("cards", "open")] {
         assert_eq!(api.call("POST", "/api/sessions/repositories", TOKEN, choose(name, state)).await.0, 200, "{name}");
     }
-    assert_eq!(states().await, "demo open, their client locked, cards open, site new");
+    assert_eq!(states().await, "demo open, their client locked, site closed, cards open");
     // refused: the operator's own refusal, an address the tokens do not reach, another state
     for (body, why) in [(choose("their", "open"), "only changed there"), (choose("elsewhere", "open"), "do not reach"), (choose("site|worker", "open"), "do not reach"), (choose("site", "worker"), "open, closed or client")] {
         let (status, answer) = api.call("POST", "/api/sessions/repositories", TOKEN, body).await;
@@ -172,7 +172,7 @@ async fn a_person_opens_lists_and_stops_a_session_without_a_model() {
     let made = agent(&["token", "add", "starter", "--scope", "message", "--state-dir", state.to_str().unwrap()]);
     let printed = String::from_utf8_lossy(&made.stdout).into_owned();
     let starter = printed.split_whitespace().find(|w| w.starts_with("tx") && w.len() > 32).unwrap();
-    assert_eq!(api.call("GET", "/api/sessions/repositories", starter, Value::Null).await.0, 200);
+    assert_eq!(api.call("GET", "/api/sessions/repositories", starter, Value::Null).await.0, 403);
     assert_eq!(api.call("POST", "/api/sessions/repositories", starter, choose("site", "open")).await.0, 403);
     // choices that cannot be read open nothing
     std::fs::write(state.join("code-projects.json"), "{").unwrap();

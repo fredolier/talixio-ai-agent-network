@@ -3,10 +3,12 @@
 opens (a line name=https://<forge>/<account>/*|rules), asked from the forge with the git token of that forge. Reads only.
 Usage: code-repos          one project per line: name, address, rules, last activity, between tabs
        code-repos <name>   the one of that name, as a line of CODE_PROJECTS (code-start asks this)
-       code-repos --all    also every repository the git tokens reach and nobody opened, for the person who chooses: its rules are « - »
+       code-repos --all    also every repository the git tokens reach and nobody opened, for the person who chooses: its rules are « - », or the refusal
+                           it inherits from a client's account or token
                            (src/projects.rs; no form of the pack gives it to an agent: those names are not its business); two fields more: the project whose token reaches it when its forge has none of
                            its own, and the forge's number. A forge that did not answer: a line without a name, its host, why"""
 import difflib
+import functools
 import json
 import os
 import re
@@ -20,6 +22,7 @@ PAGES = 10       # pages read per account
 SECONDS = 20
 BYTES = 8 * 1024 * 1024
 PROTECTED = ("client", "europe", "closed")   # rules that keep a repository's code from Claude Code: never lost without a word
+UNSEEN = "CODE_PROJECTS: the forge does not show the repository of the line \"{}\", which is client or europe: it may have another name now, and would open with the account's rules. Correct or remove that line: this is for the operator"
 NEAR = 4         # names proposed when none fits
 GITHUB = "github.com"
 API = os.environ.get("TALIXIO_CODE_FORGE_API", "")   # tests only: the master never passes this variable to a command
@@ -61,6 +64,7 @@ def get(url, token):
     return answer
 
 
+@functools.lru_cache(maxsize=None)
 def identity(name, address):
     """The forge's own number for a repository, which a new name does not change; None when the forge does not show it."""
     host, _, path = same(address).partition("/")
@@ -133,13 +137,57 @@ def reached(host, token):
             return
 
 
-def projects():
-    listed, accounts = [], []
+def lines():
+    """(name, address, rules) of each line of the list."""
     for line in filter(None, os.environ.get("CODE_PROJECTS", "").split(";")):
         name, _, rest = line.partition("=")
         address, _, rules = rest.partition("|")
+        yield name, address, rules
+
+
+def refusal(rules):
+    """The rule among these that keeps the code from Claude Code, or nothing."""
+    return next((rule for rule in rules.split("|") if rule.partition("=")[0] in PROTECTED), "")
+
+
+def noted(rules):
+    """The forge's number written with a person's choice, or None."""
+    found = [rule[3:] for rule in rules.split("|") if re.fullmatch(r"id=[0-9]{1,18}", rule)]
+    return int(found[-1]) if found else None
+
+
+def shield(name, address, rules):
+    """The rules of a line. One that a person chose (`chosen`, src/projects.rs) gives way to any other line that refuses the
+    same repository, however that line names it: by its address, its number, its account, or the project whose token serves it."""
+    if "chosen" not in rules.split("|") or refusal(rules):
+        return rules
+    token = next((rule[6:] for rule in rules.split("|") if rule.startswith("token=")), "")
+    for other, where, theirs in lines():
+        why = refusal(theirs)
+        if not why or other == name:
+            continue
+        if other == token or under(address, where) or same(address) == same(where):
+            return why
+        if "/*" in where or host_of(where) != host_of(address):
+            continue
+        number = noted(theirs) or identity(other, where)
+        if number is None:
+            die(UNSEEN.format(other))
+        if number == noted(rules):
+            return why
+    return rules
+
+
+def under(address, account):
+    """Whether this repository is in that whole account, its sub-groups included."""
+    return account.endswith("/*") and same(address).startswith(same(account[:-2]) + "/")
+
+
+def projects():
+    listed, accounts = [], []
+    for name, address, rules in lines():
         if "/*" not in address:
-            listed.append((name, address, rules, ""))
+            listed.append((name, address, shield(name, address, rules), ""))
         elif not re.fullmatch(r"https://[a-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._-]+)+/\*", address):
             die(f"CODE_PROJECTS: \"{name}\" must be https://<forge>/<account>/*: this is for the operator")
         elif "worker" in rules.split("|"):
@@ -147,6 +195,7 @@ def projects():
         else:
             accounts.append((address[:-2], rules))
     yield from listed
+    accounts.sort(key=lambda account: not refusal(account[1]))   # opened twice: the line that refuses counts
     found = [(rules, *repository) for base, rules in accounts for repository in repositories(base)]
     known = own_lines(listed, found, {host_of(base) for base, _ in accounts})
     for rules, name, address, at, number in found:
@@ -158,10 +207,8 @@ def projects():
 def tokens():
     """(forge, token, the project it was given for) of each git token: a forge's own first, then those given for one project."""
     given = os.environ.get("CODE_GIT_TOKEN", "")
-    hosts = {}   # the forge of each project of the list
-    for line in filter(None, os.environ.get("CODE_PROJECTS", "").split(";")):
-        name, _, rest = line.partition("=")
-        hosts[name] = host_of(rest.partition("|")[0])
+    # the forge of each line of the operator's: a token given to a project is not for a repository that a person chose since
+    hosts = {name: host_of(address) for name, address, rules in lines() if "chosen" not in rules.split("|")}
     if "=" not in given:
         return [(host, given, "") for host in dict.fromkeys(hosts.values()) if given]
     pairs = [item.partition("=")[::2] for item in given.split(";") if item]
@@ -172,6 +219,8 @@ def tokens():
 def everything():
     """The projects, then what the tokens reach besides: what a person may open, close or give to a client."""
     listed, seen, asked, rows, silent = list(projects()), {}, set(), [], []
+    refused = {name: refusal(rules) for name, _, rules in lines()}
+    theirs = {}   # what the token given for a client's project reaches is that client's
     for host, token, project in tokens():
         if (host, token) in asked:
             continue
@@ -179,6 +228,8 @@ def everything():
         try:
             for path, at, number in reached(host, token):
                 # reached by the forge's token and by a project's: the forge's, which comes first, is the one used
+                if refused.get(project):
+                    theirs[same(f"https://{host}/{path}")] = refused[project]
                 seen.setdefault(same(f"https://{host}/{path}"), (f"https://{host}/{path}", at, number, project))
         except SystemExit as why:
             silent.append(("", host, "", str(why).removeprefix("code-repos: "), "", ""))
@@ -195,7 +246,10 @@ def everything():
         name = slug(parts[-1])
         if name in names:   # taken: its group's name in front
             name = slug("-".join(parts[-2:]))
-        rows.append((name, address, "-", at, project, str(number or "")))
+        if name in names:
+            name = f"{name[:20]}-{number}"
+        within = next((refusal(rules) for _, account, rules in lines() if refusal(rules) and under(address, account)), "")
+        rows.append((name, address, theirs.get(same(address)) or within or "-", at, project, str(number or "")))
     return rows + silent
 
 
@@ -205,17 +259,16 @@ def own_lines(listed, found, forges):
     known, shown = set(), {same(address) for _, _, address, _, _ in found}
     for name, address, rules, _ in listed:
         known.add(same(address))
-        noted = [rule[3:] for rule in rules.split("|") if re.fullmatch(r"id=[0-9]{1,18}", rule)]
-        if noted:   # its number, noted when a person chose it: nothing to ask, and it holds when the repository is gone
-            known.add((host_of(address), int(noted[-1])))
+        if noted(rules) is not None:   # nothing to ask, and it holds when the repository is gone
+            known.add((host_of(address), noted(rules)))
             continue
         if host_of(address) not in forges or same(address) in shown:
             continue
         number = identity(name, address)
         if number is not None:
             known.add((host_of(address), number))
-        elif any(rule.partition("=")[0] in PROTECTED for rule in rules.split("|")):
-            die(f"CODE_PROJECTS: the forge does not show the repository of the line \"{name}\", which is client or europe: it may have another name now, and would open with the account's rules. Correct or remove that line: this is for the operator")
+        elif refusal(rules):
+            die(UNSEEN.format(name))
     return known
 
 
@@ -227,11 +280,12 @@ def main():
     if sys.argv[1:] == ["--all"]:
         print("\n".join("\t".join(p) for p in everything()))
         return
-    every = list(projects())
+    wanted = slug(sys.argv[1]) if len(sys.argv) > 1 else ""
+    # a line of the list by its own name: no account to ask for
+    every = [(name, address, shield(name, address, rules), "") for name, address, rules in lines() if name == wanted and "/*" not in address] or list(projects())
     if len(sys.argv) == 1:
         print("\n".join("\t".join(p) for p in every))
         return
-    wanted = slug(sys.argv[1])
     fits = [p for p in every if p[0] == wanted] or [p for p in every if slug(same(p[1]).rsplit("/", 1)[-1]) == wanted]
     if len(fits) > 1:
         die(f"several repositories are called \"{wanted}\": {', '.join(p[1] for p in fits[:NEAR])}. The operator names one in CODE_PROJECTS")

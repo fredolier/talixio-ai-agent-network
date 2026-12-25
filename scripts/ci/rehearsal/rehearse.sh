@@ -210,6 +210,13 @@ until_last() {   # until_last <available and state> <seconds>
 fleet-auto button
 until_last "99.0.0 None" 60
 on_version "$now" "after a look by the button's mode"
+# « check now »: the look of just before is made to be an hour old
+looked() { api https://127.0.0.1:7700/api/update | python3 -c 'import json,sys; print(json.load(sys.stdin)["checked_at"])'; }
+sed -i 's/"checked_at": [0-9]*/"checked_at": 1000/' /var/lib/talixio-fleet/update.json
+api -X POST https://127.0.0.1:7700/api/update/check >/dev/null || die "a look now was refused"
+for _ in $(seq 60); do [ "$(looked)" -gt 1000 ] && break; sleep 1; done
+[ "$(looked)" -gt 1000 ] || die "nobody looked: $(cat /var/lib/talixio-fleet/update.json)"
+on_version "$now" "after a look asked for"
 api -X POST https://127.0.0.1:7700/api/update >/dev/null || die "the request was refused"
 until_last "None updated" 600
 on_version 99.0.0 "after the button"

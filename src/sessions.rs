@@ -75,6 +75,9 @@ pub(crate) async fn run_with(node: &Node, command: &str, args: &[&str], readable
     args.extend(beyond.map(str::to_string));
     let _place = AT_ONCE.acquire().await.map_err(|e| e.to_string())?;
     let Ran { code, stdout, stderr } = run_program(node, rule, &args, node.secrets_as(rule, ROLE, instead)).await?;
+    if code == Some(0) && beyond.is_some() && stdout.1 {
+        return Err("too many repositories to list at once (64 KiB)".into());   // a line cut in its middle would read as another
+    }
     if code == Some(0) {
         return Ok(String::from_utf8_lossy(&stdout.0).into_owned());
     }

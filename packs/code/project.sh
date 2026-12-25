@@ -24,9 +24,12 @@ branch_name() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] && [[ "$1" != *
 find_project() {
     local entries entry found
     LISTED_PROJECTS="${CODE_PROJECTS:-}"
-    case "${CODE_PROJECTS:-}" in *'/*'*) ;; *) return 0 ;; esac
+    case "${CODE_PROJECTS:-}" in *'/*'* | *'|chosen'*) ;; *) return 0 ;; esac
     IFS=';' read -r -a entries <<< "$CODE_PROJECTS"
-    for entry in ${entries[@]+"${entries[@]}"}; do [ "${entry%%=*}" != "$project" ] || return 0; done
+    for entry in ${entries[@]+"${entries[@]}"}; do
+        # one that a person chose is looked at again: a line written since may refuse it
+        [ "${entry%%=*}" != "$project" ] || [[ "$entry|" = *'|chosen|'* ]] || return 0
+    done
     found="$("$here/code-repos" "$project" 2>"$work/err")" || die "$(tail -n 1 "$work/err" | cut -c1-600 | plain)"
     project="${found%%=*}"; project_name "$project"
     CODE_PROJECTS="$found"
@@ -48,6 +51,8 @@ git_token() {
         done
         [ -n "$own" ] || die "project \"$project\" uses the token given for \"$tokenof\", which is no longer a project on $host: this is for the operator"
         own=""; project="$tokenof"
+    elif [ -n "$chosen" ]; then
+        project=""   # a token given to an operator's project of that name is not for this one
     fi
     IFS=';' read -r -a entries <<< "$CODE_GIT_TOKEN"
     for entry in ${entries[@]+"${entries[@]}"}; do
@@ -65,7 +70,7 @@ small_file() {
 }
 
 # project_rules <project>: its address and its rules. Sets $url, $client, $europe, $worker, $ask, $ci, $projlive, $projmax,
-# $projpr, $projemail, $from (the branch its work starts from, empty: the default one), $companion, $tokenof and $forge; dies
+# $projpr, $projemail, $from (the branch its work starts from, empty: the default one), $companion, $tokenof, $chosen, $number and $forge; dies
 # when the list does not hold it, or when the person closed it.
 project_rules() {
     local project="$1" entries entry flags flag
@@ -78,7 +83,7 @@ project_rules() {
     [[ "$url" != *'/*'* ]] || die "\"$project\" opens a whole account: name one of its repositories"
     [ -n "$url" ] || die "no project \"$project\" in the operator's list (CODE_PROJECTS): ask your parent which projects exist (code-status lists them)"
     # the operator's rules for this project, after the address: name=https://…|client|client=claude|europe|worker|ask=N|max=N|pr=draft|gitlab|ci|email=…|base=…|companion
-    client=""; europe=0; ask=30; projmax=""; projpr=""; forge=""; projemail=""; ci=""; worker=""; from=""; companion=""; tokenof=""
+    client=""; europe=0; ask=30; projmax=""; projpr=""; forge=""; projemail=""; ci=""; worker=""; from=""; companion=""; tokenof=""; chosen=""; number=""
     LIVE_IDLE=30; projlive=""   # a live session ends after so many minutes without a message, unless live=N says otherwise
     IFS='|' read -r -a flags <<< "$url"; url="${flags[0]}"
     for flag in ${flags[@]+"${flags[@]:1}"}; do
@@ -96,8 +101,9 @@ project_rules() {
             europe) europe=1 ;;
             # written by the master from what the person chose in the assistant (src/projects.rs)
             closed) die "project \"$project\" is closed to sessions: a person opens it again in the assistant, with \"+ Git repository\"" ;;
+            chosen) chosen=1 ;;   # its line is that choice, not the operator's
             token=*) tokenof="${flag#token=}"; project_name "$tokenof" ;;
-            id=*) [[ "${flag#id=}" =~ ^[0-9]{1,18}$ ]] || die "CODE_PROJECTS: \"$flag\" is not a repository's number: this is for the operator" ;;
+            id=*) [[ "${flag#id=}" =~ ^[0-9]{1,18}$ ]] || die "CODE_PROJECTS: \"$flag\" is not a repository's number: this is for the operator"; number="${flag#id=}" ;;
             max=[1-9] | max=1[0-6]) projmax="${flag#max=}" ;;
             pr=draft | pr=ready | pr=off) projpr="${flag#pr=}" ;;
             gitlab | github) forge="$flag" ;;
