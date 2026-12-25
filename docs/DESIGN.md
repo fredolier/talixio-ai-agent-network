@@ -58,7 +58,8 @@ no right and grants none. Calls written in the text of an answer, or with argume
 the model may just be showing it, `src/model/copied.rs`). Past `context_tokens`, the oldest tool
 results are cut, down to half of the limit; the last four stay whole. A call that fails the same way is pointed out at the third
 time and no longer run after the fifth, until something else works. A mission is not concluded as achieved while its report names
-files, in the agent's own directories, that are missing or empty; this is said once. Each part can be switched off
+files, in the agent's own directories, that are missing or empty; this is said once. When its token budget only has room for some
+eight more calls, an agent is told, once, to hand over what is done (by nine tenths at the latest, and always while three calls of that size still fit). Each part can be switched off
 (`[harness] off`) and writes what it did to the journal (kind `harness`). Whatever is switched off, a model call that fails does not
 make the agent forget: the work of the turn stays in its conversation. What is refused again is taken out, and the agent is told: first the step, with
 the list of the tools it had already run, then the messages received since. `bench/` measures what they bring, by task and by
@@ -780,6 +781,9 @@ collecting and pushing as a session (bundle into root's copy, CI files put back,
 on both sides: links, devices and git folders are dropped before anything reads them. The note `code-take` leaves
 (`.talixio-take`: project, branch, commit) is checked again, never believed. `code-take` makes its directory itself, so that
 what is pushed is never the agent's own folder with its notes; a role whose commands write is not created without a folder.
+The image holds what a project's tests need: node, Python, PHP, and Chromium driven by Playwright (Decision 91), for Claude Code
+sessions too. The browser runs as the account without rights, without its own sandbox (the container is the sandbox), behind the
+same wall as the rest of that account; both kinds of coders are told to open a page they changed and to use it.
 **Questions and replies** (Decision 82): with a board, a session's turn that ends on a line `QUESTION: …` is pushed, shown on
 the board with its question, and kept open for the answer (`ask=N` minutes, 30 by default, inside `CODE_MAX_MINUTES`).
 `board.js` (root) polls the board; the answer becomes the next prompt of the same Claude Code conversation
@@ -951,6 +955,7 @@ asking for an update need `approve`; everything else needs `admin`.
 | 87 | An agent may code itself (`code/worker`: `code-take`, `code-try`, `code-send`), on projects the owner marked `worker`; the project's code runs only in containers without secrets, and the push is a session's. File tools gain `edit_file`, `search_files` and partial reads. | The same coding task can be given to Claude Code or to any model, and compared, without a model key or a git token near the code that runs. |
 | 88 | A model that stops is replaced behind its alias, by itself when an inventory calls the replacement equivalent, after a person's yes otherwise. | Providers retire models every few months; an agent that names one would stop on that day, and nobody reads each provider's page. |
 | 89 | The machine updates the master when asked through the API, or by itself when nothing runs; off by default. | The person no longer opens a terminal for each version, and the master still has no right to install: it can only ask for the latest published release. |
+| 91 | Whoever codes has a browser and is told to use it; an agent is told before its token budget ends. | On real tasks, changes that broke a page passed every test their author could run, and finished work was lost with the budget. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews
@@ -1002,6 +1007,7 @@ reviewer's.
 | 48 | What the first real coding trials showed (by the author, then reviewed by another session before release) | 5: 3 medium, 2 low | 4 fixed and tested (rights written beside `capabilities` are read there and bounded like the others; a step the model refuses twice leaves the conversation); 1 noted (a call made again after a cut connection may be billed twice) |
 | 49 | Updates without a terminal: `POST /api/update`, `fleet-auto.sh`, the systemd units (by the author, then reviewed by another session before release) | 15: 3 high, 7 medium, 4 low, 1 info | 14 fixed and tested (the request is an empty file nobody reads, handled under the master's own account; checksum before apt; a failed or undone version is not retried by itself); 1 noted. Residual: releases are not signed |
 | 50 | The day's notice of automatic updates: `POST /api/update/hold`, the announced checksum (by the author, then reviewed by another session) | 9: 1 high, 5 medium, 3 low | fixed and tested: the date GitHub gives is not believed; a file replaced after the announcement, or between the look and the download, is not installed; the stop is taken before anything that may fail, and wins over a request made at the same time. Residual: a notice nobody reads; a stolen GitHub account together with an agent that writes as the master's account, which can press the button |
+| 51 | The browser in the code image, and the end of a budget (by the author, then reviewed by another session) | 9: 3 medium, 5 low, 1 info | 8 fixed or bounded (the browser has the rights and the network of the account that already runs the project's code; the notice carries the agent's own mark, now taken out of whatever a tool returns; it comes while the last calls still fit); 1 noted (more packages to follow in the image) |
 
 Findings knowingly left open:
 
