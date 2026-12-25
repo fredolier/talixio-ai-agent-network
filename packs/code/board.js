@@ -5,7 +5,8 @@
 //   node board.js event <kind> [text file] [question file]   tells the board; prints "<sequence number> [stop]"
 //   node board.js cost <claude.json>                         what the session cost, for the plan's week
 //   node board.js wait <sequence number> <seconds> <file>    waits for a reply and writes it to the file;
-//                                                            exit 0: a reply, 1: none in time, 3: no longer waited for
+//                                                            exit 0: a reply, 1: none in time, 3: the board waits no more
+//                                                            (stopped or forgotten there), 4: it refuses to answer
 //   node board.js follow <claude.json> <stop file>           reads Claude Code's stream-json on standard input: keeps its
 //                                                            final answer, shows what it is doing, notes a stop asked there
 // Environment: BOARD_URL (empty: no board), BOARD_AUTH (file), SID (session), WHERE (its folder on the board).
@@ -41,10 +42,11 @@ async function event(kind, more = {}) {
   try { return (r && r.status === 200 && JSON.parse(r.text)) || {}; } catch { return {}; }
 }
 
+const UNKNOWN = { tool_name: 'Claude Code', tool_input: { query: '…' } };   // at work, without knowing on what
 const TEXT_FIELD = { UserPromptSubmit: 'prompt', Stop: 'last_assistant_message', Notification: 'message' };
 
 async function tell(kind, textFile, questionFile) {
-  const more = {};
+  const more = kind === 'PreToolUse' ? { ...UNKNOWN } : {};
   if (textFile && TEXT_FIELD[kind]) more[TEXT_FIELD[kind]] = read(textFile, TEXT_MAX);
   const question = questionFile ? read(questionFile, QUESTION_MAX).trim() : '';
   if (question) more.question = question;
@@ -64,14 +66,14 @@ async function wait(seq, seconds, file) {
   for (;;) {
     const r = await call(`/api/agents/wait?agent=fleet&for=reply&session=${encodeURIComponent(SID)}&seq=${encodeURIComponent(seq)}`);
     if (r && r.status === 200 && r.text.trim()) { fs.writeFileSync(file, r.text.slice(0, 4 * TEXT_MAX), { mode: 0o600 }); return 0; }
-    if (r && r.status !== 204 && r.status !== 200 && r.status < 500) return 3; // 410: moved on or stopped there; 401, 403: not ours
+    if (r && r.status !== 204 && r.status !== 200 && r.status < 500) return r.status === 410 ? 3 : 4; // 410: moved on or stopped there; 401, 403: not ours
     if (Date.now() + POLL_MS > end) return 1;
     await sleep(POLL_MS);
   }
 }
 
 async function follow(answerFile, stopFile) {
-  let doing = { tool_name: 'Claude Code', tool_input: { query: '…' } }, before = 0, over = false, stopped = false, telling = null;
+  let doing = UNKNOWN, before = 0, over = false, stopped = false, telling = null;
   try { // the turn before: its answer is not this one's, should this one end without any
     const last = JSON.parse(fs.readFileSync(answerFile, 'utf8'));
     before = Number(last.duration_ms) || 0;

@@ -36,7 +36,9 @@ fn fake_github(answer: fn(&str) -> (u16, String)) -> (u16, Arc<Mutex<Vec<String>
     (port, seen)
 }
 
-fn run(port: u16, branch: &str, draft: &str) -> String {
+fn run(port: u16, branch: &str, draft: &str) -> String { run_onto(port, branch, draft, "") }
+
+fn run_onto(port: u16, branch: &str, draft: &str, base: &str) -> String {
     let tmp = tempfile::tempdir().unwrap();
     let t = tmp.path();
     std::fs::write(t.join("git-token"), "secret-git-token\n").unwrap();
@@ -44,7 +46,7 @@ fn run(port: u16, branch: &str, draft: &str) -> String {
     std::fs::write(t.join("claude.json"), r#"{"is_error":false,"result":"Added the button and its test."}"#).unwrap();
     let out = Command::new("node")
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/open-pr.js"))
-        .env("OWNER", "acme").env("REPO", "app").env("BRANCH", branch).env("DRAFT", draft)
+        .env("OWNER", "acme").env("REPO", "app").env("BRANCH", branch).env("DRAFT", draft).env("BASE", base)
         .env("TOKEN_FILE", t.join("git-token")).env("BRIEF", t.join("brief.md")).env("ANSWER", t.join("claude.json"))
         .env("API", format!("http://127.0.0.1:{port}"))
         .output()
@@ -122,6 +124,15 @@ fn a_refused_pull_request_is_said_and_the_default_branch_is_never_the_head() {
     });
     assert_eq!(run(port, "main", "ready"), "pull request: not opened (the branch is the default branch)");
     assert!(!seen.lock().unwrap().iter().any(|h| h.starts_with("POST")));
+    // a project whose work goes to another branch (`base=`): that one is asked for, and is never the head either
+    let (port, seen) = fake_github(|request| match request {
+        r if r.starts_with("GET /repos/acme/app/pulls?") => (200, "[]".into()),
+        r if r.starts_with("POST ") => (201, r#"{"html_url":"https://github.com/acme/app/pull/8"}"#.into()),
+        _ => (200, r#"{"default_branch":"main"}"#.into()),
+    });
+    assert_eq!(run_onto(port, "fleet/x", "ready", "develop"), "pull request: https://github.com/acme/app/pull/8");
+    assert!(seen.lock().unwrap().iter().any(|h| h.starts_with("POST") && h.contains("\"base\":\"develop\"")));
+    assert_eq!(run_onto(port, "develop", "ready", "develop"), "pull request: not opened (the branch is the one to merge into)");
     // a branch name that would steer the API path is refused before any request
     let (port, seen) = fake_github(|_| (200, "[]".into()));
     assert_eq!(run(port, "x&head=other:y", "ready"), "pull request: not opened (no repository on this forge)");

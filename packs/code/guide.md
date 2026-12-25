@@ -27,11 +27,13 @@ with the model you give it, without Claude Code ("An agent that codes itself", b
   changes to them (`.github/workflows`, `.gitlab-ci.yml` and the like) are put back in a last commit before
   the push; they stay readable in the commit below, and the result says so. The project rule `ci` lets them through. The scripts
   that your CI already calls are not covered: see step 2.
-- The image holds node, Python, PHP and Chromium (through Playwright), so that whoever codes can run a project's tests and
+- The image holds node, Python, PHP, PostgreSQL and Chromium (through Playwright), so that whoever codes can run a project's tests and
   open its pages. The browser runs as the account without rights, without its own sandbox (the container is the sandbox),
   and goes out no further than that account does. Without `CODE_EGRESS_HOSTS`, a page from outside opened in it could send
   requests to the network of the sessions machine: coders are told to open only pages served in the container, and the list is
-  what holds it. Chromium calls its maker when it starts: with the list, that shows as refused. The image takes about 1.4 GB on the sessions machine.
+  what holds it. Chromium calls its maker when it starts: with the list, that shows as refused. The image takes about 1.6 GB on the sessions machine.
+- `postgres-start <database>…` starts a PostgreSQL 15 inside the container, without a password, that nothing outside reaches, and
+  prints its address: for a project whose tests need a database. It is empty at each new container: the project's migrations fill it.
 - Claude Code runs at a pinned version (the pack's Dockerfile), with managed settings it cannot
   change (no `git push`, no remote changes, no reading of the session's private files).
 
@@ -52,7 +54,9 @@ with the model you give it, without Claude Code ("An agent that codes itself", b
      Proxmox host) is reached through that host: `CODE_SSH_HOST=fleet@10.10.20.10,fleet-jump@proxmox.example.org`
      and `CODE_SSH_HOSTKEY=<its key>,<the host's key>` (`scripts/setup/fleet-jump-host.sh` makes that account,
      which can open ssh to that machine and nothing else).
-   - `CODE_GIT_TOKEN`, `CODE_CLAUDE_TOKEN`.
+   - `CODE_GIT_TOKEN`, `CODE_CLAUDE_TOKEN`. With projects on several forges, or one token per project, `CODE_GIT_TOKEN` is a
+     list: `github.com=<token>;gitlab.com=<token>;cards=<token>`. A project's own token comes first, then its forge's; a
+     forge never receives another one's. On GitLab: a project access token, role Developer, scopes `api` and `write_repository`.
    - Settings: `CODE_PROJECTS` (`name=https://github.com/owner/repo;other=https://…`),
      `CODE_MAX_PARALLEL`, `CODE_MAX_MINUTES`. Each session has 4 GiB of memory and 2 CPUs.
      Each project may carry rules after its address, separated by `|`:
@@ -63,7 +67,7 @@ with the model you give it, without Claude Code ("An agent that codes itself", b
      projects' briefs), `ask=N` or `ask=off` (see "Answer a session" below), `europe` (the owner's rule that this code stays in Europe: `code-start`
      refuses it, since Claude Code runs at Anthropic, outside Europe), `worker` (the cluster's own agents may code on it: see "An agent that codes itself" below), `live` or `live=N` (see "Talk to a session" below), `max=N` (sessions at once on
      this project), `pr=draft|ready|off` (overrides `CODE_OPEN_PR`), `gitlab` (a self-hosted
-     GitLab: merge requests instead of pull requests; `gitlab.com` is recognised alone), `ci` (its sessions may change the files that drive the CI), `email=you@example.com` (the address of the sessions' commits, so that the forge ties them to that account; the name stays Talixio Fleet, the default address fleet@talixio.invalid). Example:
+     GitLab: merge requests instead of pull requests; `gitlab.com` is recognised alone), `ci` (its sessions may change the files that drive the CI), `base=<branch>` (the branch its work starts from and is merged into, when it is not the default one), `companion` (see "The companion of a project" below), `email=you@example.com` (the address of the sessions' commits, so that the forge ties them to that account; the name stays Talixio Fleet, the default address fleet@talixio.invalid). Example:
      `site=https://github.com/me/site;acme=https://gitlab.com/me/acme|client=claude|max=1|pr=draft`.
      `code-status` without an id lists the projects and their rules.
    - Optional: `CODE_BOARD_URL` (the assistant's https address) and `CODE_BOARD_TOKEN` (a token
@@ -100,7 +104,7 @@ it. The session reads the answer within seconds and goes on, with everything it 
 - "Stop" on the board stops it, within about fifteen seconds while it works; what it had done is pushed.
 - An answer has the weight of the brief: whoever holds your assistant's account can steer the session, within what a
   session may do. It cannot merge, nor push another branch.
-- Live sessions (below) do not use this: you talk to them in the Claude app.
+- Live sessions (below) have it too, without that wait: they stay open anyway.
 
 ## Talk to a session: live sessions
 
@@ -121,8 +125,10 @@ pushed at the end by the script, merging yours.
 3. Say it in the objective: "in a session I can follow and talk to". The lead then runs
    `code-start <project> <topic> <brief> live`; `code-status <id>` shows the session's address.
 
-It ends when you type `/exit` in it, after the silence above, or at `CODE_MAX_MINUTES`; then the
-branch is pushed. While Claude waits for your answer to a question it asked with its question tool, only the last
+What it commits is pushed after each of its answers. It ends when you type `/exit` in it, after the silence above, or at
+`CODE_MAX_MINUTES`; then the rest is pushed. With the assistant's board, each answer also shows in Pilotage → Agents: a reply
+written there, by you or your assistant, is typed into the session as if you had written it in the app, and "Stop" ends it.
+You can use one and the other in turn. While Claude waits for your answer to a question it asked with its question tool, only the last
 limit counts.
 
 What to know before you mark a project `live`:
@@ -138,6 +144,27 @@ What to know before you mark a project `live`:
 - It is your subscription, for your own work. A customer signs in with their own.
 - After an update of the pack, a new question of Claude Code may hold a session's screen: it then stops
   after five minutes and says so; run `fleet-live-login.sh <project>` again.
+
+## The companion of a project
+
+A **companion** is a live session that stays open: one per project, for days, that you find in the Claude app and that your
+assistant can question. It replaces a container of your own where Claude Code would run all day.
+
+1. Sign Claude Code in for the project, as for a live session (step 1 above), and set `CODE_EGRESS_HOSTS`.
+2. Give the project the rule `companion` in `CODE_PROJECTS`, with `base=<branch>` when its work is not on the default branch.
+3. Ask for it: "start the companion of project cards; brief: …". The lead runs `code-start cards companion <brief> live`.
+
+- It works on one branch, `fleet/companion`, pushed after each answer. It can read the project's other branches as they were
+  when it started, and merge them into its own. You review and merge, as for any session.
+- It has no time limit, and does not count in `CODE_MAX_PARALLEL`: plan its memory (4 GiB at most each) on the sessions machine.
+- `/exit` in the app, or "Stop" on the board, ends it. So does a restart of the machine: it does not start again by itself.
+  Ask for it again: a new container takes up the branch, the conversation and Claude Code's notes, and refreshes the other branches.
+- Kept between two containers, in the sign-in volume: the last conversation and the notes (`*.md`). Everything else is thrown
+  away: installed programs, files not committed, settings, hooks. What a misled session wrote in those notes is read by the
+  next one: `fleet-live-login.sh --forget <project>` removes them with the sign-in.
+- It works alone in its container: PostgreSQL is there (`postgres-start`), no other service (Redis, Docker…) is.
+
+Not yet tried with a real sign-in: try it on a project without stakes first.
 
 ## Go on with a session
 
@@ -166,7 +193,7 @@ What it does, and where:
 - `code-take` clones the project in a container and brings plain files back to the agent's directory, on the master: no
   git folder, no token. Links and submodules stay out, and stay as they are in the project.
 - `code-try` copies those files into a disposable container **without any secret** and runs the agent's script there
-  (node, python3, PHP, git, and Chromium driven by Playwright; ten minutes at most), under the account without rights, with the network of a session
+  (node, python3, PHP, PostgreSQL, git, and Chromium driven by Playwright; ten minutes at most), under the account without rights, with the network of a session
   (`CODE_EGRESS_HOSTS`). What it writes is thrown away.
 - `code-send` clones again, lays the files over the commit they came from, and pushes one commit on
   `fleet/<topic>-<date>`, never forced, with the rules of a session: CI files put back, pull request if you asked for them.

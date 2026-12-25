@@ -41,9 +41,10 @@ step "The forge: its CA, its certificate for the address sessions reach it at, a
 # where session containers reach the host: docker0, or Docker's default when fleet-sessions-host.sh installs it later
 bridge="$(ip -4 -o addr show docker0 2>/dev/null | awk '{ print $4 }' | cut -d/ -f1 || true)"
 bridge="${bridge:-172.17.0.1}"
-openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=rehearsal CA" -keyout "$DIR/ca.key" -out "$DIR/ca.crt" 2>/dev/null
+# the extensions Python asks for since 3.13, for fleet-check.sh
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=rehearsal CA" -addext "keyUsage=critical,keyCertSign,cRLSign" -keyout "$DIR/ca.key" -out "$DIR/ca.crt" 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -subj "/CN=forge" -keyout "$DIR/forge.key" -out "$DIR/forge.csr" 2>/dev/null
-printf 'subjectAltName=IP:%s,IP:127.0.0.1\nbasicConstraints=CA:FALSE\n' "$bridge" > "$DIR/san.ext"
+printf 'subjectAltName=IP:%s,IP:127.0.0.1\nbasicConstraints=CA:FALSE\nauthorityKeyIdentifier=keyid\n' "$bridge" > "$DIR/san.ext"
 openssl x509 -req -in "$DIR/forge.csr" -CA "$DIR/ca.crt" -CAkey "$DIR/ca.key" -CAcreateserial -days 2 -extfile "$DIR/san.ext" -out "$DIR/forge.crt" 2>/dev/null
 git init -q --bare -b main "$DIR/git/acme/e2e"
 git -C "$DIR/git/acme/e2e" config http.receivepack true
@@ -237,7 +238,8 @@ DOCKER
 docker build -q -t "$image" "$ctx" >/dev/null
 
 step "5. fleet-check.sh"
-bash "$ROOT/scripts/setup/fleet-check.sh" || die "fleet-check.sh found something to fix"
+# the stand-in forge has its own CA, which this machine does not know
+SSL_CERT_FILE="$DIR/ca.crt" bash "$ROOT/scripts/setup/fleet-check.sh" || die "fleet-check.sh found something to fix"
 
 step "6. A development objective, end to end"
 state="$(mission "Development objective on project e2e: add HELLO.md at the root, in one Claude Code session, and open its draft merge request." "A branch with HELLO.md is pushed and its draft merge request is open." 20)"

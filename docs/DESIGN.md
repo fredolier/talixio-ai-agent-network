@@ -771,7 +771,7 @@ script also opens the branch's pull request after the push, from root, with the 
 default branch, one request that opens it; nothing that merges, closes or edits). The token then needs
 "pull requests: write"; merging stays a person's (Decision 62). GitLab projects get a merge request the
 same way. Each project may carry rules after its address (Decision 64): `client` (refused, unless
-`client=claude`), `europe` (refused: Claude Code runs outside Europe), `worker`, `ask=N`, `live`, `max=N`, `pr=…`, `gitlab`; `code-status` lists them.
+`client=claude`), `europe` (refused: Claude Code runs outside Europe), `worker`, `ask=N`, `live`, `companion`, `base=…`, `max=N`, `pr=…`, `gitlab`; `code-status` lists them.
 **An agent that codes itself** (Decision 87): the role `code/worker` does the work in the cluster's own loop, with the model its
 parent chose, on a project marked `worker` (never `client` or `europe`: a command cannot tell which model reads the code).
 Three commands run the session script in a disposable container, without Claude Code (`worker.sh`): `code-take` brings the
@@ -781,7 +781,8 @@ collecting and pushing as a session (bundle into root's copy, CI files put back,
 on both sides: links, devices and git folders are dropped before anything reads them. The note `code-take` leaves
 (`.talixio-take`: project, branch, commit) is checked again, never believed. `code-take` makes its directory itself, so that
 what is pushed is never the agent's own folder with its notes; a role whose commands write is not created without a folder.
-The image holds what a project's tests need: node, Python, PHP, and Chromium driven by Playwright (Decision 91), for Claude Code
+The image holds what a project's tests need: node, Python, PHP, PostgreSQL (started by the account
+without rights, on the container's loopback) and Chromium driven by Playwright (Decisions 91, 92), for Claude Code
 sessions too. The browser runs as the account without rights, without its own sandbox (the container is the sandbox), behind the
 same wall as the rest of that account; both kinds of coders are told to open a page they changed and to use it.
 **Questions and replies** (Decision 82): with a board, a session's turn that ends on a line `QUESTION: …` is pushed, shown on
@@ -799,7 +800,14 @@ the pull request are those of any session. The volume is cleaned before each ses
 answers kept; hooks, MCP servers and transcripts removed), one live session at a time per project, never for a client's
 project, never without `CODE_EGRESS_HOSTS`; claude.ai connectors and messages between sessions are off. Tried with the
 real Claude Code on a fake model for the terminal, the hooks and the settings; not yet with a real sign-in, Remote
-Control itself or a real Docker. First setup, in order: `docs/GETTING-STARTED.md`. Tested with a fake `claude` and a local repository; not yet with a real Docker and
+Control itself or a real Docker. While it is open, its commits are pushed
+after each answer (a bundle made and read as the account without rights, no process stopped), and the board shows the answer;
+a reply from the board is typed into its terminal as one pasted text, without control characters, under a line of ours.
+**Companions** (Decision 92): on a project marked `companion`, one live session without a time limit, on `fleet/companion`,
+outside `CODE_MAX_PARALLEL`. Started again, it resumes its conversation: the cleaning of the volume then keeps, as plain
+files, the conversation named in `.companion` and the notes (`*.md`), nothing else.
+`CODE_GIT_TOKEN` may be a list, by project or by forge: `git_token` (`project.sh`) hands a container that one token only.
+First setup, in order: `docs/GETTING-STARTED.md`. Tested with a fake `claude` and a local repository; not yet with a real Docker and
 subscription.
 
 ## 5. Operating modes
@@ -956,6 +964,7 @@ asking for an update need `approve`; everything else needs `admin`.
 | 88 | A model that stops is replaced behind its alias, by itself when an inventory calls the replacement equivalent, after a person's yes otherwise. | Providers retire models every few months; an agent that names one would stop on that day, and nobody reads each provider's page. |
 | 89 | The machine updates the master when asked through the API, or by itself when nothing runs; off by default. | The person no longer opens a terminal for each version, and the master still has no right to install: it can only ask for the latest published release. |
 | 91 | Whoever codes has a browser and is told to use it; an agent is told before its token budget ends. | On real tasks, changes that broke a page passed every test their author could run, and finished work was lost with the budget. |
+| 92 | A project may have a companion: one live session that stays open, keeps its conversation and notes, and is reached from the Claude app and from the assistant alike. | The person works on a project over days, by either way; a session that forgets everything each evening would not replace the one they keep open themselves. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews
@@ -1008,6 +1017,7 @@ reviewer's.
 | 49 | Updates without a terminal: `POST /api/update`, `fleet-auto.sh`, the systemd units (by the author, then reviewed by another session before release) | 15: 3 high, 7 medium, 4 low, 1 info | 14 fixed and tested (the request is an empty file nobody reads, handled under the master's own account; checksum before apt; a failed or undone version is not retried by itself); 1 noted. Residual: releases are not signed |
 | 50 | The day's notice of automatic updates: `POST /api/update/hold`, the announced checksum (by the author, then reviewed by another session) | 9: 1 high, 5 medium, 3 low | fixed and tested: the date GitHub gives is not believed; a file replaced after the announcement, or between the look and the download, is not installed; the stop is taken before anything that may fail, and wins over a request made at the same time. Residual: a notice nobody reads; a stolen GitHub account together with an agent that writes as the master's account, which can press the button |
 | 51 | The browser in the code image, and the end of a budget (by the author, then reviewed by another session) | 9: 3 medium, 5 low, 1 info | 8 fixed or bounded (the browser has the rights and the network of the account that already runs the project's code; the notice carries the agent's own mark, now taken out of whatever a tool returns; it comes while the last calls still fit); 1 noted (more packages to follow in the image) |
+| 52 | Companions, replies typed into a live session, one git token per project or forge (by the author) | 8: 2 high, 4 medium, 2 low | 6 fixed by design and tested; 2 residual, stated in the pack's guide (notes a misled session wrote are read by the next one; the person's full sign-in stays in an open container for days) |
 
 Findings knowingly left open:
 

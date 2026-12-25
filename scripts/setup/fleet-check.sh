@@ -10,7 +10,7 @@ URL="${FLEET_URL:-https://127.0.0.1:7700}"
 EXE="${FLEET_EXE:-/opt/talixio/talixio-agent}"
 ACCOUNT="${FLEET_ACCOUNT:-talixio-agent}"
 exec python3 -I - "$SETUP" "$STATE" "$URL" "$EXE" "$ACCOUNT" <<'PY'
-import base64, json, os, re, shutil, ssl, subprocess, sys, tempfile, urllib.error, urllib.request
+import base64, json, os, re, shutil, ssl, subprocess, sys, tempfile, urllib.error, urllib.parse, urllib.request
 
 setup, state, url, exe, account = sys.argv[1:6]
 NEED = (0, 41, 0)
@@ -133,22 +133,49 @@ if report(bool(host and hostkey and "…" not in hostkey), "CODE_SSH_HOST and CO
 
 print("\n== Projects on the forge")
 gt = env.get("CODE_GIT_TOKEN", "")
+
+
+def git_token(project, host):
+    """The project's own token, then its forge's: as git_token in packs/code/project.sh."""
+    if "=" not in gt:
+        return gt
+    tokens = dict(item.partition("=")[::2] for item in gt.split(";") if item)
+    return tokens.get(project) or tokens.get(host) or ""
+
+
 github = os.environ.get("FLEET_GITHUB_API", "https://api.github.com")   # another address for the tests only
+gitlab = os.environ.get("FLEET_GITLAB_API", "")   # the same; empty: the project's own GitLab
 for item in filter(None, env.get("CODE_PROJECTS", "").split(";")):
     pname, _, repo = item.partition("=")
-    repo = repo.partition("|")[0]   # the project's rules follow its address (packs/code/project.sh)
+    repo, _, rules = repo.partition("|")   # the project's rules follow its address (packs/code/project.sh)
+    host = repo.removeprefix("https://").partition("/")[0]
+    token = git_token(pname, host)
+    if not report(bool(token), f"{pname}: a git token is given for it", f"in CODE_GIT_TOKEN: {pname}=<token> or {host}=<token>, separated by ;"):
+        continue
+    if host == "gitlab.com" or "gitlab" in rules.split("|"):
+        path = urllib.parse.quote(repo.strip().rstrip("/").removeprefix(f"https://{host}/").removesuffix(".git"), safe="")
+        base = (gitlab or f"https://{host}") + "/api/v4"
+        code, info = call(f"/projects/{path}", token, base=base, insecure=False)
+        if not report(code == 200, f"{pname}: the git token reads its GitLab project",
+                      f"{host} did not answer: {info.get('error', '')[:200]}" if code == 0 else "a project token with the scopes api and write_repository"):
+            continue
+        branch = info.get("default_branch") or "main"
+        code, b = call(f"/projects/{path}/repository/branches/{urllib.parse.quote(branch, safe='')}", token, base=base, insecure=False)
+        report(code == 200 and b.get("protected"), f"{pname}: {branch} is protected", f"GitLab → Settings → Repository → Protected branches: {branch}")
+        report(not b.get("can_push", False), f"{pname}: the token cannot push to {branch}", f"GitLab → Protected branches → {branch}: allowed to push, no one; or give the token the role Developer")
+        continue
     gh = re.fullmatch(r"https://github\.com/([^/\s]+)/([^/\s]+?)(?:\.git)?/?", repo.strip())
     if not gh:
-        report(True, f"{pname}: not on github.com, not checked here ({repo})")
+        report(True, f"{pname}: neither on github.com nor a GitLab, not checked here ({repo})")
         continue
     o, r = gh.groups()
-    code, info = call(f"/repos/{o}/{r}", gt, base=github, insecure=False)
+    code, info = call(f"/repos/{o}/{r}", token, base=github, insecure=False)
     if not report(code == 200, f"{pname}: the git token reads {o}/{r}", "a token with access to this repository (contents: read and write)"):
         continue
     perms = info.get("permissions") or {}
     report(perms.get("push", True), f"{pname}: the token may push branches", "give the token « contents: write » on this repository")
     branch = info.get("default_branch", "main")
-    code, b = call(f"/repos/{o}/{r}/branches/{branch}", gt, base=github, insecure=False)
+    code, b = call(f"/repos/{o}/{r}/branches/{branch}", token, base=github, insecure=False)
     report(code == 200 and b.get("protected"), f"{pname}: {branch} is protected (no direct push)", f"GitHub → {o}/{r} → Settings → Branches (or Rules): protect {branch}, require a pull request")
 ct = env.get("CODE_CLAUDE_TOKEN", "")
 report(ct.startswith("sk-ant-oat"), "CODE_CLAUDE_TOKEN looks like a Claude Code token (sk-ant-oat…)", "on your own machine: claude setup-token")

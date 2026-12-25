@@ -87,6 +87,7 @@ const EMBEDDED: &[(&str, Files)] = &[(
         ("code-wait", include_bytes!("../packs/code/code-wait")),
         ("code-result", include_bytes!("../packs/code/code-result")),
         ("session.sh", include_bytes!("../packs/code/session.sh")),
+        ("postgres-start", include_bytes!("../packs/code/postgres-start")),
         ("egress.js", include_bytes!("../packs/code/egress.js")),
         ("answer.js", include_bytes!("../packs/code/answer.js")),
         ("board.js", include_bytes!("../packs/code/board.js")),
