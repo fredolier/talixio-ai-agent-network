@@ -781,7 +781,8 @@ collecting and pushing as a session (bundle into root's copy, CI files put back,
 on both sides: links, devices and git folders are dropped before anything reads them. The note `code-take` leaves
 (`.talixio-take`: project, branch, commit) is checked again, never believed. `code-take` makes its directory itself, so that
 what is pushed is never the agent's own folder with its notes; a role whose commands write is not created without a folder.
-The image holds what a project's tests need: node, Python, PHP, and Chromium driven by Playwright (Decision 91), for Claude Code
+The image holds what a project's tests need: node, Python, PHP, PostgreSQL (started by the account
+without rights, on the container's loopback) and Chromium driven by Playwright (Decisions 91, 92), for Claude Code
 sessions too. The browser runs as the account without rights, without its own sandbox (the container is the sandbox), behind the
 same wall as the rest of that account; both kinds of coders are told to open a page they changed and to use it.
 **Questions and replies** (Decision 82): with a board, a session's turn that ends on a line `QUESTION: …` is pushed, shown on

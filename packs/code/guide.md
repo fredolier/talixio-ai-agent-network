@@ -27,11 +27,13 @@ with the model you give it, without Claude Code ("An agent that codes itself", b
   changes to them (`.github/workflows`, `.gitlab-ci.yml` and the like) are put back in a last commit before
   the push; they stay readable in the commit below, and the result says so. The project rule `ci` lets them through. The scripts
   that your CI already calls are not covered: see step 2.
-- The image holds node, Python, PHP and Chromium (through Playwright), so that whoever codes can run a project's tests and
+- The image holds node, Python, PHP, PostgreSQL and Chromium (through Playwright), so that whoever codes can run a project's tests and
   open its pages. The browser runs as the account without rights, without its own sandbox (the container is the sandbox),
   and goes out no further than that account does. Without `CODE_EGRESS_HOSTS`, a page from outside opened in it could send
   requests to the network of the sessions machine: coders are told to open only pages served in the container, and the list is
-  what holds it. Chromium calls its maker when it starts: with the list, that shows as refused. The image takes about 1.4 GB on the sessions machine.
+  what holds it. Chromium calls its maker when it starts: with the list, that shows as refused. The image takes about 1.6 GB on the sessions machine.
+- `postgres-start <database>…` starts a PostgreSQL 15 inside the container, without a password, that nothing outside reaches, and
+  prints its address: for a project whose tests need a database. It is empty at each new container: the project's migrations fill it.
 - Claude Code runs at a pinned version (the pack's Dockerfile), with managed settings it cannot
   change (no `git push`, no remote changes, no reading of the session's private files).
 
@@ -160,7 +162,7 @@ assistant can question. It replaces a container of your own where Claude Code wo
 - Kept between two containers, in the sign-in volume: the last conversation and the notes (`*.md`). Everything else is thrown
   away: installed programs, files not committed, settings, hooks. What a misled session wrote in those notes is read by the
   next one: `fleet-live-login.sh --forget <project>` removes them with the sign-in.
-- It works alone in its container: a project whose tests need other services (a database…) cannot run those tests there yet.
+- It works alone in its container: PostgreSQL is there (`postgres-start`), no other service (Redis, Docker…) is.
 
 Not yet tried with a real sign-in: try it on a project without stakes first.
 
@@ -191,7 +193,7 @@ What it does, and where:
 - `code-take` clones the project in a container and brings plain files back to the agent's directory, on the master: no
   git folder, no token. Links and submodules stay out, and stay as they are in the project.
 - `code-try` copies those files into a disposable container **without any secret** and runs the agent's script there
-  (node, python3, PHP, git, and Chromium driven by Playwright; ten minutes at most), under the account without rights, with the network of a session
+  (node, python3, PHP, PostgreSQL, git, and Chromium driven by Playwright; ten minutes at most), under the account without rights, with the network of a session
   (`CODE_EGRESS_HOSTS`). What it writes is thrown away.
 - `code-send` clones again, lays the files over the commit they came from, and pushes one commit on
   `fleet/<topic>-<date>`, never forced, with the rules of a session: CI files put back, pull request if you asked for them.

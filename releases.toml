@@ -25,6 +25,10 @@ kind = "nouveau"
 text = "Des projets sur GitHub et sur GitLab à la fois : `CODE_GIT_TOKEN` accepte un jeton par forge ou par projet. `base=<branche>` fait partir le travail d'une autre branche que la principale."
 
 [[release.changes]]
+kind = "nouveau"
+text = "Les agents de code peuvent lancer une base PostgreSQL dans leur conteneur (`postgres-start`), pour les projets dont les tests en ont besoin. L'image des sessions est à reconstruire (`code-image`)."
+
+[[release.changes]]
 kind = "attention"
 text = "Le compagnon n'a pas encore été essayé avec une vraie connexion Claude : commencez par un projet sans enjeu. Il ne se relance pas tout seul après un redémarrage de la machine."
 

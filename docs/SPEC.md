@@ -1819,7 +1819,9 @@ Demandé le 2026-11-20. Rien n'est codé.
       reprend que quatre heures) ; garder tout le dossier de Claude Code (un crochet ou un serveur MCP planté y survivrait) ;
       relancer tout seul après un redémarrage de la machine (à faire plus tard).
     - Limites : jamais essayé avec une vraie connexion ni la vraie appli ; les autres branches ne se rafraîchissent qu'au démarrage ;
-      pas de service à côté (base de données) pour les tests d'un projet ; un compagnon par projet.
+      un compagnon par projet ; aucun autre service que PostgreSQL à côté de la session.
+    - PostgreSQL dans l'image (paquet Debian) : le premier projet ne pouvait pas passer ses tests sans base. `postgres-start` la
+      lance sans droits, sans mot de passe, sur la boucle locale du conteneur ; elle part avec lui.
     - Revue de sécurité : cinquante-deuxième passe, section 7.
 
 ## 5. Architecture
@@ -2110,6 +2112,7 @@ Passe de l'auteur ; une relecture par une autre session reste à faire. Hypothè
 | AK6 | Moyenne | La connexion complète de la personne reste des jours dans un conteneur ouvert. | 📌 Prix d'un compagnon : liste d'hôtes obligatoire, jamais pour un client, un volume par projet. Dit dans le guide. |
 | AK7 | Basse | Un nom de branche (`base=`) lu comme une option de git. | ✅ Forme stricte, refusée avant tout conteneur. Test. |
 | AK8 | Basse | Des compagnons, hors du plafond, rempliraient la machine. | ✅ Un par projet, et seulement ceux que l'exploitant a marqués. |
+| AK9 | Basse | Une base sans mot de passe dans le conteneur. | ✅ Boucle locale seulement, lancée par le compte sans droits, données de test, partie avec le conteneur ; les noms de base sont contrôlés. Test. |
 
 ### Cinquante et unième passe (2026-12-25) : le navigateur des agents de code et la fin du budget (décision 91)
 

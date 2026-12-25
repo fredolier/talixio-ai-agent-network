@@ -321,3 +321,15 @@ fn a_companion_is_the_only_live_session_of_its_project_and_has_no_time_limit() {
     let (ok, out, ..) = go("companion", &["live"], "cards=https://github.com/acme/cards|companion|client=claude");
     assert!(!ok && out.contains("belongs to a client"), "{out}");
 }
+
+/// A name that would be SQL or an option is refused before anything starts.
+#[test]
+fn the_tests_database_takes_plain_names_only() {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/postgres-start");
+    for name in ["x\"; DROP DATABASE postgres; --", "--help", "", "a b"] {
+        let home = tempfile::tempdir().unwrap();
+        let out = Command::new("bash").arg(&script).arg("app_test").arg(name).env("HOME", home.path()).output().unwrap();
+        assert_eq!(out.status.code(), Some(2), "{name}");
+        assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), 0, "nothing started for {name}");
+    }
+}
