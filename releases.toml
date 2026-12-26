@@ -7,6 +7,20 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.86.0"
+date = "2026-12-27"
+title = "Des outils plus récents pour les sessions"
+summary = "L'image des sessions passe à Debian 13 : PHP 8.4, git 2.47, PostgreSQL 17, Python 3.13, et `curl`."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Les essais d'un projet qui demandent PHP 8.4, un git récent ou `curl` passent dans une session comme sur la forge."
+
+[[release.changes]]
+kind = "attention"
+text = "L'image des sessions est reconstruite à la mise à jour (paquet `code` v35). Un projet qui compte sur PHP 8.2, Python 3.11 ou PostgreSQL 15 les retrouve en version plus récente. `curl` suit la liste des adresses permises, comme le reste."
+
+[[release]]
 version = "0.85.0"
 date = "2026-12-26"
 title = "Les sessions font fusionner leur travail"

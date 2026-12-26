@@ -27,7 +27,7 @@ with the model you give it, without Claude Code ("An agent that codes itself", b
   changes to them (`.github/workflows`, `.gitlab-ci.yml` and the like) are put back in a last commit before
   the push; they stay readable in the commit below, and the result says so. The project rule `ci` lets them through. The scripts
   that your CI already calls are not covered: see step 2.
-- The image holds node, Python, PHP, Rust, PostgreSQL and Chromium (through Playwright), so that whoever codes can run a project's tests and
+- The image is a Debian 13: it holds node, Python 3.13, PHP 8.4, git 2.47, curl, Rust, PostgreSQL 17 and Chromium (through Playwright), so that whoever codes can run a project's tests and
   open its pages. The browser runs as the account without rights, without its own sandbox (the container is the sandbox),
   and goes out no further than that account does. Without `CODE_EGRESS_HOSTS`, a page from outside opened in it could send
   requests to the network of the sessions machine: coders are told to open only pages served in the container, and the list is
@@ -55,7 +55,7 @@ with the model you give it, without Claude Code ("An agent that codes itself", b
   thrown away. A session with a list of hosts has it (every live one does), and Claude Code is told to use it: that is
   advice, nothing forces it to. Tests that open a local server do not work there. Same container all the same: code that would
   break out of a container has the same wall in front of it, and it can still use up the session's memory, processors or disk.
-- `postgres-start <database>…` starts a PostgreSQL 15 inside the container, without a password, that nothing outside reaches, and
+- `postgres-start <database>…` starts a PostgreSQL 17 inside the container, without a password, that nothing outside reaches, and
   prints its address: for a project whose tests need a database. It is empty at each new container: the project's migrations fill it.
 - A session that changed a page and never started the browser is sent back once to open it, after its work was pushed. It
   costs one more turn; not in a live session.
