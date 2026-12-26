@@ -881,11 +881,12 @@ something is at work.
 The master still cannot install anything: `POST /api/update` drops an empty file in its state directory, which a systemd path
 unit watches as root. `fleet-auto.sh` then runs `fleet-update.sh`: the latest published release, checksum verified, same
 transaction. Nothing is read from the request. An hourly timer (or `POST /api/update/check`, 0.73.0) looks for a new version, and in `auto` installs it when no
-mission runs and no agent is at work, a day after announcing it (Decision 90, 0.67.0). A version that failed, or that the person went back from, is only tried again on request.
+mission runs and no agent is at work, the night after announcing it (Decisions 90 and 101). A version that failed, or that the person went back from, is only tried again on request.
 Root writes the outcome outside the state directory; `GET /api/update` serves it, bounded and cleaned (`src/update.rs`).
-The checksum comes with the release, which is not signed: whoever holds the GitHub account can publish. The day's notice answers
-that: it is counted by the machine from its first look at that very file (version and checksum, kept by root), a replaced file
-starts it again, and only the announced checksum is installed, by the button too. `POST /api/update/hold` drops a second empty
+The checksum comes with the release, which is not signed: whoever holds the GitHub account can publish. The notice answers
+that: eight hours at least, then 3 am on the master's clock (`FLEET_NOTICE_S` sets another one); it is counted by the machine from its first look at that very file (version and checksum, kept by root), a replaced file
+starts it again, and only the announced checksum is installed, by the button too. A newer version takes the place of the announced one
+only when that costs no wait: otherwise each keeps its night, and publishing several times a day no longer puts everything off. `POST /api/update/hold` drops a second empty
 file that puts the announced version aside until someone asks for it. Stated limits: it only
 helps a person who reads the notice, and an agent turned against the master's account could press the button for a stolen release.
 
@@ -1015,6 +1016,7 @@ asking for an update need `approve`; everything else needs `admin`.
 | 97 | The repositories of the code sessions are chosen from the assistant, and kept apart from the operator's list. | A terminal should not be needed to open one. A person's choice adds lines and never edits the operator's: any line of theirs that refuses a repository wins, by its address, its number, its account or its token. |
 | 98 | The master tells the model inventory which public libraries it is made of. | A flaw is often published after a version was built; one list then shows what to update in every tool, and only the inventory asks the public base. |
 | 99 | A git token is given from the assistant, in a masked field, and kept by the master. | The person should not need a terminal for it, and a conversation keeps what is written in it. The assistant passes it on without writing it down; a forge the master does not know is refused, so that a request cannot choose where a token goes. |
+| 101 | A version installs itself the night after it is announced, and the master's own page has the button. | A day counted again from each new version put everything off for good when several came out a day. At night nobody is cut, and eight hours leave time to see a version nobody published. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews
@@ -1072,6 +1074,7 @@ reviewer's.
 | 54 | The service renamed on an installed master, and `fleet-update --to`, `--sha256`, `--when-idle` (by the author, then reviewed by another session) | 7: 1 high, 4 medium, 2 low | fixed and tested (another program's unit is never stopped, removed or overwritten; never two masters, whenever the update stops; only the checksum asked for is installed; an older version is not installed this way; the person's own settings follow the service). Residual: a package older than 0.72.0 installed by hand over this one runs a second master until the next update or removal |
 | 55 | `POST /api/update/check` (by the author) | 3 low | fixed and tested: it goes through the hourly look, so it installs nothing more; five minutes apart, so that it uses up neither systemd's starts nor GitHub's questions; a date in the future does not close it |
 | 56 | The turn added for a page nobody opened (by the author) | 4: 1 medium, 2 low, 1 info | 3 bounded (root reads the changed files in its own copy, without running anything of the project; ten cleaned names; one turn per session); 1 noted (the browser's note is a hint, no right depends on it) |
+| 62 | Updates at night, the button on the master's page (by the author) | 5: 2 medium, 3 low | 4 fixed and tested (a newer version neither shortens the wait of its own file nor starts again the one announced; one whose checksum can no longer be read is forgotten; the night avoids the hour that the change of clocks removes; the page shows and stops the version that is coming, not the latest one); 1 residual (eight hours of notice instead of a day: `FLEET_NOTICE_S` gives the day back) |
 
 Findings knowingly left open:
 

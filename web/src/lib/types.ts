@@ -155,6 +155,22 @@ export interface RoleEntry {
   unverified?: boolean
 }
 
+/** The master's own update: what the machine last wrote about it, times in milliseconds. */
+export interface UpdateState {
+  version: string
+  mode: 'off' | 'button' | 'auto'
+  available: string | null
+  checked_at: number
+  check_error: string
+  asked: boolean
+  holding: boolean
+  checking: boolean
+  can_check: boolean
+  planned: string | null
+  planned_at: number | null
+  last: { state: string; from: string; to: string; at: number; detail: string } | null
+}
+
 export interface Release {
   version: string
   date: string

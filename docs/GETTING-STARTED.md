@@ -37,15 +37,17 @@ Turned on once, as root on the master:
 
 | Command | What it does |
 |---|---|
-| `sudo fleet-auto button` | looks for a new version every hour, or at once with **Check now** in the assistant; installs it when the button is pressed in the assistant (My agent team), or on `POST /api/update` |
-| `sudo fleet-auto auto` | the same, and installs it by itself a day after announcing it, once no mission runs and no agent is at work |
+| `sudo fleet-auto button` | looks for a new version every hour, or at once with **Check now**; installs it when **Update now** is pressed, on the master's own page (Settings, What's new), in the assistant (My agent team), or on `POST /api/update` |
+| `sudo fleet-auto auto` | the same, and installs it by itself the night after announcing it, from 3 am on the master's clock, once no mission runs and no agent is at work |
 | `sudo fleet-auto off` | neither, as after the installation |
 | `sudo fleet-auto` | the mode, and how the last update went |
 
 Only the latest published release can be installed, its checksum verified, with the same copy, checks and way back as
 above. A version that failed, or that you went back from, waits for you to ask. Releases are not signed: the
-day's notice of `auto` is there for you to see a version you did not publish, and to stop it (`POST /api/update/hold`, or the
-assistant). A file replaced after the announcement starts the day again. Where the repository is private, put
+notice of `auto` is there for you to see a version you did not publish, and to stop it (**Do not install it**, on the master's page
+or in the assistant, or `POST /api/update/hold`). It is of at least eight hours: a version first seen after 7 pm waits for the night
+after. For a longer one, put `FLEET_NOTICE_S=86400` (a day, in seconds) in `/root/fleet-setup/update.env`. A file replaced after the
+announcement starts the wait again; a newer version does not. Where the repository is private, put
 `TALIXIO_GITHUB_TOKEN=…` in `/root/fleet-setup/update.env` (root only). Log: `/root/fleet-setup/auto.log`.
 
 ### When another tool decides the version
