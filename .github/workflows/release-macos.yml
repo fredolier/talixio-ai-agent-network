@@ -14,46 +14,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  tests:
+  # one machine for everything: GitHub has few of them, and a job that waits fifteen minutes for one is given up
+  macos:
     if: github.ref_type == 'tag'
     runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test --no-fail-fast -- --nocapture
-
-  executables:
-    if: github.ref_type == 'tag'
-    name: ${{ matrix.name }}
-    runs-on: macos-latest
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: macos-aarch64, target: aarch64-apple-darwin }
-          - { name: macos-x86_64, target: x86_64-apple-darwin }
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: The tag is the version of the code
         run: test "v$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" = "$GITHUB_REF_NAME"
-      - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
-      - run: cargo build --release --locked --target ${{ matrix.target }}
-      - run: cp "target/${{ matrix.target }}/release/talixio-agent" "talixio-agent-${{ matrix.name }}"
+      - run: rustup toolchain install stable --profile minimal --component clippy --target aarch64-apple-darwin,x86_64-apple-darwin && rustup default stable
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test --no-fail-fast -- --nocapture
+      - name: One executable per processor
+        run: |
+          for arch in aarch64 x86_64; do
+            cargo build --release --locked --target "$arch-apple-darwin"
+            cp "target/$arch-apple-darwin/release/talixio-agent" "talixio-agent-macos-$arch"
+          done
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.name }}
-          path: talixio-agent-${{ matrix.name }}
+          name: macos
+          path: talixio-agent-macos-*
           if-no-files-found: error
 
   publication:
-    needs: [tests, executables]
+    needs: macos
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
