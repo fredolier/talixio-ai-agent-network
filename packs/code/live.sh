@@ -110,9 +110,13 @@ talk_to_take_up() {
 live_answered() {
     busy=""; status=0; outcome="the session stays open"
     live_push
-    # for Claude Code, which reaches no forge: whether its work left, and where its pull request is. A few seconds, as in
-    # live_doing: a pipe put in its place must not hold back the loop
-    [ -z "$news" ] || printf '%s\n' "$news" | GIT_SECONDS=5 as_agent_bounded sh -c 'cat > "$HOME/live/pushed"' 2>/dev/null
+    if [[ "$news" = "pushed to "* ]]; then checks_follow
+    elif [ -z "$news" ] && [ -n "$openpr" ] && git_root -C "$R" rev-parse --verify --quiet "refs/heads/$branch" >/dev/null && pr_text; then   # nothing to push, other words for the pull request
+        local pr
+        pull_request; news="$pr"
+    fi
+    # for Claude Code, which reaches no forge: whether its work left, and where its pull request is
+    [ -z "$news" ] || tell_agent pushed "$news"
     [ -z "$companion" ] || note_talk
     live_answer
     node "$LIB/answer.js" "$S/claude.json" "$S"
@@ -208,6 +212,7 @@ live_run() {
     commits=""; pushed="no commit: nothing to push"; news=""
     [ -z "$companion" ] || go_on="$(talk_to_take_up)"
     as_agent sh -c 'rm -rf "$HOME/live" && mkdir "$HOME/live"'
+    checks_follow   # of what an earlier session of this branch pushed
     # a keyboard nobody types on, and that never closes: an end of input would end Claude Code
     mkfifo -m 600 "$S/keys"; exec 8<>"$S/keys"
     # started again while nobody wrote to it: it is told nothing, which would be a turn to pay
@@ -235,12 +240,13 @@ $(cat "$S/brief.md")"
         if live_idle "$idle"; then live_ended="ended after $idle minutes without a message"; end_turn "$pid"; break; fi
         if [ -z "$started" ] && [ -n "$again" ] && live_there; then started=1; live_started || live_again; fi
         [ -n "$started" ] || ! live_started || started=1
+        checks_look
         if [ -z "$started" ] && [ $((SECONDS - since)) -ge "$LIVE_START" ]; then
             say "Claude Code did not take up the ${again:+conversation}${task:+task}: a question may hold its screen (below); fleet-live-login.sh answers it once"
             end_turn "$pid"; break
         fi
     done
-    stop_waiting
+    stop_waiting; checks_stop
     wait "$pid"; status=$?
     [ "$status" -eq 0 ] || [ "$SECONDS" -lt "$deadline" ] || status=124
     [ -z "$live_ended" ] || status=0
