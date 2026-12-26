@@ -1881,6 +1881,18 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Limites : un projet qui lance son propre navigateur, sans `CHROME_BIN`, est relancé pour rien, une fois ; la description de
       la pull request reste celle du premier tour ; effet pas encore mesuré par un essai.
     - Revue de sécurité : cinquante-sixième passe, section 7.
+97. **Les dépôts des sessions se choisissent depuis l'assistant** (2026-12-25, v0.75.0, paquet `code` v24). Demandé par Fred après
+    avoir ouvert son compte GitHub par un bloc collé dans un terminal : un bouton « + Dépôt Git », GitLab compris.
+    - Le maître tient les choix (`src/projects.rs`, `code-projects.json`), à part de `CODE_PROJECTS`, et les pose par-dessus à chaque
+      remise du réglage à une commande. `fleet-secrets.sh` relancé ne les efface donc pas.
+    - La liste vient des jetons (`code-repos --all`). On ne choisit que dans cette liste : jamais une adresse donnée par la demande.
+    - Trois états : ouvert (`companion|pr=draft`), fermé, à un client. Un refus écrit par l'opérateur ne se lève que dans ses réglages.
+    - GitLab gratuit n'a pas de jeton par projet : le jeton personnel donné pour un projet sert à un autre dépôt de la même forge
+      quand la personne l'ouvre (`token=<projet>`), et l'écran le dit.
+    - Écartés : écrire dans `fleet.env` depuis l'API (fichier de root) ; donner la liste entière aux agents (noms de clients) ;
+      saisir le jeton d'une nouvelle forge dans l'assistant (il passerait par lui : à faire sur la page du maître, plus tard).
+    - Limites : une session déjà ouverte continue quand on ferme son dépôt ; 64 Kio de liste, soit environ 500 dépôts.
+    - Revue de sécurité : cinquante-septième passe, section 7.
 
 ## 5. Architecture
 
@@ -2155,6 +2167,31 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 | AH13 | Basse | Un maître qui se tait après le premier contrôle était mis à jour à l'aveugle. | ✅ Refusé quand personne ne regarde. Test. |
 | AH14 | Basse | Une version publiée entre les deux lectures faisait passer une réussite pour un échec. | ✅ La version choisie est celle qui est installée (`--only`). |
 | AH15 | Basse | Un texte du maître dans le journal faisait passer un échec pour « occupé », donc retenté chaque heure. | ✅ Dit par un fichier de root, plus par le journal. Test. |
+
+### Cinquante-septième passe (2026-12-25) : les dépôts choisis depuis l'assistant (décision 97)
+
+Passe de l'auteur (AP1 à AP8), puis deux lectures par une autre session, qui a rejoué les attaques (AP9 à AP13, puis AP14 et AP15). Hypothèses : le jeton « approve » de l'assistant a fui ; un nom de dépôt est hostile.
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| AP1 | Haute | L'écran lèverait la règle `client` ou `europe` posée par l'opérateur. | ✅ Refusé ; ce qui est choisi ne fait qu'ajouter un refus à sa ligne. Tests. |
+| AP2 | Haute | Une demande ouvrirait une adresse de son choix, ou glisserait une règle (`worker`) ou une ligne. | ✅ Seulement un dépôt rendu par les jetons, forme stricte, règles fixes. Tests. |
+| AP3 | Moyenne | Un jeton « approve » volé ouvre tous les dépôts que les jetons git atteignent. | 📌 Il peut déjà approuver et lancer. Borné : une branche et une demande de fusion en brouillon, ligne au journal, refus de l'opérateur intacts. Écrire `client` dans `CODE_PROJECTS` pour ce qui ne doit jamais s'ouvrir. |
+| AP4 | Moyenne | Des choix illisibles rouvriraient un dépôt fermé. | ✅ Aucun projet tant que le fichier ne se lit pas. Test. |
+| AP5 | Moyenne | Un dépôt fermé, renommé chez la forge, s'ouvrirait par la ligne du compte. | ✅ Son numéro est noté avec le choix. Test. |
+| AP6 | Moyenne | Le jeton d'un projet irait à une autre forge. | ✅ Seulement si ce projet est encore sur la même. Tests. |
+| AP7 | Moyenne | Un jeton GitLab personnel peut pousser sur `main` des dépôts qu'on ouvre. | 📌 La session ne voit pas le jeton et root ne pousse que sa branche. Protéger `main` chez GitLab reste la vraie barrière. |
+| AP8 | Basse | Un agent lirait les noms des dépôts non ouverts, clients compris. | ✅ Aucune forme de commande ne le permet. |
+| AP9 | Haute | Une ligne `client` écrite après une ouverture ne l'emportait pas (adresse écrite autrement, compte entier). | ✅ Relevé à la relecture. `shield` compare adresse, numéro, compte et jeton avant chaque départ. Test qui rejoue. |
+| AP10 | Haute | Des dépôts d'un client paraissaient à ouvrir : atteints par le seul jeton de son projet, ou dans un sous-groupe de son compte. | ✅ Relevé à la relecture. Le refus est hérité et verrouillé. Test. |
+| AP11 | Moyenne à haute | Un dépôt qui prenait le nom d'un autre recevait la mémoire de ses sessions. | ✅ Relevé à la relecture. Le nom d'un choix ne change plus, même fermé ; le volume porte le dépôt et un autre est refusé. Tests. 📌 Une mémoire d'avant la 0.75.0 n'a pas de marque : elle reste à son projet, jamais à un dépôt choisi. |
+| AP12 | Moyenne | La ligne de l'opérateur retirée, ses règles (`worker`, `ci`) survivaient dans le choix ; de deux lignes d'un même dépôt, une seule était fermée. | ✅ Relevé à la relecture. Seul l'état est gardé, posé sur toutes ses lignes. Test. |
+| AP13 | Basse | Le jeton d'un projet retiré partait vers la forge d'un dépôt choisi du même nom ; un dépôt renommé ne se fermait plus ; une liste coupée se lisait de travers ; la liste était ouverte aux jetons `read`. | ✅ Relevé à la relecture. Jeton de projet réservé aux lignes de l'opérateur, dépôt retrouvé par son numéro, liste coupée refusée, portée `approve`. Tests. |
+| AP14 | Moyenne (usage) | Fermer un projet fermait aussi tous les dépôts que son jeton atteint. | ✅ Relevé à la seconde lecture. Par le jeton, seuls `client` et `europe` s'héritent. Test. |
+| AP15 | Basse | Un dépôt ouvert, renommé, puis remplacé par un autre à son ancienne adresse : la session s'ouvrait sur le remplaçant. | ✅ Relevé à la seconde lecture. Le numéro donné par la forge est comparé à celui du choix avant chaque départ. Test. |
+| AP16 | Info | `/tmp` d'une session accepte les programmes : Claude Code y écrit des scripts, qui échouaient (code 126). | 📌 Rien de perdu : `/work` et le dossier personnel en acceptaient déjà ; `nosuid` et `nodev` restent. |
+| AP17 | Basse | Le tableau reçoit l'outil en cours d'une session ouverte, noté par elle : contenu d'un fichier, ou lien vers un fichier de root. | ✅ Lu sous le compte de l'agent, dans un temps borné ; seuls l'outil et sa cible partent (300 caractères), comme pour les autres sessions. Tests. |
+| AP18 | Moyenne | Le même jeton donné au projet d'un client et à sa forge : les autres dépôts de ce client se proposaient comme les autres. | ✅ Relevé par la relecture des jetons (AR). Le refus suit le jeton, d'où qu'il soit donné. Test qui rejoue l'attaque. |
 
 ### Cinquante-sixième passe (2026-12-25) : le tour ajouté pour une page pas ouverte (décision 96)
 

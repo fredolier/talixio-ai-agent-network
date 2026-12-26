@@ -97,11 +97,12 @@ max_parallel() { parallel="${CODE_MAX_PARALLEL:-2}"; [[ "$parallel" =~ ^[1-9]$|^
 
 # new_container <docker option…>: makes, without starting it, a container of the pack's image, with the capabilities the
 # session script needs and nothing else. $netcap comes from way_out. Sets $container.
+# /tmp takes programs: Claude Code writes its scripts there and starts them, and /work and its home take some already.
 MEMORY=4g
 new_container() {
     container="$(docker create --init --cap-drop=ALL --cap-add=CHOWN --cap-add=SETUID --cap-add=SETGID --cap-add=FOWNER --cap-add=DAC_OVERRIDE ${netcap[@]+"${netcap[@]}"} \
         --security-opt=no-new-privileges --pids-limit=1024 --memory="$MEMORY" --memory-swap="$MEMORY" --cpus=2 \
-        --label talixio.code-started="$(date +%s)" --tmpfs=/tmp "$@" --pull=never "$image" 2>"$work/err")" || {
+        --label talixio.code-started="$(date +%s)" --tmpfs=/tmp:exec,nosuid,nodev "$@" --pull=never "$image" 2>"$work/err")" || {
         tail -n 5 "$work/err" | cut -c1-300 | plain >&2; die "the container could not be created"; }
     [[ "$container" =~ ^[0-9a-f]{12,64}$ ]] || die "unexpected answer from docker"
 }

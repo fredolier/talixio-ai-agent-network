@@ -167,6 +167,12 @@ A project that has its own line keeps that line's rules, `client` first of all: 
 line holds when the forge gives the repository a new name; if the forge no longer shows a repository whose line says `client` or `europe`, nothing opens until you correct the line. `worker` is
 refused on a whole account. A GitLab group or account is opened the same way (`https://gitlab.com/<group>/*`).
 
+**Repository by repository, from the assistant**: Pilotage → Agents, "+ Git repository" lists every repository your git tokens reach,
+GitHub and GitLab, and opens, closes or marks as a client's the one you choose. Nothing to write here: the master keeps those choices apart, and
+running `fleet-secrets.sh` again does not lose them. A line above marked `client` or `europe` is only changed here. A personal GitLab token given for one project
+shows every repository of that account; opening one uses that token for it too. A repository that is missing from the list is one no
+token reaches: add its forge to `CODE_GIT_TOKEN` (`gitlab.example.org=<token>`), here, never in a conversation.
+
 **Then, by asking**: "open a session on cards", "another one on cards, for the export, from the branch develop", "which
 sessions are open?", "stop the export one". The assistant asks the master directly, without a model in between
 (`/api/sessions`, `docs/DESIGN.md`); an agent has the same commands:
