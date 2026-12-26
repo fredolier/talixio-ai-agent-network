@@ -110,6 +110,9 @@ talk_to_take_up() {
 live_answered() {
     busy=""; status=0; outcome="the session stays open"
     live_push
+    # for Claude Code, which reaches no forge: whether its work left, and where its pull request is. A few seconds, as in
+    # live_doing: a pipe put in its place must not hold back the loop
+    [ -z "$news" ] || printf '%s\n' "$news" | GIT_SECONDS=5 as_agent_bounded sh -c 'cat > "$HOME/live/pushed"' 2>/dev/null
     [ -z "$companion" ] || note_talk
     live_answer
     node "$LIB/answer.js" "$S/claude.json" "$S"
