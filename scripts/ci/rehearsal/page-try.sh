@@ -20,7 +20,7 @@ psql "$(postgres-start page_test)" -Atc "SELECT 'database ' || current_database(
 # its ready-made file is on GitHub, out of reach: it is built here
 ( mkdir "$HOME/native" && cd "$HOME/native" && npm init -y && npm install --no-audit --no-fund bcrypt@5.1.1 ) > /tmp/native.log 2>&1 || tail -n 20 /tmp/native.log
 ( cd "$HOME/native" && node -e "console.log('native module:', require('bcrypt').compareSync('a', require('bcrypt').hashSync('a', 4)))" )
-( mkdir "$HOME/crate" && cd "$HOME/crate" && cargo init -q --lib --name crate_try && cargo test -q && cargo clippy -q -- -D warnings && cargo fmt --check && echo 'rust ok' ) 2>&1 | tail -n 20
+( mkdir "$HOME/crate" && cd "$HOME/crate" && printf '[toolchain]\nchannel = "stable"\ncomponents = ["rustfmt", "clippy"]\n' > rust-toolchain.toml && cargo init -q --lib --name crate_try && cargo test -q && cargo clippy -q -- -D warnings && cargo fmt --check && echo 'rust ok' ) 2>&1 | tail -n 20
 python3 -m venv "$HOME/venv" && "$HOME/venv/bin/pip" --version >/dev/null && composer --version >/dev/null 2>&1 && echo 'pip and composer ok'
 # its account may add the version a project asks for; the list of this try does not let it download one
 [ -w "$RUSTUP_HOME/toolchains" ] && echo 'toolchains writable'

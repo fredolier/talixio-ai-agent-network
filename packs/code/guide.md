@@ -41,8 +41,9 @@ with the model you give it, without Claude Code ("An agent that codes itself", b
   has: its account, its network, no git token, but the Claude sign-in within reach. So it is worth what the branch is worth, like
   the `npm install` a session would run. What it leaves in the tree must be in `.gitignore`: the session commits the rest at its end.
   A system package needs root: it goes in the pack's Dockerfile. An agent's `code-try` does not run it.
-- Rust: a `rust-toolchain.toml` that names another version has it downloaded (`static.rust-lang.org`), again at each container.
-  A `target` folder grows to tens of GB: `CARGO_INCREMENTAL=0` and one heavy session at a time on a small machine.
+- Rust: `stable` in a `rust-toolchain.toml` is the image's version; another one is downloaded (`static.rust-lang.org`), again at each
+  container. A `target` folder grows to tens of GB: `CARGO_INCREMENTAL=0`, `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0`
+  divided one project's by nearly ten. One heavy session at a time on a small machine.
 - `bubblewrap` and the sandbox of Claude Code do not work in a session, and are not in the image: Docker refuses a container
   what they are made of. Opening it would weaken the wall between the session and the machine. Do not run code you do not
   trust in a session: it could read the Claude sign-in.

@@ -3,7 +3,8 @@
 # One image for every project: the containers share it on the disk, and a tool that is not used takes no memory. What only one
 # project needs is installed by its own « tools.sh setup » (session.sh).
 FROM rust:1.100.1-slim-bookworm AS rust
-RUN rustup component add clippy rustfmt
+# many projects ask for « stable » (rust-toolchain.toml): it is this version, instead of a download at each container
+RUN rustup component add clippy rustfmt && cd /usr/local/rustup/toolchains && host="$(rustc -vV | sed -n 's/^host: //p')" && ln -s "$RUST_VERSION-$host" "stable-$host"
 
 FROM node:22-bookworm-slim
 ARG CLAUDE_CODE_VERSION=2.1.352
