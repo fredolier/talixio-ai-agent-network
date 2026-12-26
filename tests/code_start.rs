@@ -181,7 +181,7 @@ fn the_operators_rules_per_project_hold_before_any_container() {
     // a rule the pack does not know: refused, for the operator
     let t = tempfile::tempdir().unwrap();
     fake_docker(t.path(), 0);
-    let (ok, out) = start(t.path(), "a=https://github.com/acme/a|merge", "a");
+    let (ok, out) = start(t.path(), "a=https://github.com/acme/a|merges", "a");
     assert!(!ok && out.contains("is not a project rule") && !calls(t.path()).lines().any(|l| l.starts_with("create")), "{out}");
 }
 
