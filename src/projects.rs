@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use crate::node::Node;
 use crate::secrets::Given;
 
-const SETTING: &str = "CODE_PROJECTS";
+pub(crate) const SETTING: &str = "CODE_PROJECTS";
 /// What a repository opened by a person gets: sessions that stay open, and pull requests they review.
 const OPEN: &str = "companion|pr=draft";
 /// Marks a line that is a person's choice: any other line that refuses that repository wins over it (`code-repos`).
@@ -59,6 +59,13 @@ pub struct Choice {
     id: String,
     by: String,
     at_ms: u64,
+}
+
+/// What a command is to receive in the place of what is kept, to see what it would then say.
+#[derive(Clone, Copy, Default)]
+pub struct Instead<'a> {
+    pub choices: Option<&'a [Choice]>,
+    pub tokens: Option<&'a [crate::tokens::Token]>,
 }
 
 fn file(state_dir: &Path) -> PathBuf {
@@ -131,14 +138,32 @@ fn numbered(name: &str, id: &str) -> String {
     format!("{}{end}", &name[..name.len().min(MAX_NAME.saturating_sub(end.len()))])
 }
 
+/// One form for the ways to write a forge's name.
+pub(crate) fn host_of(host: &str) -> String {
+    let host = host.to_ascii_lowercase();
+    let host = host.strip_suffix(":443").unwrap_or(&host);
+    host.strip_prefix("www.").unwrap_or(host).to_string()
+}
+
+/// The forges that this list names, each once.
+pub(crate) fn hosts(list: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for line in list.split(';').filter(|l| !l.is_empty()) {
+        let host = same(address_of(line)).split('/').next().unwrap_or("").to_string();
+        if !host.is_empty() && !found.contains(&host) {
+            found.push(host);
+        }
+    }
+    found
+}
+
 /// One form for the ways to write an address, as `same` in `code-repos`.
 fn same(address: &str) -> String {
     let lower = address.to_ascii_lowercase();
     let mut parts = lower.strip_prefix("https://").unwrap_or(&lower).split('/');
-    let host = parts.next().unwrap_or("");
-    let host = host.strip_suffix(":443").unwrap_or(host);
+    let host = host_of(parts.next().unwrap_or(""));
     let path = parts.filter(|p| !matches!(*p, "" | ".")).collect::<Vec<_>>().join("/");
-    format!("{}/{}", host.strip_prefix("www.").unwrap_or(host), path.strip_suffix(".git").unwrap_or(&path))
+    format!("{host}/{}", path.strip_suffix(".git").unwrap_or(&path))
 }
 
 fn address_of(line: &str) -> &str {
@@ -195,7 +220,7 @@ fn read(printed: &str) -> (Vec<Repository>, Vec<(String, String)>) {
 }
 
 async fn ask(node: &Node, instead: Option<&[Choice]>) -> Result<(Vec<Repository>, Vec<(String, String)>), String> {
-    Ok(read(&crate::sessions::run_with(node, "code-repos", &[], None, Some("--all"), instead).await?))
+    Ok(read(&crate::sessions::run_with(node, "code-repos", &[], None, Some("--all"), Instead { choices: instead, tokens: None }).await?))
 }
 
 fn view(repository: &Repository, choices: &[Choice]) -> Value {

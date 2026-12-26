@@ -361,3 +361,42 @@ fn a_repository_put_in_the_place_of_one_a_person_opened_is_not_opened() {
     // renamed, with nothing in its place: the forge leads there; and a line of the operator's is an address, whatever is there
     assert!(ask("before|companion|chosen|id=7").0 && ask("cards|companion").0);
 }
+
+/// `--tokens`: whose each token is, each asked of its own forge only, and never a token.
+#[test]
+fn the_tokens_are_told_without_being_shown() {
+    if !has_python() {
+        return;
+    }
+    let api = forge_of(vec![
+        ("/user", r#"{"login":"acme-hub\u001b[31m"}"#.into()),
+        ("/api/v4/user", r#"{"username":"acme-lab"}"#.into()),
+        ("/api/v4/personal_access_tokens/self", r#"{"name":"x","scopes":["api","write_repository"],"expires_at":"2027-03-01"}"#.into()),
+    ]);
+    let (ok, out) = repos("a=https://github.com/acme/a;b=https://git.example.org/acme/b;c=https://picked.example/x/c|companion|chosen|id=1", &api, &["--tokens"]);
+    assert!(ok && !out.contains("tok-"), "{out}");
+    assert_eq!(out, "github.com\t\tacme-hub31m\t\t\t\ngitlab.com\t\tacme-lab\t2027-03-01\tapi, write_repository\t\ngit.example.org\t\t\t\t\tno token\n");
+    // a forge that only a project has a token for has none of its own
+    let out = Command::new(concat!(env!("CARGO_MANIFEST_DIR"), "/packs/code/code-repos"))
+        .arg("--tokens")
+        .env_clear()
+        .envs([("PATH", "/usr/bin:/bin"), ("TALIXIO_AGENT", "/opt/talixio-agent"), ("TALIXIO_CODE_FORGE_API", api.as_str()), ("CODE_GIT_TOKEN", "app=tok-app"), ("CODE_PROJECTS", "app=https://gitlab.com/acme/app")])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "gitlab.com\tapp\tacme-lab\t2027-03-01\tapi, write_repository\t\ngithub.com\t\t\t\t\tno token\ngitlab.com\t\t\t\t\tno token\n");
+    // an answer that is not what a forge gives leaves the others told
+    let odd = forge_of(vec![
+        ("/user", r#"{"login":["x"]}"#.into()),
+        ("/api/v4/user", r#"{"username":7}"#.into()),
+        ("/api/v4/personal_access_tokens/self", r#"{"scopes":5,"expires_at":{}}"#.into()),
+        ("/user/repos", "[5]".into()),
+        ("/api/v4/projects", "[5]".into()),
+    ]);
+    let (ok, out) = repos("a=https://github.com/acme/a", &odd, &["--tokens"]);
+    assert!(ok && out.contains("gitlab.com\t\t7\t\t\t\n") && out.contains("github.com\t\t"), "{out}");
+    let (ok, out) = repos("a=https://github.com/acme/a", &odd, &["--all"]);
+    assert!(ok && out.matches("gave something else than a list of repositories").count() == 2 && !out.contains("Traceback"), "{out}");
+    let (refusing, _) = forge("{}", "401 Unauthorized");
+    let (ok, out) = repos("a=https://github.com/acme/a", &refusing, &["--tokens"]);
+    assert!(ok && out.matches("answered 401: this token is refused there, or has ended").count() == 2, "{out}");
+}

@@ -5,7 +5,7 @@
 # chosen Docker. The real barrier for git is on the server: protect the main branch and give a
 # token that can only push branches. Read guide.md before installing.
 name = "code"
-version = "25"
+version = "26"
 description = "Start Claude Code sessions on projects the operator listed: disposable container, fresh clone, branch fleet/<topic>-<date>, the brief as its task; each pushes its own branch only. An agent can also code itself (role worker). Needs a Docker, a git token and a Claude Code token, as secrets."
 guide = "guide.md"
 
