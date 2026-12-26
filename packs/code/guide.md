@@ -68,6 +68,21 @@ with the model you give it, without Claude Code ("An agent that codes itself", b
   the brief says of secrets, untrusted code and data is only loosened by words written in the Claude app, never by a reply sent
   from the agent board, which the assistant may have written. This is a rule given to the model, not a lock.
 
+## Merges
+
+On a project where you allowed it, an open session asks for the merge of its own pull request (`~/live/merge`, the commit), and the
+fleet does it, with the git token the session never holds. Off everywhere at first. Allow it from the assistant, repository by repository, or
+with the rule `merge` in `CODE_PROJECTS`; `merge=off` there wins over any choice, and a client's project never has it.
+
+- Checked by the fleet at the forge, not by the model: the open pull request of this very branch and commit, every check of that commit
+  passed (twice, a minute apart) and at least one there, no conflict, nothing more asked by the repository's rules (a review, a protected
+  branch). A project without CI is never merged.
+- Left to you: what changes the CI files, a script they name, the agents' rules (`CLAUDE.md`, `AGENTS.md`, `.claude/`…) or a file that may
+  hold a secret.
+- It is a merge commit. The board says each one, with its address; the button Revert of that page undoes it, or ask the session.
+- What it does not see: a test the work itself made weaker. Do not allow it where a merge deploys or publishes by itself, unless you want that.
+- The token needs to write to the target branch ("Contents" and "Pull requests: write" on GitHub; on GitLab, a role allowed to merge there).
+
 ## Set it up
 
 1. On a machine for sessions (Docker installed, nothing else of value): an account that may use
@@ -98,7 +113,7 @@ with the model you give it, without Claude Code ("An agent that codes itself", b
      projects' briefs), `ask=N` or `ask=off` (see "Answer a session" below), `europe` (the owner's rule that this code stays in Europe: `code-start`
      refuses it, since Claude Code runs at Anthropic, outside Europe), `worker` (the cluster's own agents may code on it: see "An agent that codes itself" below), `live` or `live=N` (see "Talk to a session" below), `max=N` (sessions at once on
      this project), `pr=draft|ready|off` (overrides `CODE_OPEN_PR`), `gitlab` (a self-hosted
-     GitLab: merge requests instead of pull requests; `gitlab.com` is recognised alone), `ci` (its sessions may change the files that drive the CI), `base=<branch>` (the branch its work starts from and is merged into, when it is not the default one), `companion` (see "Sessions that stay open" below), `email=you@example.com` (the address of the sessions' commits, so that the forge ties them to that account; the name stays Talixio Fleet, the default address fleet@talixio.invalid). Example:
+     GitLab: merge requests instead of pull requests; `gitlab.com` is recognised alone), `ci` (its sessions may change the files that drive the CI), `base=<branch>` (the branch its work starts from and is merged into, when it is not the default one), `companion` (see "Sessions that stay open" below), `merge` or `merge=off` (see "Merges" below), `email=you@example.com` (the address of the sessions' commits, so that the forge ties them to that account; the name stays Talixio Fleet, the default address fleet@talixio.invalid). Example:
      `site=https://github.com/me/site;acme=https://gitlab.com/me/acme|client=claude|max=1|pr=draft`.
      `code-status` without an id lists the projects and their rules.
    - Optional: `CODE_BOARD_URL` (the assistant's https address) and `CODE_BOARD_TOKEN` (a token
@@ -108,7 +123,7 @@ with the model you give it, without Claude Code ("An agent that codes itself", b
      its command, file name or address (300 characters at most), never a file's content.
    - Optional: `CODE_OPEN_PR` (`draft` or `ready`, GitHub addresses only): after the push, the script
      opens the branch's pull request, or finds the one already open, with the same git token (which
-     then needs "pull requests: write"). It never merges. The result ends with `pull request: <url>`. On a private repository it
+     then needs "pull requests: write"). It merges only where you allowed it (see "Merges"). The result ends with `pull request: <url>`. On a private repository it
      holds what was asked and what the session answered; on any other, only the branch's name. A session that writes
      `~/pull-request.md` (the title on the first line, then the text) gives the words itself, on any repository, and they follow
      that file until a person changes them. Nothing in them acts on the forge: no command, no mention, no image.

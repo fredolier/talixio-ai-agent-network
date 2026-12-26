@@ -181,6 +181,22 @@ async fn a_person_opens_lists_and_stops_a_session_without_a_model() {
         let (status, answer) = api.call("POST", "/api/sessions/repositories", TOKEN, body).await;
         assert!(status == 400 && answer["error"].as_str().unwrap().contains(why), "{answer}");
     }
+    // merges by the fleet: off until a person says so, repository by repository, and never where it is not open
+    let merges = || async {
+        let all = api.call("GET", "/api/sessions/repositories", TOKEN, Value::Null).await.1;
+        all["repositories"].as_array().unwrap().iter().map(|r| format!("{} {} {}", r["name"].as_str().unwrap(), r["merge"], r["merge_locked"].as_str().unwrap())).collect::<Vec<_>>().join(", ")
+    };
+    let let_merge = |name: &str, on: bool| json!({ "address": format!("https://github.com/acme/{name}"), "merge": on });
+    assert_eq!(merges().await, "demo false , their false client, site false closed, cards false ");
+    assert_eq!(api.call("POST", "/api/sessions/repositories", TOKEN, let_merge("demo", true)).await, (200, json!({ "name": "demo", "address": "https://github.com/acme/demo", "merge": true })));
+    assert_eq!(merges().await, "demo true , their false client, site false closed, cards false ");
+    let both = json!({ "address": "https://github.com/acme/demo", "merge": true, "state": "open" });
+    for (body, why) in [(let_merge("their", true), "only merged by a person"), (let_merge("site", true), "only merged by a person"), (let_merge("elsewhere", true), "do not reach"), (both, "one change at a time")] {
+        let (status, answer) = api.call("POST", "/api/sessions/repositories", TOKEN, body).await;
+        assert!(status == 400 && answer["error"].as_str().unwrap().contains(why), "{answer}");
+    }
+    assert_eq!(api.call("POST", "/api/sessions/repositories", TOKEN, let_merge("demo", false)).await.0, 200);
+    assert_eq!(merges().await, "demo false , their false client, site false closed, cards false ");
     // the git tokens: tried at their forge first, kept beside the operator's, never given back
     let mut git = secret("repos-git", "code/code-repos", json!({ "roles": ["code/lead"], "master": false }));
     git["variable"] = json!("CODE_GIT_TOKEN");
@@ -222,6 +238,7 @@ async fn a_person_opens_lists_and_stops_a_session_without_a_model() {
     let starter = printed.split_whitespace().find(|w| w.starts_with("tx") && w.len() > 32).unwrap();
     assert_eq!(api.call("GET", "/api/sessions/repositories", starter, Value::Null).await.0, 403);
     assert_eq!(api.call("POST", "/api/sessions/repositories", starter, choose("site", "open")).await.0, 403);
+    assert_eq!(api.call("POST", "/api/sessions/repositories", starter, let_merge("demo", true)).await.0, 403);
     assert_eq!(api.call("GET", "/api/sessions/tokens", starter, Value::Null).await.0, 403);
     assert_eq!(api.call("POST", "/api/sessions/tokens", starter, give("github.com", mine)).await.0, 403);
     assert_eq!(api.call("POST", "/api/sessions/tokens/remove", starter, json!({ "forge": "github.com" })).await.0, 403);

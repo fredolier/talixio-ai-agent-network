@@ -99,6 +99,7 @@ mount=(); [ -z "$live" ] || mount=(--mount "type=volume,src=$SIGN_IN,dst=$SIGN_I
   if [ -n "$egress" ]; then printf 'CODE_EGRESS_HOSTS=%s\n' "$egress" >> "$work/session.env"; fi
   if [ -n "$openpr" ]; then printf 'CODE_OPEN_PR=%s\nCODE_FORGE=%s\n' "$openpr" "$forge" >> "$work/session.env"; fi
   if [ -n "$ci" ]; then printf 'CODE_CI=1\n' >> "$work/session.env"; fi
+  if [ -n "$merge" ]; then printf 'CODE_MERGE=1\n' >> "$work/session.env"; fi
   if [ -n "$client" ]; then printf 'CODE_CLIENT=1\n' >> "$work/session.env"; fi
   if [ -n "$projemail" ]; then printf 'CODE_GIT_EMAIL=%s\n' "$projemail" >> "$work/session.env"; fi
   mkdir "$work/in"; cp "$work/session.env" "$work/in/session.env"

@@ -33,7 +33,7 @@ COPY managed-settings.json /etc/claude-code/managed-settings.json
 COPY session.sh /usr/local/bin/talixio-code-session
 COPY postgres-start page-browser run-apart /usr/local/bin/
 COPY egress.js /usr/local/lib/talixio/egress.js
-COPY account.js account.sh answer.js apart.sh board.js checks.js forge.js forge.sh open-pr.js live.sh worker.sh live-login.js live-screen.js live-settings.json /usr/local/lib/talixio/
+COPY account.js account.sh answer.js apart.sh board.js checks.js forge.js forge.sh open-pr.js live.sh merge.js worker.sh live-login.js live-screen.js live-settings.json /usr/local/lib/talixio/
 RUN chmod 0644 /etc/claude-code/managed-settings.json && chmod 0755 /usr/local/bin/talixio-code-session /usr/local/bin/postgres-start /usr/local/bin/page-browser /usr/local/bin/run-apart && chmod 0644 /usr/local/lib/talixio/*
 # what every account may write, the code nobody trusts may too (apart.sh): nothing but what a session closes when it starts
 RUN if [ -d /var/lib/php/sessions ]; then chown 0:65532 /var/lib/php/sessions && chmod 1770 /var/lib/php/sessions; fi \

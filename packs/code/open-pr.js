@@ -3,15 +3,14 @@
 // It never merges, never closes, never pushes. Its title and text are the ones the session wrote (TEXT), applied again when they
 // change, as long as nobody else touched them. Prints one line: "pull request: <url>" or "pull request: not opened (...)".
 // Environment: forge.js's, and DRAFT (draft|ready), BRIEF, ANSWER, TEXT (a title, then the text; empty: none written),
-// SUBJECT (a title for want of one). BASE: the branch it asks to be merged into, empty: the default branch.
+// SUBJECT (a title for want of one), USED (what
+// TEXT held for an earlier pull request: the next one is about something else). BASE: the branch it asks to be merged into, empty: the default branch.
 "use strict";
 const fs = require("fs"), crypto = require("crypto");
-const { gitlab, known, repo, call, clip, harmless } = require("./forge.js");
+const { gitlab, known, repo, call, clip, harmless, link, theirs, DRAFT } = require("./forge.js");
 const e = process.env;
 const TITLE_MAX = 120, TEXT_MAX = 16000, ANSWER_MAX = 6000;
 const CLIENT_RULE = "This repository belongs to a client of the operator.";
-const DRAFT = /^\s*(?:(?:(?:draft|wip):|\[(?:draft|wip)\]|\(draft\))\s*)+/i;   // on GitLab the title says it: only the operator's rule may
-const link = (x) => (gitlab ? x.web_url : x.html_url) || "";
 const read = (f) => { try { return fs.readFileSync(f, "utf8"); } catch { return ""; } };
 const heading = (s) => harmless(s.replace(/^#+\s*/, "")).replace(DRAFT, "").trim().slice(0, TITLE_MAX);
 
@@ -34,10 +33,8 @@ const written = () => {
 // The words of an open pull request, changed when the session wrote others and the ones there are still root's.
 const change = async (x, own) => {
   const shown = "pull request: " + clip(link(x), 300);
-  const mine = gitlab ? x.source_branch === e.BRANCH && x.source_project_id === x.target_project_id
-    : x.head?.ref === e.BRANCH && String(x.head?.repo?.full_name).toLowerCase() === `${e.OWNER}/${e.REPO}`.toLowerCase();
   const number = gitlab ? x.iid : x.number;
-  if (!own || !mine || !Number.isInteger(number)) return shown;
+  if (!own || !theirs(x) || !Number.isInteger(number)) return shown;
   const text = plain(gitlab ? x.description : x.body), mark = MARK.exec(text);
   const title = gitlab ? String(x.title).replace(DRAFT, "") : String(x.title);
   if (!mark || print(title, text.replace(MARK, "")) !== mark[1]) return shown + " (its title and text stay as they are: a person may have written them)";
@@ -52,6 +49,7 @@ const change = async (x, own) => {
 (async () => {
   if (!known) return console.log("pull request: not opened (no repository on this forge)");
   const own = written();
+  const spent = read(e.TEXT) === read(e.USED);
   const [code, open] = await call("GET", gitlab ? `${repo}/merge_requests?state=opened&source_branch=${encodeURIComponent(e.BRANCH)}`
     : `${repo}/pulls?state=open&head=${e.OWNER}:${encodeURIComponent(e.BRANCH)}`);
   if (code === 200 && Array.isArray(open) && open.length && /^https:\/\//.test(link(open[0]))) return console.log(await change(open[0], own));
@@ -65,8 +63,9 @@ const change = async (x, own) => {
   const asked = closed ? read(e.BRIEF).split("\n").map((l) => l.trim()).find((l) => l && !l.startsWith(CLIENT_RULE)) || "" : "";
   let answer = "";
   if (closed) try { answer = String(JSON.parse(read(e.ANSWER)).result || ""); } catch { /* none */ }
-  const title = own?.title || heading(e.SUBJECT || "") || heading(asked) || e.BRANCH.slice(0, TITLE_MAX);
-  const body = signed(title, own ? own.words : harmless(answer.slice(0, ANSWER_MAX)));
+  const words = spent ? null : own;
+  const title = words?.title || heading(e.SUBJECT || "") || heading(asked) || e.BRANCH.slice(0, TITLE_MAX);
+  const body = signed(title, words ? words.words : harmless(answer.slice(0, ANSWER_MAX)));
   const [c3, pr] = await call("POST", gitlab ? `${repo}/merge_requests` : `${repo}/pulls`, gitlab
     ? { title: (e.DRAFT === "draft" ? "Draft: " : "") + title, source_branch: e.BRANCH, target_branch: base, description: body, remove_source_branch: false }
     : { title, head: e.BRANCH, base, body, draft: e.DRAFT === "draft" });

@@ -598,3 +598,23 @@ fn the_tests_database_takes_plain_names_only() {
         assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), 0, "nothing started for {name}");
     }
 }
+
+/// The fleet merges for a project only where it was opened, never for a client's, and never past a no.
+#[test]
+fn a_merge_is_only_given_where_it_was_opened() {
+    let base = "https://github.com/acme/site|companion|pr=draft";
+    for (rules, open) in [
+        ("", false), ("|merge", true), ("|merge=site", true), ("|merge=other", false), ("|merge|merge=-other", true),
+        ("|merge|merge=off", false), ("|merge=site|merge=off", false), ("|merge|merge=-site", false), ("|merge|pr=off", false), ("|merge|client=claude", false),
+    ] {
+        let t = tempfile::tempdir().unwrap();
+        fake_docker(t.path(), 0);
+        let (_, out) = start(t.path(), &format!("site={base}{rules}"), "site");
+        let env = std::fs::read_to_string(t.path().join("copied/session.env")).unwrap_or_default();
+        assert!(env.contains("CODE_REPO_URL=") && env.contains("CODE_MERGE=1\n") == open, "{rules}: {out}\n{env}");
+    }
+    let t = tempfile::tempdir().unwrap();
+    fake_docker(t.path(), 0);
+    let (ok, out) = start(t.path(), &format!("site={base}|merge=$(id)"), "site");
+    assert!(!ok && out.contains("this is for the operator"), "{out}");
+}

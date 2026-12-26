@@ -206,7 +206,8 @@ fn the_words_of_a_session_do_nothing_by_themselves_at_the_forge() {
         r if r.starts_with("POST ") => (201, r#"{"web_url":"https://gitlab.com/x"}"#.into()),
         _ => (200, r#"{"default_branch":"main","visibility":"private"}"#.into()),
     };
-    let evil = "Done, closes #3\nFixes\n#4 and resolves https://gitlab.com/a/b/-/issues/1\n/merge\r  /approve\n@everyone &#64;all ![x](https://evil.example/?k=1) <img src=x> \u{202e}see /usr/bin";
+    let far = " ".repeat(110);
+    let evil = &format!("Closed:{far}#1 _closes #2_ Done, closes #3\nFixes\n#4 and resolves https://gitlab.com/a/b/-/issues/1\n/merge\r  /approve\n@everyone &#64;all ![x](https://evil.example/?k=1) <img src=x> \u{202e}see /usr/bin");
     let (port, seen) = fake_github(gitlab);
     // what it answered, then what it wrote for the pull request, whose title cannot take the draft away
     run_gitlab_answering(port, "fleet/x", "Do it\n", evil, "");
@@ -217,7 +218,7 @@ fn the_words_of_a_session_do_nothing_by_themselves_at_the_forge() {
         let (title, text) = (post["title"].as_str().unwrap(), post["description"].as_str().unwrap());
         assert!(title.starts_with("Draft: ") && !title.contains("@all") && !title.contains("[WIP]"), "{title}");
         assert!(!text.lines().any(|l| l.trim_start().starts_with('/')), "{text:?}");
-        for bad in ["closes #3", "Fixes", "resolves https", "@everyone", "&#64;", "![x]", "<img", "\u{202e}", "\r"] {
+        for bad in ["Closed:", "closes #2", "closes #3", "Fixes", "resolves https", "@everyone", "&#64;", "![x]", "<img", "\u{202e}", "\r"] {
             assert!(!text.contains(bad), "{bad}: {text:?}");
         }
         assert!(text.contains("see /usr/bin") && text.matches("<!--").count() == 1, "{text:?}");
@@ -296,4 +297,89 @@ fn the_checks_of_a_push_come_back_as_names_and_results_only() {
     assert_eq!(checks(port, "github", sha), (4, "checks of the last push (0123456): none there\n".into()));
     let (port, _) = fake_github(|_| (403, r#"{"message":"secret-git-token may not"}"#.into()));
     assert_eq!(checks(port, "github", sha), (5, "checks of the last push (0123456): they cannot be read, the forge answered 403\n".into()));
+}
+
+/// What the forge says of the one open request of `fleet/x` at `SHA`, changed by each case.
+fn merge(forge: &str, go: &str, change: impl Fn(&mut serde_json::Value)) -> (i32, String, Vec<String>, serde_json::Value) {
+    static SAYS: Mutex<serde_json::Value> = Mutex::new(serde_json::Value::Null);
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let sha = "0123456789abcdef0123456789abcdef01234567";
+    let mut says = serde_json::json!({
+        "pr": { "number": 5, "iid": 5, "node_id": "N5", "html_url": "https://github.com/acme/app/pull/5", "web_url": "https://gitlab.com/acme/app/-/merge_requests/5", "title": "Draft: x",
+            "head": { "ref": "fleet/x", "sha": sha, "repo": { "full_name": "acme/app" } }, "base": { "ref": "main" }, "draft": false, "mergeable_state": "clean",
+            "sha": sha, "source_branch": "fleet/x", "target_branch": "main", "source_project_id": 1, "target_project_id": 1, "detailed_merge_status": "mergeable", "head_pipeline": { "status": "success" } },
+        "checks": [{ "name": "tests", "status": "completed", "conclusion": "success" }], "statuses": [{ "name": "tests", "status": "success" }], "merge": 200, "undraft": {},
+    });
+    change(&mut says);
+    *SAYS.lock().unwrap() = says;
+    let (port, seen) = fake_github(|request| {
+        let says = SAYS.lock().unwrap();
+        match request {
+            r if r.contains("/merge ") => (says["merge"].as_u64().unwrap() as u16, r#"{"merged":true,"state":"merged","sha":"feedfeedfeedfeed","merge_commit_sha":"feedfeedfeedfeed","message":"no"}"#.into()),
+            r if r.starts_with("PUT ") || r.contains("/graphql") => (200, says["undraft"].to_string()),
+            r if r.contains("/check-runs") => (200, serde_json::json!({ "check_runs": says["checks"], "total_count": says["total"] }).to_string()),
+            r if r.contains("/statuses") => (200, says["statuses"].to_string()),
+            r if r.contains("state=open") => (200, serde_json::json!([says["pr"]]).to_string()),
+            _ => (200, says["pr"].to_string()),
+        }
+    });
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("git-token"), "secret-git-token\n").unwrap();
+    let out = Command::new("node")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/merge.js"))
+        .env("FORGE", forge).env("OWNER", "acme").env("REPO", "app").env("PROJECT", "acme/app").env("BRANCH", "fleet/x").env("SHA", sha).env("BASE", "main").env("GO", go)
+        .env("OUT", tmp.path().join("out")).env("TOKEN_FILE", tmp.path().join("git-token")).env("API", format!("http://127.0.0.1:{port}"))
+        .output()
+        .unwrap();
+    let changed = seen.lock().unwrap().iter().filter(|h| !h.starts_with("GET ")).cloned().collect();
+    let told = serde_json::from_slice(&std::fs::read(tmp.path().join("out")).unwrap_or_default()).unwrap_or_default();
+    (out.status.code().unwrap(), String::from_utf8_lossy(&out.stdout).trim().to_string(), changed, told)
+}
+
+#[test]
+fn a_pull_request_is_merged_only_when_the_forge_says_everything_passed() {
+    if !node() { return; }
+    use serde_json::json;
+    for forge in ["github", "gitlab"] {
+        let (code, said, changed, told) = merge(forge, "1", |_| {});
+        assert_eq!(code, 0, "{said}");
+        assert!(changed.len() == 1 && changed[0].contains("/5/merge ") && changed[0].contains("\"sha\":\"0123456789abcdef0123456789abcdef01234567\""), "the commit goes with the order: {changed:?}");
+        assert!(told["commit"] == "feedfeedfeedfeed" && told["branch"] == "main" && told["url"].as_str().unwrap().ends_with("/5") && said.contains("Revert"), "{told}");
+        // only asked whether it may: nothing is changed, a draft included
+        for draft in [false, true] {
+            let (code, _, changed, _) = merge(forge, "", |s| s["pr"]["draft"] = draft.into());
+            assert!(code == 6 && changed.is_empty(), "{changed:?}");
+        }
+        // a draft is made ready, and looked at again before it is merged
+        let (code, _, changed, _) = merge(forge, "1", |s| s["pr"]["draft"] = true.into());
+        assert!(code == 3 && changed.len() == 1 && !changed[0].contains("/merge "), "{changed:?}");
+        assert!(if forge == "github" { changed[0].contains("markPullRequestReadyForReview") && changed[0].contains("N5") } else { changed[0].contains("\"title\":\"x\"") }, "{changed:?}");
+
+        type Change = Box<dyn Fn(&mut serde_json::Value)>;
+        let no = |code: i32, change: Change| {
+            let (got, said, changed, told) = merge(forge, "1", change);
+            assert!(got == code && changed.is_empty() && told["commit"] == "" && !said.contains("secret"), "{forge}, expected {code}: {got} {said} {changed:?}");
+        };
+        no(4, Box::new(|s| { s["checks"] = json!([]); s["statuses"] = json!([]) }));   // no CI is not a green one
+        no(4, Box::new(|s| { s["checks"][0]["conclusion"] = "skipped".into(); s["statuses"][0]["status"] = "skipped".into() }));
+        no(3, Box::new(|s| { s["checks"][0]["status"] = "queued".into(); s["statuses"][0]["status"] = "running".into() }));
+        for bad in ["failure", "cancelled", "timed_out", "action_required", "something_new"] {
+            no(5, Box::new(move |s| { s["checks"][0]["conclusion"] = bad.into(); s["statuses"][0]["status"] = "failed".into() }));
+        }
+        no(5, Box::new(|s| { s["pr"]["head"]["sha"] = "f".repeat(40).into(); s["pr"]["sha"] = "f".repeat(40).into() }));   // it moved
+        no(5, Box::new(|s| { s["pr"]["base"]["ref"] = "production".into(); s["pr"]["target_branch"] = "production".into() }));
+        no(5, Box::new(|s| { s["pr"]["head"]["repo"]["full_name"] = "evil/app".into(); s["pr"]["source_project_id"] = 9.into() }));
+        no(5, Box::new(|s| { s["pr"]["mergeable_state"] = "dirty".into(); s["pr"]["detailed_merge_status"] = "conflict".into() }));
+        no(5, Box::new(|s| { s["pr"]["mergeable_state"] = "blocked".into(); s["pr"]["detailed_merge_status"] = "not_approved".into() }));
+        no(5, Box::new(|s| { s["pr"]["mergeable_state"] = "something_new".into(); s["pr"]["detailed_merge_status"] = "something_new".into() }));
+        no(3, Box::new(|s| { s["pr"]["mergeable_state"] = "unknown".into(); s["pr"]["detailed_merge_status"] = "checking".into() }));
+        // refused by the forge itself
+        let (code, said, _, told) = merge(forge, "1", |s| s["merge"] = 409.into());
+        assert!(code == 5 && said.contains("409") && told["commit"] == "", "{said}");
+    }
+    let (code, ..) = merge("github", "1", |s| s["total"] = 101.into());
+    assert_eq!(code, 5, "a check may have failed among those not read");
+    let (code, ..) = merge("gitlab", "1", |s| s["pr"]["head_pipeline"]["status"] = "failed".into());
+    assert_eq!(code, 5);
 }
