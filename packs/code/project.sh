@@ -126,7 +126,7 @@ project_rules() {
 # what a project's tools fetch from: a live session, which always has a list of hosts, gets these besides the operator's.
 # Without github.com, api.github.com nor crates.io: writing there needs no more than a token someone planted. Nor Go's proxy, which
 # fetches whatever address it is given. It narrows the ways out, it does not close them: npm takes publications too.
-USUAL_HOSTS="registry.npmjs.org registry.yarnpkg.com pypi.org files.pythonhosted.org repo.packagist.org codeload.github.com raw.githubusercontent.com objects.githubusercontent.com index.crates.io static.crates.io"
+USUAL_HOSTS="registry.npmjs.org registry.yarnpkg.com pypi.org files.pythonhosted.org repo.packagist.org codeload.github.com raw.githubusercontent.com objects.githubusercontent.com index.crates.io static.crates.io static.rust-lang.org"
 
 # way_out: the hosts a run may reach (CODE_EGRESS_HOSTS). Sets $egress and $netcap.
 way_out() {
