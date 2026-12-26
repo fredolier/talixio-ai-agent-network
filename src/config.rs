@@ -47,6 +47,9 @@ pub struct RootConfig {
     pub catalog_file: Option<PathBuf>,
     /// Where to learn which models stop and what replaces them (`succession.rs`). Absent: the catalogue's dates.
     pub inventory: Option<crate::succession::InventoryConfig>,
+    /// The code sessions that stay open: when they move to a new version of their image (`sessions.rs`).
+    #[serde(default)]
+    pub sessions: crate::sessions::SessionsConfig,
     /// La commande `claude` (Claude Code), pour les modèles servis par l'abonnement du compte
     /// du maître. Par défaut : `claude`, cherché dans `PATH`.
     pub claude_program: Option<PathBuf>,
@@ -478,6 +481,7 @@ impl RootConfig {
         if let Some(inventory) = &cfg.inventory {
             inventory.validate()?;
         }
+        cfg.sessions.validate()?;
         crate::model::cli::check_limits(cfg.claude_max_parallel, cfg.claude_max_per_day).map_err(anyhow::Error::msg)?;
         if cfg.shelf_dir.as_ref().is_some_and(|dir| !dir.is_absolute()) {
             bail!("shelf_dir must be an absolute path");

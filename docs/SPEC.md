@@ -1957,7 +1957,7 @@ Demandé le 2026-11-20. Rien n'est codé.
       trompée y a posé), à revoir si les durées mesurées le demandent.
     - Isolation (`bubblewrap`) essayée dans Docker avec les droits d'une session : refusée par le filtre de Docker. Rien n'est ouvert ;
       voir la décision 103 pour le code non fiable.
-    - Claude Code reste à la version de l'image. Reste : relancer la nuit les sessions ouvertes et inoccupées sur la nouvelle image.
+    - Claude Code reste à la version de l'image. Relance de nuit : décision 104.
     - Revue de sécurité : soixante-troisième passe, section 7.
 
 103. **Le code non fiable s'essaie à part, sous un second compte du conteneur** (2026-12-26, v0.81.0). Besoin de la session qui audite des dépôts.
@@ -1968,6 +1968,19 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Limites : mémoire, processeurs, disque, noyau et liste des processus partagés avec la session ; un serveur local n'y marche pas ;
       Claude Code est prié de s'en servir, rien ne l'y oblige.
     - Revue de sécurité : soixante-quatrième passe, section 7.
+
+104. **Une session ouverte et inoccupée passe la nuit à la nouvelle image** (2026-12-26, v0.82.0). Demande du propriétaire : que Claude
+    Code se mette à jour de temps en temps dans la session.
+    - Le maître le fait lui-même, sans modèle, à `[sessions] renew_hour` (4 h) : `code-status outdated`, puis `code-stop` et
+      `code-start … --again` pour celles où rien ne s'est passé depuis deux heures. Même nom, même branche, même conversation, aucun tour dépensé.
+    - Jamais une session au travail, ni une qui a posé une question, ni une dont la forge a refusé le travail. Avant l'arrêt, le maître vérifie que la
+      relance serait acceptée et que la session est toujours inoccupée. Une relance qui échoue est retentée pendant deux heures, puis dite.
+    - Écarté : la mise à jour de Claude Code par lui-même dans le conteneur (une version que personne n'a essayée, un hôte de plus
+      à ouvrir, un programme que la session pourrait changer) ; le faire pendant l'installation de la flotte (elle resterait bloquée par une session).
+    - Limites : l'image ne change qu'avec le paquet `code`, donc Claude Code n'avance qu'avec une version de la flotte ; une commande en
+      arrière-plan silencieuse depuis deux heures est coupée ; un maître redémarré pendant une relance oublie la session arrêtée ;
+      pas encore essayé avec le vrai compte.
+    - Revue de sécurité : soixante-cinquième passe, section 7.
 
 ## 5. Architecture
 
@@ -2242,6 +2255,24 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 | AH13 | Basse | Un maître qui se tait après le premier contrôle était mis à jour à l'aveugle. | ✅ Refusé quand personne ne regarde. Test. |
 | AH14 | Basse | Une version publiée entre les deux lectures faisait passer une réussite pour un échec. | ✅ La version choisie est celle qui est installée (`--only`). |
 | AH15 | Basse | Un texte du maître dans le journal faisait passer un échec pour « occupé », donc retenté chaque heure. | ✅ Dit par un fichier de root, plus par le journal. Test. |
+
+### Soixante-cinquième passe (2026-12-26) : la relance de nuit des sessions (décision 104)
+
+Par l'auteur, puis relue par une autre session. Hypothèse : une session ouverte est trompée, et cherche à faire lancer autre chose que ce qu'elle est.
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| AX1 | Haute | La session dicterait le projet, la branche ou les règles de la suivante. | ✅ Lus dans les étiquettes du conteneur, écrites par `code-start` ; les règles du projet sont relues à la relance. Un projet fermé depuis n'est pas rouvert. |
+| AX2 | Moyenne | Un agent se servirait de `--again` pour lancer sans consigne. | ✅ Aucune forme de la commande donnée aux agents ne l'accepte ; seul le maître l'ajoute. Test. |
+| AX3 | Moyenne | Une session se dirait occupée pour garder une vieille image. | ✅ En partie : le moment de la dernière réponse est tenu par root. 📌 Une session qui répond sans cesse reste ; la personne la voit au travail et peut l'arrêter. |
+| AX4 | Basse | Un nom piégé pris pour une option. | ✅ Refusé à la lecture, puis encore par `code-start`. Test. |
+| AX5 | Basse | Relancer en boucle, et dépenser le forfait. | ✅ Une session relancée a l'image du maître et n'est plus trouvée ; aucun tour n'est demandé. Douze essais au plus. |
+| AX6 | Haute | Un travail refusé par la forge (jeton expiré, branche protégée) était effacé avec le conteneur à la relance, sans personne ; à la main aussi (trouvé et rejoué par la relecture). | ✅ Une telle session n'est jamais « inoccupée » ; l'arrêt pour relance échoue si tout n'est pas parti ; son conteneur est gardé, même quand on rouvre une session du même nom, et `code-result` ne l'efface plus. Tests. 📌 Le reprendre reste un geste de l'opérateur. |
+| AX7 | Moyenne | Entre la liste et l'arrêt, une personne qui se remettait à écrire était coupée ; une session qu'elle venait de fermer était rouverte (rejoué). | ✅ L'inactivité est revérifiée dans la commande qui demande l'arrêt ; une session déjà finie est laissée. Tests. |
+| AX8 | Basse | Sans tableau, une question n'était pas vue, et la session passait pour inoccupée. | ✅ Lue dans tous les cas. Test. |
+| AX9 | Basse | Un écran d'accueil de la nouvelle version aurait laissé une session ouverte et muette. | ✅ Claude Code dit qu'il est là (`SessionStart`) ; sinon la session se ferme au bout de cinq minutes et le dit. 📌 Pas essayé avec le vrai Claude Code. |
+| AX10 | Basse | Une règle changée, ou une approbation demandée, laissait la session arrêtée. | ✅ Vérifié avant l'arrêt (`--could-again`). Test. |
+| AX11 | Information | Ce qu'une session trompée a laissé (`tools.sh`, notes) sert la nuit, sans personne. | 📌 Avec les mêmes droits qu'une relance à la main, et sans tour de Claude Code. |
 
 ### Soixante-quatrième passe (2026-12-26) : le code non fiable à part (décision 103)
 

@@ -224,6 +224,13 @@ What to know:
   took 1.7, and may take 4: on six gigabytes, plan for two or three at work at the same time.
 - A restart of the machine ends them, and they do not start again by themselves. Ask for the same name again: a new container
   takes up the branch, the conversation and Claude Code's notes, and refreshes the other branches.
+- Claude Code has the version of the image, and does not update itself. When the image changed, the master starts again at night the
+  open sessions still on the old one, at 4 by its clock (`[sessions]` in its configuration: `renew_hour`, or `renew = false`):
+  only those where nothing happened for two hours and that ask you nothing. The work is pushed, then a new container takes up the branch and the
+  conversation, says so on the board, and waits for you without spending a turn. Lost: what was installed by hand (write it in `tools.sh setup`) and a
+  command left running in the background. One that cannot start again is tried for two hours, then left closed, and the master says so. A session whose work the forge refused is left alone,
+  and its container is kept until the operator removes it, even when you open the name again. A session opened before the version 30 of
+  this pack is not found: stop it and open it again once.
 - Kept between two containers, in a volume of that session: the last conversation and the notes (`*.md`). Everything else is
   thrown away: installed programs, files not committed, settings, hooks. What a misled session wrote in those notes is read by
   the next one of that name: `fleet-live-login.sh --forget <project>` removes them.

@@ -15,8 +15,8 @@ fleet() {
 }
 want() { grep -qF -- "$1" <<< "$2" || { printf 'open-sessions: "%s" is missing in:\n%s\n' "$1" "$2" >&2; docker ps -a >&2; exit 1; }; echo "ok   $1"; }
 id_of() { grep -oE 'session cs-[0-9a-f]{12}' <<< "$1" | head -n 1 | cut -d' ' -f2; }
-answered() {   # answered <id>: until its first answer was pushed
-    for _ in $(seq 60); do docker logs "talixio-code-$1" 2>&1 | grep -q 'pushed to' && return 0; sleep 1; done
+answered() {   # answered <id> [<words>]: until its first answer was pushed, or its journal says those words
+    for _ in $(seq 60); do docker logs "talixio-code-$1" 2>&1 | grep -q "${2:-pushed to}" && return 0; sleep 1; done
     docker logs "talixio-code-$1" >&2; exit 1
 }
 inside() { docker run --rm --user 65532:65532 --mount "type=volume,src=$1,dst=/v" --entrypoint sh "$image" -c "$2"; }
@@ -46,13 +46,31 @@ want "https://claude.ai/code/session_fleetone" "$list"; want "https://claude.ai/
 want "shared" "$(inside talixio-code-login '[ -f /v/claude/.credentials.json ] && echo shared')"
 want "moved" "$(inside talixio-code-login-e2e '[ ! -e /v/.credentials.json ] && echo moved')"
 
-want "stopped by the team; pushed to fleet/one" "$(fleet code-stop "$one")"
+# as the master does at night: asked whether it could start again, stopped because nobody uses it, started again
+want "it could start again" "$(fleet code-start e2e one "$dir/brief.md" live --could-again)"
+want "is in use again" "$(fleet code-stop "$one" --idle=7200 || true)"
+sleep 8   # its answer was read, and it has been idle for a few seconds
+want "stopped by the team; pushed to fleet/one" "$(fleet code-stop "$one" --idle=2)"
+want "had already ended" "$(fleet code-stop "$one" --idle=2 || true)"
 want "A conversation: new, 0 kept" "$(git -C "$bare" log --format=%s fleet/one)"
-again="$(fleet code-start e2e one "$dir/brief.md" live)"; again="$(id_of "$again")"
+again="$(fleet code-start e2e one "$dir/brief.md" live --again)"; again="$(id_of "$again")"
 answered "$again"
 want "A conversation: taken up, 1 kept" "$(git -C "$bare" log --format=%s fleet/one)"
 [ "$(git -C "$bare" rev-list --count main..fleet/two)" = 1 ] || { echo "open-sessions: the second session's branch holds the first one's work" >&2; exit 1; }
 want "stopped by the team" "$(fleet code-stop "$again")"
+
+# the forge refuses what a session did: it is not idle, and its container outlives the next one of its name
+printf '#!/bin/sh\nexit 1\n' > "$bare/hooks/pre-receive"; chmod 755 "$bare/hooks/pre-receive"
+kept="$(id_of "$(fleet code-start e2e one "$dir/brief.md" live)")"
+answered "$kept" "push refused"; sleep 8
+want "is in use again" "$(fleet code-stop "$kept" --idle=2 || true)"
+want "push refused" "$(fleet code-stop "$kept")"
+rm "$bare/hooks/pre-receive"
+next="$(fleet code-start e2e one "$dir/brief.md" live)"; want "is kept on" "$next"
+want "exited 3" "$(fleet code-status "$kept")"
+want "the container is kept" "$(fleet code-result "$kept")"
+[ -n "$(docker ps -aq --filter "name=talixio-code-$kept")" ] || { echo "open-sessions: the work the forge refused was thrown away" >&2; exit 1; }
+want "stopped by the team" "$(fleet code-stop "$(id_of "$next")")"
 
 # a misled session puts another account's sign-in in the volume: the one that runs ends, no other starts on it
 inside talixio-code-login 'echo "{\"claudeAiOauth\":{\"accessToken\":\"ffffffff-985b-401b-8511-7a96c5755dc3\"}}" > /v/claude/.credentials.json'
