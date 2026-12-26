@@ -17,6 +17,7 @@ case "$1" in
   image) sed -n 's/^version = "\(.*\)"$/\1/p' {pack} | head -n 1 ;;
   volume) case "$2 $*" in
       *talixio-code-account*) case "$2" in inspect) cat {account} 2>/dev/null ;; create) sed 's/.*account=\([^ ]*\) .*/\1/' <<< "$*" > {account} ;; esac ;;
+      *talixio-code-memory*) case "$2" in inspect) cat {memory} 2>/dev/null ;; create) sed 's/.*repository=\([^ ]*\) .*/\1/' <<< "$*" > {memory} ;; esac ;;
       inspect*) [ -f {signed} ] ;;
       ls*) cat {volumes} 2>/dev/null || true ;;
     esac ;;
@@ -26,7 +27,7 @@ case "$1" in
   create) echo 0123456789abcdef ;;
   cp) cp -r "${{2%/.}}/." {copied}/ ;;
   inspect) [ -f {state} ] || exit 1; n=$(wc -l < {calls_inspect} 2>/dev/null || echo 0); echo x >> {calls_inspect}; sed -n "$((n+1))p" {state} | grep . || tail -n 1 {state} ;;
-  logs) echo "last line" ;;
+  logs) cat {logs} 2>/dev/null || echo "last line" ;;
   build) cp -r "${{@: -1}}" {built} ;;
   *) ;;
 esac
@@ -39,18 +40,37 @@ esac
         calls_inspect = dir.join("inspected").display(),
         signed = dir.join("signed-in").display(),
         account = dir.join("account").display(),
+        memory = dir.join("memory").display(),
         whose = dir.join("whose").display(),
         volumes = dir.join("volumes").display(),
         moves = dir.join("moves").display(),
         holder = dir.join("holder").display(),
         open = dir.join("open").display(),
         live = dir.join("live-running").display(),
+        logs = dir.join("logs").display(),
         built = dir.join("built").display()
     );
     std::fs::create_dir_all(dir.join("bin")).unwrap();
     std::fs::create_dir_all(dir.join("copied")).unwrap();
     std::fs::write(dir.join("bin/docker"), script).unwrap();
     std::fs::set_permissions(dir.join("bin/docker"), std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// A forge that gives every repository the number at the end of its name, whoever asks.
+fn numbering_forge() -> String {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let lines: Vec<String> = BufReader::new(stream.try_clone().unwrap()).lines().map(|l| l.unwrap()).take_while(|l| !l.is_empty()).collect();
+            let number = lines[0].split(' ').nth(1).unwrap().rsplit('-').next().unwrap().to_string();
+            let body = format!("{{\"id\":{number}}}");
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        }
+    });
+    address
 }
 
 const OWNER: &str = "1290270d-985b-401b-8511-7a96c5755dc3";
@@ -231,7 +251,12 @@ fn a_live_session_needs_the_owners_mark_and_their_sign_in_and_always_has_a_list_
 }
 
 fn wait(dir: &Path, id: &str) -> (bool, String) {
-    let out = Command::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/code-wait"))
+    about("code-wait", dir, id)
+}
+
+/// A command that takes a session's id.
+fn about(command: &str, dir: &Path, id: &str) -> (bool, String) {
+    let out = Command::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code").join(command))
         .arg(id)
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
@@ -271,6 +296,33 @@ fn code_wait_returns_when_the_session_ends_or_after_its_limit() {
     assert!(!ok && out.contains("no session"), "{out}");
     let (ok, out) = wait(t.path(), "cs-0123;rm -rf /");
     assert!(!ok && out.contains("a session id looks like"), "{out}");
+}
+
+/// A report in French, or in Japanese, comes back as it was written; what drives a terminal or hides text does not.
+#[test]
+fn code_result_keeps_the_letters_of_every_language() {
+    let t = tempfile::tempdir().unwrap();
+    fake_docker(t.path(), 0);
+    std::fs::write(t.path().join("state"), "exited\n").unwrap();
+    std::fs::write(t.path().join("logs"), "before\n=== talixio-code result ===\nTâche « où ça » — 日本 🙂\n\u{1b}[31mred \u{85}\u{202e}\u{200b}\u{2066}\u{feff}\u{e0041}end\n\u{ad}\u{34f}\u{61c}\u{115f}\u{17b4}\u{180e}\u{2800}\u{3164}\u{fe00}\u{ffa0}\u{fff9}. ❤\u{fe0f} مرحبا 한글\n").unwrap();
+    let (ok, out) = about("code-result", t.path(), "cs-0123456789ab");
+    assert!(ok && out.contains("Tâche « où ça » — 日本 🙂\n?[31mred ??????end\n???????????. ❤\u{fe0f} مرحبا 한글\n") && !out.contains("before"), "{out:?}");
+}
+
+/// An answer longer than what is kept says so, and keeps its end; the question it ends on is still found.
+#[test]
+fn an_answer_that_is_cut_says_so() {
+    let t = tempfile::tempdir().unwrap();
+    let read = |text: &str| {
+        std::fs::write(t.path().join("claude.json"), serde_json::json!({ "is_error": false, "result": text }).to_string()).unwrap();
+        let ran = Command::new("node").arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/answer.js")).arg(t.path().join("claude.json")).arg(t.path()).status();
+        ran.is_ok().then(|| ["text", "question"].map(|f| std::fs::read_to_string(t.path().join(format!("answer-{f}"))).unwrap()))
+    };
+    let Some([text, _]) = read("short") else { return };
+    assert_eq!(text, "short\n");
+    let [text, question] = read(&format!("START{}\nQUESTION: red or blue?", "x".repeat(12_000))).unwrap();
+    assert!(text.starts_with("[the first 28 characters of this answer are cut") && !text.contains("START"), "{}", &text[..200]);
+    assert_eq!(question, "red or blue?\n");
 }
 
 /// `code-image` sends the build every file the Dockerfile copies (a file missing there only shows on a real Docker).
@@ -318,6 +370,21 @@ fn a_forge_receives_its_own_token_and_never_another_ones() {
     fake_docker(t.path(), 0);
     let (ok, out) = start_with(t.path(), projects, "far", &[], &tokens);
     assert!(!ok && out.contains("no git token for project \"far\" nor for git.example.org") && !out.contains("tok-") && !calls(t.path()).lines().any(|l| l.starts_with("create")), "{out}");
+    // a repository a person opened with the token of another project: that token, on its forge only; never one given to a
+    // project of the operator's that is gone and had its name
+    let chosen = format!("{projects};more=https://gitlab.com/acme/more-12|companion|pr=draft|chosen|id=12|token=own;away=https://git.example.org/a/c|token=own;off=https://github.com/acme/off|companion|closed|id=6;gone=https://github.com/acme/gone-5|companion|chosen|id=5");
+    let api = numbering_forge();
+    let tokens = [("CODE_GIT_TOKEN", "github.com=tok-hub;gitlab.com=tok-lab;own=tok-own;gone=tok-old"), ("TALIXIO_CODE_FORGE_API", api.as_str())];
+    for (project, wanted) in [("more", Ok("tok-own")), ("away", Err("no longer a project on git.example.org")), ("off", Err("closed to sessions")), ("gone", Ok("tok-hub"))] {
+        let t = tempfile::tempdir().unwrap();
+        fake_docker(t.path(), 0);
+        let (ok, out) = start_with(t.path(), &chosen, project, &[], &tokens);
+        let env = std::fs::read_to_string(t.path().join("copied/session.env")).unwrap_or_default();
+        match wanted {
+            Ok(token) => assert!(ok && env.contains(&format!("CODE_GIT_TOKEN={token}\n")) && env.matches("tok-").count() == 1, "{project}: {out}\n{env}"),
+            Err(why) => assert!(!ok && out.contains(why) && !out.contains("tok-") && env.is_empty(), "{project}: {out}\n{env}"),
+        }
+    }
     // a branch name git or a program would read otherwise
     for bad in ["--upload-pack=x", "a..b", "/a", "a b", ""] {
         let t = tempfile::tempdir().unwrap();
@@ -375,6 +442,32 @@ fn a_project_has_as_many_open_sessions_as_the_machine_holds_each_with_its_own_me
     // a client's code: never
     let (ok, out, ..) = go("companion", &["live"], "cards=https://github.com/acme/cards|companion|client=claude", &[]);
     assert!(!ok && out.contains("belongs to a client"), "{out}");
+}
+
+/// The attack of the review of 2026-12-25: a second repository that takes a project's name read the first one's conversation.
+#[test]
+fn a_session_never_takes_up_the_memory_of_another_repository() {
+    let t = tempfile::tempdir().unwrap();
+    fake_docker(t.path(), 0);
+    signed_in_as(t.path(), OWNER);
+    let api = numbering_forge();
+    let go = |projects: &str| start_on(t.path(), projects, "cards", "export", &["live"], &[("TALIXIO_CODE_FORGE_API", api.as_str())]);
+    let mark = || std::fs::read_to_string(t.path().join("memory")).unwrap_or_default();
+    let mine = "cards=https://github.com/Acme/Cards.git|companion";
+    assert!(go(mine).0 && mark() == "github.com/acme/cards\n", "{}", mark());
+    assert!(go(mine).0);
+    let theirs = "cards=https://gitlab.com/shared/cards-12|companion|chosen|id=12";
+    for projects in [theirs, "cards=https://github.com/else/cards|companion"] {
+        let (ok, out) = go(projects);
+        assert!(!ok && out.contains("is about another repository") && out.contains("--forget cards"), "{out}");
+    }
+    // a memory made before it was marked: its own project's goes on, a repository chosen since does not get it
+    std::fs::write(t.path().join("memory"), "\n").unwrap();
+    assert!(go(mine).0 && !go(theirs).0);
+    // a chosen one's goes by the forge's number, whatever its new name
+    std::fs::remove_file(t.path().join("memory")).unwrap();
+    assert!(go(theirs).0 && mark() == "gitlab.com#12\n", "{}", mark());
+    assert!(go("cards=https://gitlab.com/shared/decks-12|companion|chosen|id=12").0 && !go("cards=https://gitlab.com/shared/cards-13|companion|chosen|id=13").0);
 }
 
 #[test]

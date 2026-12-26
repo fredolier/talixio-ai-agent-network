@@ -1,7 +1,6 @@
 //! The models that stop: a real master, its API, a fake provider and a fake inventory.
 
 use std::path::Path;
-use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -24,6 +23,9 @@ struct Fake {
     sent: Mutex<Vec<(String, Value)>>,
     /// The inventory's findings; `None`: it does not answer.
     findings: Mutex<Option<Value>>,
+    /// What the inventory was told about the master itself, and its answer.
+    software: Mutex<Vec<(String, Value)>>,
+    software_answer: Mutex<Option<StatusCode>>,
 }
 
 async fn complete(State(fake): State<Arc<Fake>>, Json(body): Json<Value>) -> Json<Value> {
@@ -38,6 +40,12 @@ async fn check(State(fake): State<Arc<Fake>>, headers: HeaderMap, Json(body): Js
         Some(findings) => Json(json!({ "data": { "findings": findings } })).into_response(),
         None => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
+}
+
+async fn software(State(fake): State<Arc<Fake>>, headers: HeaderMap, Json(body): Json<Value>) -> StatusCode {
+    let key = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    fake.software.lock().unwrap().push((key, body));
+    fake.software_answer.lock().unwrap().unwrap_or(StatusCode::OK)
 }
 
 /// A day counted from today.
@@ -69,7 +77,7 @@ impl Fleet {
         let fake = Arc::new(Fake { findings: Mutex::new(Some(findings)), ..Default::default() });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let there = listener.local_addr().unwrap().port();
-        let app = Router::new().route("/v1/chat/completions", post(complete)).route("/api/v1/models/check", post(check)).with_state(fake.clone());
+        let app = Router::new().route("/v1/chat/completions", post(complete)).route("/api/v1/models/check", post(check)).route("/api/v1/software", post(software)).with_state(fake.clone());
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let model = |id: &str, nature: &str, price: f64, more: &str| format!("[[model]]\nname = \"{id}\"\nid = \"{id}\"\nprovider = \"faux\"\nnature = \"{nature}\"\nrank = 5\nprice_in = 1.0\nprice_out = {price:?}\n{more}\n");
         let catalog = tmp.join("catalogue.toml");
@@ -94,19 +102,34 @@ impl Fleet {
         if let Some(mut root) = self.root.take() {
             root.kill().await.unwrap();
         }
-        let _ = std::fs::remove_file(self.state.join("tls-fingerprint"));
-        self.root = Some(spawn(&self.config));
         let start = Instant::now();
-        let fingerprint = loop {
-            if let Ok(text) = std::fs::read_to_string(self.state.join("tls-fingerprint")) {
-                break text;
+        // the port is free while the master is down, and another test may take it: the master then ends, and gets another one
+        while !self.answers(start).await {
+            let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+            let config = std::fs::read_to_string(&self.config).unwrap().replace(&format!("\"127.0.0.1:{}\"", self.port), &format!("\"127.0.0.1:{port}\""));
+            std::fs::write(&self.config, config).unwrap();
+            self.port = port;
+        }
+    }
+
+    /// Starts the master: true once it answers, false when it ended instead.
+    async fn answers(&mut self, start: Instant) -> bool {
+        let _ = std::fs::remove_file(self.state.join("tls-fingerprint"));
+        let log = self.config.with_extension("log");
+        let mut root = spawn(&self.config, &log);
+        loop {
+            if let Ok(fingerprint) = std::fs::read_to_string(self.state.join("tls-fingerprint")) {
+                self.http = reqwest::Client::builder().use_preconfigured_tls(talixio_agent::tls::pinned_client(&fingerprint).unwrap()).build().unwrap();
+                if self.http.get(self.url("/api/health")).timeout(Duration::from_secs(2)).send().await.is_ok() {
+                    self.root = Some(root);
+                    return true;
+                }
             }
-            assert!(start.elapsed() < Duration::from_secs(20), "the master does not start");
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        };
-        self.http = reqwest::Client::builder().use_preconfigured_tls(talixio_agent::tls::pinned_client(&fingerprint).unwrap()).build().unwrap();
-        while self.http.get(self.url("/api/health")).send().await.is_err() {
-            assert!(start.elapsed() < Duration::from_secs(20), "the master does not answer");
+            let ended = root.try_wait().unwrap();
+            assert!(start.elapsed() < Duration::from_secs(20), "the master does not answer ({ended:?}): {}", std::fs::read_to_string(&log).unwrap_or_default());
+            if ended.is_some() {
+                return false;
+            }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }
@@ -154,11 +177,11 @@ impl Fleet {
     }
 }
 
-fn spawn(config: &Path) -> tokio::process::Child {
+fn spawn(config: &Path, log: &Path) -> tokio::process::Child {
     tokio::process::Command::new(env!("CARGO_BIN_EXE_talixio-agent"))
         .args(["root", "--config", config.to_str().unwrap()])
         .env("TALIXIO_API_TOKEN", TOKEN)
-        .stderr(Stdio::null())
+        .stderr(std::fs::File::create(log).unwrap())
         .kill_on_drop(true)
         .spawn()
         .unwrap()
@@ -175,8 +198,15 @@ async fn an_equivalent_takes_the_place_and_the_person_can_go_back() {
     assert_eq!(key, "Bearer tix_lecture");
     assert_eq!(body.as_object().unwrap().len(), 1);
     for line in body["models"].as_array().unwrap() {
-        assert!(line.as_object().unwrap().keys().all(|k| ["provider", "model", "kind", "price_in", "price_out"].contains(&k.as_str())), "{line}");
+        assert!(line.as_object().unwrap().keys().all(|k| ["provider", "model", "kind", "price_in", "price_out", "used"].contains(&k.as_str())), "{line}");
     }
+
+    // the one behind an alias is marked, the rest of the catalogue is not
+    let used: Vec<&str> = body["models"].as_array().unwrap().iter().filter(|m| m["used"] == true).map(|m| m["model"].as_str().unwrap()).collect();
+    assert_eq!(used, ["vieux-1"]);
+    let (key, made_of) = fleet.fake.software.lock().unwrap()[0].clone();
+    assert_eq!((key.as_str(), made_of.as_object().unwrap().len()), ("Bearer tix_lecture", 2));
+    assert!(made_of["software"].as_array().unwrap().iter().any(|s| s["name"] == "tokio") && made_of["version"] == env!("CARGO_PKG_VERSION"));
 
     // the agents keep their alias, and the provider receives the new name
     let models = fleet.get("/api/models").await;
@@ -197,6 +227,9 @@ async fn an_equivalent_takes_the_place_and_the_person_can_go_back() {
     assert_eq!((old["price_out"].clone(), old["ends"].clone()), (json!(2.5), json!(day(9))));
 
     // after a restart, and with the inventory out of reach, it is still replaced
+    *fleet.fake.software_answer.lock().unwrap() = Some(StatusCode::FORBIDDEN);
+    fleet.restart().await;
+    fleet.journal("did not take the list of what the master is made of: it answered HTTP 403").await;
     *fleet.fake.findings.lock().unwrap() = None;
     fleet.restart().await;
     fleet.journal("its last answer stays in use").await;

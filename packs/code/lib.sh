@@ -10,7 +10,11 @@ die() { echo "$ME: $*" >&2; exit 1; }
 # command (spawn::SAFE_ENV clears the environment), so neither an agent nor a model can set it.
 DOCKER_BIN=docker
 if [ -n "${TALIXIO_CODE_DOCKER:-}" ]; then DOCKER_BIN="$TALIXIO_CODE_DOCKER"; docker() { "$DOCKER_BIN" "$@"; }; fi
-plain() { tr -c '\11\12\40-\176' '?'; }
+# letters of every language stay; what drives a terminal, turns the text around or cannot be seen becomes « ? »
+INVISIBLE=$'s/\302[\200-\237\255]/?/g; s/\315\217/?/g; s/\330\234/?/g; s/\341\205[\237\240]/?/g; s/\341\236[\264\265]/?/g; s/\341\240[\213-\217]/?/g'
+INVISIBLE+=$'; s/\342\200[\213-\217\250-\256]/?/g; s/\342\201[\240-\257]/?/g; s/\342\240\200/?/g; s/\343\205\244/?/g'
+INVISIBLE+=$'; s/\357\270[\200-\216]/?/g; s/\357\273\277/?/g; s/\357\276\240/?/g; s/\357\277[\271-\273]/?/g; s/\363\240[\200-\207][\200-\277]/?/g'
+plain() { tr -c '\11\12\40-\176\200-\377' '?' | sed "$INVISIBLE"; }
 
 case "${TALIXIO_AGENT:-}" in /*) ;; *) die "this command is run by an agent of a Talixio Agent Network, not by hand" ;; esac
 # a time limit on what waits for Docker; a machine without GNU timeout (macOS) runs it without one
@@ -97,11 +101,12 @@ max_parallel() { parallel="${CODE_MAX_PARALLEL:-2}"; [[ "$parallel" =~ ^[1-9]$|^
 
 # new_container <docker option…>: makes, without starting it, a container of the pack's image, with the capabilities the
 # session script needs and nothing else. $netcap comes from way_out. Sets $container.
+# /tmp takes programs: Claude Code writes its scripts there and starts them, and /work and its home take some already.
 MEMORY=4g
 new_container() {
     container="$(docker create --init --cap-drop=ALL --cap-add=CHOWN --cap-add=SETUID --cap-add=SETGID --cap-add=FOWNER --cap-add=DAC_OVERRIDE ${netcap[@]+"${netcap[@]}"} \
         --security-opt=no-new-privileges --pids-limit=1024 --memory="$MEMORY" --memory-swap="$MEMORY" --cpus=2 \
-        --label talixio.code-started="$(date +%s)" --tmpfs=/tmp "$@" --pull=never "$image" 2>"$work/err")" || {
+        --label talixio.code-started="$(date +%s)" --tmpfs=/tmp:exec,nosuid,nodev "$@" --pull=never "$image" 2>"$work/err")" || {
         tail -n 5 "$work/err" | cut -c1-300 | plain >&2; die "the container could not be created"; }
     [[ "$container" =~ ^[0-9a-f]{12,64}$ ]] || die "unexpected answer from docker"
 }

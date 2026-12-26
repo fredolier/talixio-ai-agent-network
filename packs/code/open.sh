@@ -36,6 +36,23 @@ open_place() {
     [ -z "$known" ] || docker rm --force $known >/dev/null 2>&1 || true
 }
 
+# keep_memory: the volume of this session's memory, marked with the repository it is about: another one that takes the same name
+# later never reads that conversation.
+keep_memory() {
+    local repository marked
+    repository="${url#https://}"; repository="$(printf '%s' "${repository%.git}" | tr '[:upper:]' '[:lower:]')"
+    [ -z "$chosen" ] || repository="${repository%%/*}#$number"   # the forge's number, which a new name does not change
+    if marked="$(docker volume inspect --format '{{index .Labels "talixio.code-repository"}}' "$memory" 2>/dev/null)"; then
+        [ "$marked" != "<no value>" ] || marked=""
+        # one made before 0.75.0 has no mark: it cannot be that of a repository chosen since
+        if [ -n "$marked" ] || [ -n "$chosen" ]; then
+            [ "$marked" = "$repository" ] || die "the memory of the session \"$topic\" of \"$project\" is about another repository: give this session another name, or the owner clears it with fleet-live-login.sh --forget $project"
+        fi
+    else
+        docker volume create --label "talixio.code-repository=$repository" "$memory" >/dev/null || die "the volume of the session's memory could not be made"
+    fi
+}
+
 # known_account: whose sign-in it must be, noted when the person made it. Every live session can write in the sign-in's volume:
 # a misled one could leave another account's there, and the next sessions would open in its owner's app. Sets $account.
 known_account() {

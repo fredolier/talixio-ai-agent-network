@@ -245,6 +245,23 @@ fn whatever_fails_the_master_is_back_exactly_as_it_was() {
 }
 
 #[test]
+fn the_last_lines_of_an_update_are_always_shown() {
+    let w = World::new();
+    // a tail that stops as soon as the process it watches has ended, without a last look at the file
+    write(
+        &w.path("bin/tail"),
+        "#!/bin/sh\ncase \"$*\" in *--pid=*) ;; *) exec /usr/bin/tail \"$@\" ;; esac\nfor f; do case \"$f\" in --pid=*) pid=${f#--pid=} ;; esac; done\nhead -n 2 \"$f\"\nwhile kill -0 \"$pid\" 2>/dev/null; do sleep 0.1; done\n",
+        0o755,
+    );
+    write(&w.path("release/fleet-master.sh"), &master_script("exit 7"), 0o755);
+    let (out, text) = w.package();
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("version 1.0.0 is back") && text.contains("NOT UPDATED"), "{text}");
+    let log = w.read("setup/update.log");
+    assert!(text.contains(&log), "the log is shown once, whole and in order: {text}\n---\n{log}");
+}
+
+#[test]
 fn nothing_is_touched_when_the_update_should_not_start() {
     let w = World::new();
     let before = w.snapshot();
@@ -350,7 +367,7 @@ impl World {
 
     fn turn(&self) -> serde_json::Value {
         let (_, text) = self.script("fleet-auto.sh", &["run"]);
-        assert!(!["wanted", "hold"].iter().any(|r| self.path(&format!("home/.talixio/update-{r}")).exists()), "the request is still there, systemd would run this again at once: {text}");
+        assert!(!["wanted", "hold", "check"].iter().any(|r| self.path(&format!("home/.talixio/update-{r}")).exists()), "the request is still there, systemd would run this again at once: {text}");
         serde_json::from_str(&self.read("status/update.json")).unwrap_or_default()
     }
 
@@ -797,12 +814,31 @@ fn a_failure_cannot_pass_for_something_at_work() {
     assert_eq!(w.read("setup/update-refused").trim(), "2.0.0");
 }
 
+/// « Check now »: the hourly look, at once. It installs nothing the hourly one would not.
+#[test]
+fn a_look_asked_for_installs_nothing() {
+    let w = World::new();
+    write(&w.path("notice"), "86400", 0o644);
+    let check = || write(&w.path("home/.talixio/update-check"), "", 0o600);
+    check();
+    assert!(w.turn().is_null() && !w.path("home/.talixio/update-check").exists(), "off");
+    for mode in ["button", "auto"] {
+        check();
+        w.auto(mode);
+        assert!(!w.path("home/.talixio/update-check").exists(), "one from before does not count");
+        check();
+        let status = w.turn();
+        assert!(status["available"] == "2.0.0" && status["checked_at"].as_u64() > Some(0) && w.installed("1.0.0"), "{mode}: {status}");
+        assert_eq!(status["planned_at"].as_u64() > Some(0), mode == "auto", "the day's notice starts");
+    }
+}
+
 /// The three places that name the request and the status agree: the unit, the script, the master.
 #[test]
 fn everyone_means_the_same_files() {
     let read = |p: &str| std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(p)).unwrap();
     let script = read("scripts/setup/fleet-auto.sh");
-    for request in ["update-wanted", "update-hold"] {
+    for request in ["update-wanted", "update-hold", "update-check"] {
         assert!(read("packaging/systemd/talixio-fleet-update.path").contains(&format!("PathExists=/var/lib/talixio/.talixio/{request}\n")));
         assert!(script.contains(&format!("${{FLEET_HOME:-/var/lib/talixio}}/.talixio/{request}")) && read("src/update.rs").contains(&format!("\"{request}\"")));
     }

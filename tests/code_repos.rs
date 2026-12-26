@@ -163,7 +163,7 @@ fn a_clients_repository_keeps_its_rule_however_its_address_is_written_and_after_
     let (ok, out) = repos("client-a=https://github.com/acme/gone|client=claude;mine=https://github.com/acme/*|companion", &api, &["cards"]);
     assert!(!ok && out.contains("does not show the repository of the line \"client-a\"") && !out.contains("tok-"), "{out}");
     let (ok, out) = repos("eu=https://github.com/acme/gone|europe;mine=https://github.com/acme/*|companion", &api, &["cards"]);
-    assert!(!ok && out.contains("the line \"eu\", which is client or europe"), "{out}");
+    assert!(!ok && out.contains("the line \"eu\", which keeps it from sessions"), "{out}");
     assert!(repos("old=https://github.com/acme/gone;mine=https://github.com/acme/*|companion", &api, &["cards"]).0);
 }
 
@@ -215,4 +215,149 @@ fn a_session_starts_on_a_repository_of_an_opened_account() {
         let (ok, out, _, calls) = start(project);
         assert!(!ok && out.contains(why) && !calls.contains("create "), "{project}: {out}");
     }
+}
+
+/// `--all`: what the tokens reach and nobody opened, each forge asked with its own token, a project's token when it is all there is.
+#[test]
+fn everything_the_tokens_reach_is_told_to_the_person() {
+    if !has_python() {
+        return;
+    }
+    let api = forge_of(vec![
+        ("/user/repos", r#"[{"full_name":"acme/site","pushed_at":"2026-12-25","id":1},{"full_name":"acme/cards","pushed_at":"2026-12-24","id":2},{"full_name":"acme/gone-away","id":3}]"#.into()),
+        ("/api/v4/projects", r#"[{"path_with_namespace":"acme/tools/cards","last_activity_at":"2026-12-23","id":12},{"path_with_namespace":"acme/anki","id":13}]"#.into()),
+    ]);
+    let all = |projects: &str, tokens: &str| {
+        let out = Command::new(concat!(env!("CARGO_MANIFEST_DIR"), "/packs/code/code-repos"))
+            .arg("--all")
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("TALIXIO_AGENT", "/opt/talixio-agent")
+            .env("TALIXIO_CODE_FORGE_API", &api)
+            .env("CODE_GIT_TOKEN", tokens)
+            .env("CODE_PROJECTS", projects)
+            .output()
+            .unwrap();
+        (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    };
+    let anki = "anki=https://gitlab.com/acme/anki|companion";
+    let (ok, out) = all(&format!("{anki};cards=https://github.com/acme/cards|closed|id=2;old=https://github.com/acme/before|client|id=3"), "github.com=tok-hub;anki=tok-lab");
+    assert!(ok, "{out}");
+    // the closed one keeps its line; the client's, renamed since, is told by its line alone; a name that is taken gets its group's
+    assert_eq!(
+        out,
+        "anki\thttps://gitlab.com/acme/anki\tcompanion\t\t\t13\ncards\thttps://github.com/acme/cards\tclosed|id=2\t2026-12-24\t\t2\nold\thttps://github.com/acme/before\tclient|id=3\t\t\t\n\
+         site\thttps://github.com/acme/site\t-\t2026-12-25\t\t1\ntools-cards\thttps://gitlab.com/acme/tools/cards\t-\t2026-12-23\tanki\t12\n"
+    );
+    // a token without a project left goes nowhere; no token shows
+    let (ok, out) = all(anki, "anki=tok-lab;lost=tok-hub");
+    assert!(ok && out.ends_with("\ncards\thttps://gitlab.com/acme/tools/cards\t-\t2026-12-23\tanki\t12\n") && !out.contains("github.com") && !out.contains("tok-"), "{out}");
+    // a forge that refuses says so, and does not hide the others
+    let api = forge_of(vec![("/api/v4/projects", r#"[{"path_with_namespace":"acme/anki","id":13}]"#.into())]);
+    let out = Command::new(concat!(env!("CARGO_MANIFEST_DIR"), "/packs/code/code-repos"))
+        .arg("--all")
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("TALIXIO_AGENT", "/opt/talixio-agent")
+        .env("TALIXIO_CODE_FORGE_API", &api)
+        .env("CODE_GIT_TOKEN", "github.com=tok-hub;anki=tok-lab")
+        .env("CODE_PROJECTS", anki)
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(out.starts_with("anki\t") && out.contains("\n\tgithub.com\t\t") && out.contains(" answered 404 ") && !out.contains("tok-"), "{out}");
+}
+
+/// The attacks of the review of 2026-12-25: a repository a person opened, then refused by a line the operator wrote since, in
+/// another way; and a client's repositories shown as if nobody had said anything of them.
+#[test]
+fn a_line_that_refuses_wins_over_a_persons_choice() {
+    if !has_python() {
+        return;
+    }
+    let api = forge_of(vec![
+        ("/user/repos", r#"[{"full_name":"acme/customer","id":7},{"full_name":"acme/site","id":8}]"#.into()),
+        ("/repos/acme/before", "/repositories/7".into()),
+        ("/repositories/7", r#"{"id":7}"#.into()),
+        ("/repos/acme/site", r#"{"id":8}"#.into()),
+        ("/repos/acme/customer", r#"{"id":7}"#.into()),
+        ("/api/v4/projects/grp%2Fone", r#"{"id":11}"#.into()),
+        ("/api/v4/projects/else%2Fthree", r#"{"id":13}"#.into()),
+        ("/api/v4/projects", r#"[{"path_with_namespace":"grp/one","id":11},{"path_with_namespace":"grp/sub/two","id":12},{"path_with_namespace":"else/three","id":13}]"#.into()),
+    ]);
+    let chosen = "customer=https://github.com/acme/customer|companion|pr=draft|chosen|id=7";
+    for since in [
+        "c=https://github.com/acme/customer.git|client",
+        "c=https://www.github.com:443/Acme//customer|client",
+        "c=https://github.com/acme/before|client",
+        "c=https://github.com/acme/elsewhere|client|id=7",
+        "c=https://github.com/acme/*|client",
+    ] {
+        let list = format!("{since};{chosen}");
+        assert_eq!(repos(&list, &api, &["customer"]), (true, "customer=https://github.com/acme/customer|client\n".into()), "{since}");
+        let (ok, out) = repos(&list, &api, &["--all"]);
+        assert!(ok && out.contains("customer\thttps://github.com/acme/customer\tclient\t"), "{since}: {out}");
+    }
+    // a line whose repository the forge does not show may be this one: nothing opens
+    let (ok, out) = repos(&format!("c=https://github.com/acme/gone|europe;{chosen}"), &api, &["customer"]);
+    assert!(!ok && out.contains("the line \"c\""), "{out}");
+    // another repository's line changes nothing; opened by two accounts, the one that refuses counts
+    assert!(repos(&format!("c=https://github.com/acme/site|client;{chosen}"), &api, &["customer"]).1.contains("|companion|"), "{chosen}");
+    assert!(repos("a=https://github.com/acme/*|companion;b=https://github.com/acme/*|client", &api, &["site"]).1.ends_with("|client\n"));
+
+    // in a sub-group of a client's account
+    let (_, out) = repos("grp=https://gitlab.com/grp/*|client", &api, &["--all"]);
+    assert!(out.contains("two\thttps://gitlab.com/grp/sub/two\tclient\t") && out.contains("three\thttps://gitlab.com/else/three\t-\t"), "{out}");
+    // reached by the token given for a client's project; and what a person opened with that token before
+    let app = "app=https://gitlab.com/grp/one|client=claude";
+    let with_tokens = |tokens: &str, projects: &str, args: &[&str]| {
+        let out = Command::new(concat!(env!("CARGO_MANIFEST_DIR"), "/packs/code/code-repos"))
+            .args(args)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("TALIXIO_AGENT", "/opt/talixio-agent")
+            .env("TALIXIO_CODE_FORGE_API", &api)
+            .env("CODE_GIT_TOKEN", tokens)
+            .env("CODE_PROJECTS", projects)
+            .output()
+            .unwrap();
+        format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+    };
+    let with = |projects: &str, args: &[&str]| with_tokens("app=tok-app;site=tok-old", projects, args);
+    let out = with(app, &["--all"]);
+    assert!(out.contains("three\thttps://gitlab.com/else/three\tclient=claude\t\tapp\t13"), "{out}");
+    // the same token given twice, for the forge or for another project too: still the client's
+    for tokens in ["app=tok-app;gitlab.com=tok-app", "other=tok-app;app=tok-app"] {
+        let out = with_tokens(tokens, &format!("other=https://gitlab.com/grp/sub/two;{app}"), &["--all"]);
+        assert!(out.contains("three\thttps://gitlab.com/else/three\tclient=claude\t"), "{tokens}: {out}");
+    }
+    let three = "three=https://gitlab.com/else/three|companion|chosen|id=13|token=app";
+    assert_eq!(with(&format!("{app};{three}"), &["three"]), "three=https://gitlab.com/else/three|client=claude\n");
+    // but closing a project says nothing of the others its token reaches
+    let shut = "app=https://gitlab.com/grp/one|closed";
+    assert_eq!(with(&format!("{shut};{three}"), &["three"]), format!("{three}\n"));
+    assert!(with(shut, &["--all"]).contains("three\thttps://gitlab.com/else/three\t-\t"));
+    // the token of a project that is gone is not for a repository chosen since under that name
+    let out = with(&format!("{app};site=https://github.com/acme/site|companion|chosen|id=8"), &["--all"]);
+    assert!(!out.contains("github.com\t") && !out.contains("customer"), "{out}");
+}
+
+/// The attack of the second review of 2026-12-25: a repository that a person opened is renamed, and another made at its old address.
+#[test]
+fn a_repository_put_in_the_place_of_one_a_person_opened_is_not_opened() {
+    if !has_python() {
+        return;
+    }
+    let api = forge_of(vec![
+        ("/repos/acme/cards", r#"{"id":99}"#.into()),
+        ("/repos/acme/before", "/repositories/7".into()),
+        ("/repositories/7", r#"{"id":7}"#.into()),
+    ]);
+    let ask = |rest: &str| repos(&format!("cards=https://github.com/acme/{rest}"), &api, &["cards"]);
+    for rest in ["cards|companion|chosen|id=7", "gone|companion|chosen|id=7"] {
+        let (ok, out) = ask(rest);
+        assert!(!ok && out.contains("is no longer the one that was opened"), "{rest}: {out}");
+    }
+    // renamed, with nothing in its place: the forge leads there; and a line of the operator's is an address, whatever is there
+    assert!(ask("before|companion|chosen|id=7").0 && ask("cards|companion").0);
 }

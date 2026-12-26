@@ -260,6 +260,7 @@ Everything lives under `state_dir` (mode 0700), which no agent tool can reach.
 | `agents/<id>.db` | A child's database: its memory notes and embedding vectors. |
 | `api-token`, `tls-fingerprint` | The API token (unless `TALIXIO_API_TOKEN` is set) and the master certificate's fingerprint, read by the CLI. |
 | `keys/<provider>.key` | Keys entered through the UI, readable by the master's account only. |
+| `code-projects.json` | The repositories a person opened to code sessions, closed or marked as a client's. No secret. |
 | `connections.json` | Providers connected and models activated from the UI, and the master's chosen model. No secret. |
 
 An agent's memory is re-read into its prompt at start; the beginning of a conversation then never
@@ -358,7 +359,9 @@ for at most a quarter more. Otherwise nothing is replaced, the journal says so a
 chooses; a reseller (OpenRouter) or an unknown price always takes a yes. The answer is never trusted beyond names and prices: only models asked
 about are kept, and a replacement must be called the same way, be processed in the same place (AKI.IO's `-tl5`) and is never an
 embedding model. Without `[inventory]` the catalogue's own dates (`ends`) serve and the person is always asked. The page
-« Models » shows each case, with another choice and the way back.
+« Models » shows each case, with another choice and the way back. The models behind an alias are marked `used`. The same visit tells
+the inventory what the master is made of (`components.rs`, Decision 98): its version and the public libraries of its two lock files,
+whose published flaws the inventory watches. Only the HTTP status of that answer is read.
 
 **Claude subscription** (Decision 32). The `claude-code` connector runs the official `claude`
 command, unmodified, under the master's account; `claude` performs its own authentication. The
@@ -753,6 +756,8 @@ branch on the git server is the real barrier. The deny rules in Claude Code's ma
 barrier. Root's git never runs in the tree the model wrote: the model's work comes back as a
 bundle, fetched into root's own bare copy and pushed from there, after every process of the
 agent's account is stopped, so the model's git configuration cannot redirect the push.
+What a session prints reaches the agents as text: letters of every language stay, while control,
+invisible and direction-changing characters become `?`, and an answer over 12,000 characters says how much of its beginning is cut.
 `code-start` given an earlier session's branch (`fleet/<topic>-<date>`) instead of a topic
 continues it: the new session clones that branch and pushes it again as a fast-forward, one
 session per branch at a time. With `CODE_EGRESS_HOSTS` (a list of hosts, `host`, `host:port` or
@@ -785,6 +790,8 @@ The image holds what a project's tests need: node, Python, PHP, PostgreSQL (star
 without rights, on the container's loopback) and Chromium driven by Playwright (Decisions 91, 92), for Claude Code
 sessions too. The browser runs as the account without rights, without its own sandbox (the container is the sandbox), behind the
 same wall as the rest of that account; both kinds of coders are told to open a page they changed and to use it.
+Being told is not enough for Claude Code: when a session changed a page and started no browser, it gets one more turn of the same
+conversation to open it, after its work was pushed (Decision 96, not in a live session).
 **Questions and replies** (Decision 82): with a board, a session's turn that ends on a line `QUESTION: …` is pushed, shown on
 the board with its question, and kept open for the answer (`ask=N` minutes, 30 by default, inside `CODE_MAX_MINUTES`).
 `board.js` (root) polls the board; the answer becomes the next prompt of the same Claude Code conversation
@@ -816,6 +823,15 @@ asks the forge, with its token, for the repository of that name; a line of its o
 **Sessions without a model**: `GET` and `POST /api/sessions`, `GET /api/sessions/projects`, `POST /api/sessions/{id}/stop`
 (`src/sessions.rs`) run those commands with the secrets of the role `code/lead`, as a person's own act: listing takes the scope `read`,
 opening and stopping `message`. They run nothing but these four commands, with checked arguments, and are written in the journal.
+**The repositories a person chooses** (`src/projects.rs`): `GET /api/sessions/repositories` runs `code-repos --all`, an argument no form
+of the pack gives an agent: the projects, then whatever else the git tokens reach. `POST` takes one of those addresses, never another, and
+a state (`open`, `closed`, `client`), with the scope `approve`. The master keeps the choices in `code-projects.json` and lays them over `CODE_PROJECTS`
+each time it hands that setting to a command: one rule more on every line of the operator's for that repository, else a line with fixed rules
+(`companion|pr=draft|chosen`). A refusal of the operator's (`client`, `europe`, `closed`), written before or since, wins (`shield` in `code-repos`): by the
+address however it is written, the forge's number, the whole account with its sub-groups, or the project whose token serves the repository. Rules only the
+master writes: `closed`; `chosen`, whose name stays its own once given;
+`id=<n>`, the forge's number, which a new name does not change; `token=<project>`, when the forge's only token was given for that project, checked
+to be on the same forge. The volume of a session's memory is marked with its repository: another one under the same name is refused it. If the file cannot be read, the commands get no list, so no project.
 `CODE_GIT_TOKEN` may be a list, by project or by forge: `git_token` (`project.sh`) hands a container that one token only.
 First setup, in order: `docs/GETTING-STARTED.md`. Tested with a fake `claude` and a local repository; not yet with a real Docker and
 subscription.
@@ -860,7 +876,7 @@ something is at work.
 **Updates without a terminal** (Decision 89, 0.66.0). Off until the person runs `fleet-auto button` or `fleet-auto auto` as root.
 The master still cannot install anything: `POST /api/update` drops an empty file in its state directory, which a systemd path
 unit watches as root. `fleet-auto.sh` then runs `fleet-update.sh`: the latest published release, checksum verified, same
-transaction. Nothing is read from the request. An hourly timer looks for a new version, and in `auto` installs it when no
+transaction. Nothing is read from the request. An hourly timer (or `POST /api/update/check`, 0.73.0) looks for a new version, and in `auto` installs it when no
 mission runs and no agent is at work, a day after announcing it (Decision 90, 0.67.0). A version that failed, or that the person went back from, is only tried again on request.
 Root writes the outcome outside the state directory; `GET /api/update` serves it, bounded and cleaned (`src/update.rs`).
 The checksum comes with the release, which is not signed: whoever holds the GitHub account can publish. The day's notice answers
@@ -899,8 +915,10 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | GET | `/api/releases` | Running version and release notes. |
 | GET, POST | `/api/update` | The mode of updates without a terminal, the published version when newer, and how the last update went (scope `read`); asks the machine for the latest version, without any parameter (scope `approve`; refused when off, already asked or running, or while a mission runs). |
 | POST | `/api/update/hold` | Stops the version that `auto` announced from being installed by itself, without any parameter (scope `approve`; refused when nothing is planned). |
+| POST | `/api/update/check` | Looks for a new version now instead of within the hour, without any parameter (scope `approve`; refused while an update runs or less than five minutes after the last look). |
 | GET, POST | `/api/sessions` | The open code sessions, with their project, branch and address in the Claude app (scope `read`); opens one: `project`, and if wanted `name`, `branch` (where it starts), `task` (scope `message`). 400 with the command's own reason when refused. |
 | GET | `/api/sessions/projects` | The projects a session can be opened on, with their rules, those of a whole account included (scope `read`). |
+| GET, POST | `/api/sessions/repositories` | Every repository the git tokens reach: name, address, `state` (`open`, `closed`, `client`, `europe`, `listed`, `new`), `via`, `locked`; and the forges that did not answer. Sets one: `address`, `state`. Scope `approve` for both: clients' names are among them. |
 | POST | `/api/sessions/{id}/stop` | Ends an open session once its work is pushed (scope `message`). |
 | GET | `/api/models` | The master's models, its default model, and the catalogue of providers and models with their connection and activation state. Never a key. |
 | POST | `/api/providers/{id}/connect` | Tries a key (`key`) at the catalogue's address for the provider, then stores it. |
@@ -987,6 +1005,9 @@ asking for an update need `approve`; everything else needs `admin`.
 | 92 | A project may have a companion: one live session that stays open, keeps its conversation and notes, and is reached from the Claude app and from the assistant alike. | The person works on a project over days, by either way; a session that forgets everything each evening would not replace the one they keep open themselves. |
 | 93 | One Claude sign-in and one line for a whole account; open sessions by name, as many as asked, started and stopped by a person through the API without a model. | The person says "open a session on X" and nothing else: a setting, a token or a sign-in per project was what stood in the way. The price, a sign-in shared by sessions that could spoil it, is bounded by the list of hosts and by a check of whose account it is. |
 | 94 | The master's service is `talixio-fleet`, and `fleet-update` can be told which version, with which checksum. | It shared its name with another Talixio program's service, so one machine could not have both. A tool that manages a fleet of machines must be the only one to decide, and keep the way back and the wait for work in progress. |
+| 96 | A session that changed a page and opened no browser gets one more turn. | Told at the start, Claude Code still handed over a broken page and said that it had not opened it; a check is not forgotten. |
+| 97 | The repositories of the code sessions are chosen from the assistant, and kept apart from the operator's list. | A terminal should not be needed to open one. A person's choice adds lines and never edits the operator's: any line of theirs that refuses a repository wins, by its address, its number, its account or its token. |
+| 98 | The master tells the model inventory which public libraries it is made of. | A flaw is often published after a version was built; one list then shows what to update in every tool, and only the inventory asks the public base. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews
@@ -1042,6 +1063,8 @@ reviewer's.
 | 52 | Companions, replies typed into a live session, one git token per project or forge (by the author) | 8: 2 high, 4 medium, 2 low | 6 fixed by design and tested; 2 residual, stated in the pack's guide (notes a misled session wrote are read by the next one; the person's full sign-in stays in an open container for days) |
 | 53 | One Claude sign-in for every open session, a whole account in one line, sessions opened and stopped through the API (by the author, then reviewed by another session, which replayed the attacks) | 16: 4 high, 8 medium, 3 low, 1 info | 13 fixed and tested (whose sign-in it is, asked from Claude's server before and during a session, against an account noted out of the sessions' reach; a client's repository known by the forge's number for it; what was asked is never shown on a repository that is not private; four fixed commands, checked arguments, scopes); 3 residual, stated in the pack's guide (a misled session holds a sign-in that all the others share; a client's repository that nobody wrote down would be opened; package registries also take publications) |
 | 54 | The service renamed on an installed master, and `fleet-update --to`, `--sha256`, `--when-idle` (by the author, then reviewed by another session) | 7: 1 high, 4 medium, 2 low | fixed and tested (another program's unit is never stopped, removed or overwritten; never two masters, whenever the update stops; only the checksum asked for is installed; an older version is not installed this way; the person's own settings follow the service). Residual: a package older than 0.72.0 installed by hand over this one runs a second master until the next update or removal |
+| 55 | `POST /api/update/check` (by the author) | 3 low | fixed and tested: it goes through the hourly look, so it installs nothing more; five minutes apart, so that it uses up neither systemd's starts nor GitHub's questions; a date in the future does not close it |
+| 56 | The turn added for a page nobody opened (by the author) | 4: 1 medium, 2 low, 1 info | 3 bounded (root reads the changed files in its own copy, without running anything of the project; ten cleaned names; one turn per session); 1 noted (the browser's note is a hint, no right depends on it) |
 
 Findings knowingly left open:
 

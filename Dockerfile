@@ -19,6 +19,7 @@ COPY Cargo.toml Cargo.lock catalog.toml releases.toml ./
 COPY src src
 COPY packs packs
 COPY web/dist web/dist
+COPY web/package-lock.json web/
 RUN cargo build --release --locked \
  && strip target/release/talixio-agent \
  && mkdir -p /data/work && chown -R 65532:65532 /data && chmod -R 700 /data

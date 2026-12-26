@@ -37,7 +37,7 @@ Turned on once, as root on the master:
 
 | Command | What it does |
 |---|---|
-| `sudo fleet-auto button` | looks for a new version every hour; installs it when the button is pressed in the assistant (My agent team), or on `POST /api/update` |
+| `sudo fleet-auto button` | looks for a new version every hour, or at once with **Check now** in the assistant; installs it when the button is pressed in the assistant (My agent team), or on `POST /api/update` |
 | `sudo fleet-auto auto` | the same, and installs it by itself a day after announcing it, once no mission runs and no agent is at work |
 | `sudo fleet-auto off` | neither, as after the installation |
 | `sudo fleet-auto` | the mode, and how the last update went |

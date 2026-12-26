@@ -142,6 +142,12 @@ live_type() {
     say "a reply came from the agent board"
 }
 
+# live_doing: the last tool Claude Code started since it was written to, as its hook noted it; nothing before the first one
+live_doing() {
+    # a few seconds: a pipe put in its place must not hold back the checks around it
+    GIT_SECONDS=5 as_agent_bounded sh -c 'cd "$HOME/live" && [ -f doing ] && [ doing -nt asked ] && head -c 2000000 doing' > "$S/live-doing" 2>/dev/null || true
+}
+
 # live_look: what happened since the last look, in its order. False when the board asked to stop.
 live_look() {
     local asked answered first="" code
@@ -165,7 +171,8 @@ live_look() {
     fi
     if [ -n "$busy" ] && [ $((SECONDS - beat)) -ge "$LIVE_BEAT" ]; then
         beat=$SECONDS
-        [[ "$(board event PreToolUse)" != *" stop" ]] || return 1
+        live_doing
+        [[ "$(board event PreToolUse "$S/live-doing")" != *" stop" ]] || return 1
     fi
 }
 

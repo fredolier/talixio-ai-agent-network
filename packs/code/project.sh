@@ -23,9 +23,13 @@ branch_name() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] && [[ "$1" != *
 # keeps its rules whatever name it is asked by. Sets $project and $CODE_PROJECTS.
 find_project() {
     local entries entry found
-    case "${CODE_PROJECTS:-}" in *'/*'*) ;; *) return 0 ;; esac
+    LISTED_PROJECTS="${CODE_PROJECTS:-}"
+    case "${CODE_PROJECTS:-}" in *'/*'* | *'|chosen'*) ;; *) return 0 ;; esac
     IFS=';' read -r -a entries <<< "$CODE_PROJECTS"
-    for entry in ${entries[@]+"${entries[@]}"}; do [ "${entry%%=*}" != "$project" ] || return 0; done
+    for entry in ${entries[@]+"${entries[@]}"}; do
+        # one that a person chose is looked at again: a line written since may refuse it
+        [ "${entry%%=*}" != "$project" ] || [[ "$entry|" = *'|chosen|'* ]] || return 0
+    done
     found="$("$here/code-repos" "$project" 2>"$work/err")" || die "$(tail -n 1 "$work/err" | cut -c1-600 | plain)"
     project="${found%%=*}"; project_name "$project"
     CODE_PROJECTS="$found"
@@ -33,12 +37,23 @@ find_project() {
 
 # git_token: the token of this project alone. CODE_GIT_TOKEN is one token for every project, or a list
 # name=token;host=token: a project's own first, then its forge's. A forge never receives the token of another one.
-# After project_rules. Sets CODE_GIT_TOKEN.
+# After project_rules, whose rule token=<project> names the project whose token serves this one too: on the same forge only.
+# Sets CODE_GIT_TOKEN.
 git_token() {
     local project="$1" host entries entry own="" forges=""
     [ -n "${CODE_GIT_TOKEN:-}" ] || die "no git token was given to this command (CODE_GIT_TOKEN): this is for the operator"
     [[ "$CODE_GIT_TOKEN" = *=* ]] || return 0
     host="${url#https://}"; host="${host%%/*}"
+    if [ -n "$tokenof" ]; then
+        IFS=';' read -r -a entries <<< "${LISTED_PROJECTS:-${CODE_PROJECTS:-}}"
+        for entry in ${entries[@]+"${entries[@]}"}; do
+            [[ "$entry" != "$tokenof=https://$host/"* ]] || own=1
+        done
+        [ -n "$own" ] || die "project \"$project\" uses the token given for \"$tokenof\", which is no longer a project on $host: this is for the operator"
+        own=""; project="$tokenof"
+    elif [ -n "$chosen" ]; then
+        project=""   # a token given to an operator's project of that name is not for this one
+    fi
     IFS=';' read -r -a entries <<< "$CODE_GIT_TOKEN"
     for entry in ${entries[@]+"${entries[@]}"}; do
         case "${entry%%=*}" in "$project") own="${entry#*=}" ;; "$host") forges="${entry#*=}" ;; esac
@@ -55,8 +70,8 @@ small_file() {
 }
 
 # project_rules <project>: its address and its rules. Sets $url, $client, $europe, $worker, $ask, $ci, $projlive, $projmax,
-# $projpr, $projemail, $from (the branch its work starts from, empty: the default one), $companion and $forge; dies when the
-# list does not hold it.
+# $projpr, $projemail, $from (the branch its work starts from, empty: the default one), $companion, $tokenof, $chosen, $number and $forge; dies
+# when the list does not hold it, or when the person closed it.
 project_rules() {
     local project="$1" entries entry flags flag
     # the project's address: from the operator's list, never from the agent
@@ -68,7 +83,7 @@ project_rules() {
     [[ "$url" != *'/*'* ]] || die "\"$project\" opens a whole account: name one of its repositories"
     [ -n "$url" ] || die "no project \"$project\" in the operator's list (CODE_PROJECTS): ask your parent which projects exist (code-status lists them)"
     # the operator's rules for this project, after the address: name=https://…|client|client=claude|europe|worker|ask=N|max=N|pr=draft|gitlab|ci|email=…|base=…|companion
-    client=""; europe=0; ask=30; projmax=""; projpr=""; forge=""; projemail=""; ci=""; worker=""; from=""; companion=""
+    client=""; europe=0; ask=30; projmax=""; projpr=""; forge=""; projemail=""; ci=""; worker=""; from=""; companion=""; tokenof=""; chosen=""; number=""
     LIVE_IDLE=30; projlive=""   # a live session ends after so many minutes without a message, unless live=N says otherwise
     IFS='|' read -r -a flags <<< "$url"; url="${flags[0]}"
     for flag in ${flags[@]+"${flags[@]:1}"}; do
@@ -84,6 +99,11 @@ project_rules() {
             ask=off) ask=0 ;;                 # minutes a question of the session waits for an answer on the assistant's board
             ask=[1-9] | ask=[1-9][0-9] | ask=1[01][0-9] | ask=120) ask="${flag#ask=}" ;;
             europe) europe=1 ;;
+            # written by the master from what the person chose in the assistant (src/projects.rs)
+            closed) die "project \"$project\" is closed to sessions: a person opens it again in the assistant, with \"+ Git repository\"" ;;
+            chosen) chosen=1 ;;   # its line is that choice, not the operator's
+            token=*) tokenof="${flag#token=}"; project_name "$tokenof" ;;
+            id=*) [[ "${flag#id=}" =~ ^[0-9]{1,18}$ ]] || die "CODE_PROJECTS: \"$flag\" is not a repository's number: this is for the operator"; number="${flag#id=}" ;;
             max=[1-9] | max=1[0-6]) projmax="${flag#max=}" ;;
             pr=draft | pr=ready | pr=off) projpr="${flag#pr=}" ;;
             gitlab | github) forge="$flag" ;;
@@ -91,7 +111,7 @@ project_rules() {
             # who the commits are by: an address the forge knows ties them to that account (the name stays Talixio Fleet)
             email=*) [[ "${flag#email=}" =~ ^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}$ ]] && projemail="${flag#email=}" \
                      || die "CODE_PROJECTS: \"$flag\" is not an email address: this is for the operator" ;;
-            *) die "CODE_PROJECTS: \"$flag\" is not a project rule (client, client=claude, europe, live, live=N, worker, ask=N|off, max=N, pr=draft|ready|off, gitlab, ci, email=…, base=…, companion): this is for the operator" ;;
+            *) die "CODE_PROJECTS: \"$flag\" is not a project rule (client, client=claude, europe, live, live=N, worker, ask=N|off, max=N, pr=draft|ready|off, gitlab, ci, email=…, base=…, companion, closed): this is for the operator" ;;
         esac
     done
     [ -z "$companion" ] || projlive=0

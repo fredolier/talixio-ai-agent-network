@@ -197,6 +197,38 @@ fn without_an_answer_or_a_question_the_session_ends_by_itself() {
     }
 }
 
+/// Claude Code, told at the start to open a page it changes, ends without it: it is told again, once, by a turn of the same
+/// conversation. Not when it did open one, nor when no page is concerned.
+#[test]
+fn a_page_changed_and_not_opened_brings_one_more_turn() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    if !root_with_tools() {
+        return;
+    }
+    let change = |file: &str, text: &str| format!("mkdir -p \"$(dirname {file})\"; echo \"{text} $turn\" >> {file}; git add . && git commit -qm \"change $turn\"; ");
+    let browser = Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/page-browser");
+    let open = format!("sh {} --version >/dev/null 2>&1; ", browser.display());
+    let script = change("web/grid.js", "document.title = 'x' //");
+    for (work, turns) in [
+        (script.clone(), 2),
+        (change("web/a.css", "p {} /**/"), 2),
+        (format!("{script}{open}"), 1),
+        (change("tests/grid.js", "document.title = 'x' //"), 1),
+        (change("lib/sum.js", "exports.sum = 1 //"), 1),
+        (format!("{script}asks=1; "), 1),
+    ] {
+        let end = if work.contains("asks=1") { "answer 0.10 'QUESTION: red or blue?'" } else { "answer 0.10 \"Done $turn.\"" };
+        let s = Session::new(silent_board(), &format!("{work}{end}\n"));
+        let printed = s.go();
+        assert_eq!(s.home("turns"), format!("{turns}\n"), "{work}: {printed}");
+        assert_eq!(s.commits().lines().count(), turns + 1, "every turn's work is pushed: {printed}");
+        if turns == 2 {
+            assert!(s.home("prompt-2").contains("no browser was started") && s.home("prompt-2").contains("web/"), "{}", s.home("prompt-2"));
+            assert!(s.home("args-2").contains(CONVERSATION) && printed.contains("Done 2."), "{printed}");
+        }
+    }
+}
+
 #[test]
 fn a_stop_asked_on_the_board_ends_the_work_and_keeps_what_was_done() {
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());

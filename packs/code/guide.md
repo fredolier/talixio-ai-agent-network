@@ -34,6 +34,8 @@ with the model you give it, without Claude Code ("An agent that codes itself", b
   what holds it. Chromium calls its maker when it starts: with the list, that shows as refused. The image takes about 1.6 GB on the sessions machine.
 - `postgres-start <database>…` starts a PostgreSQL 15 inside the container, without a password, that nothing outside reaches, and
   prints its address: for a project whose tests need a database. It is empty at each new container: the project's migrations fill it.
+- A session that changed a page and never started the browser is sent back once to open it, after its work was pushed. It
+  costs one more turn; not in a live session.
 - Claude Code runs at a pinned version (the pack's Dockerfile), with managed settings it cannot
   change (no `git push`, no remote changes, no reading of the session's private files).
 
@@ -164,6 +166,12 @@ Every repository that the git token of that forge can write to is then a project
 A project that has its own line keeps that line's rules, `client` first of all: write the clients' repositories down. That
 line holds when the forge gives the repository a new name; if the forge no longer shows a repository whose line says `client` or `europe`, nothing opens until you correct the line. `worker` is
 refused on a whole account. A GitLab group or account is opened the same way (`https://gitlab.com/<group>/*`).
+
+**Repository by repository, from the assistant**: Pilotage → Agents, "+ Git repository" lists every repository your git tokens reach,
+GitHub and GitLab, and opens, closes or marks as a client's the one you choose. Nothing to write here: the master keeps those choices apart, and
+running `fleet-secrets.sh` again does not lose them. A line above marked `client` or `europe` is only changed here. A personal GitLab token given for one project
+shows every repository of that account; opening one uses that token for it too. A repository that is missing from the list is one no
+token reaches: add its forge to `CODE_GIT_TOKEN` (`gitlab.example.org=<token>`), here, never in a conversation.
 
 **Then, by asking**: "open a session on cards", "another one on cards, for the export, from the branch develop", "which
 sessions are open?", "stop the export one". The assistant asks the master directly, without a model in between
