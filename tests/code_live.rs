@@ -417,7 +417,7 @@ fn a_companion_talks_on_the_board_and_in_the_app_and_takes_up_its_conversation_l
     let s = Session::new(
         true,
         &format!(
-            "{TALKS}prompt brief; save first; mkdir -p \"$talks/memory\"; echo talk > \"$talks/{TALK}.jsonl\"; echo other > \"$talks/other.jsonl\"; echo note > \"$talks/memory/MEMORY.md\"; echo evil > \"$talks/memory/run.sh\"; ln -s /etc/passwd \"$talks/memory/link.md\"\n\
+            "{TALKS}git remote -v > \"$HOME/remotes\"; prompt brief; save first; mkdir -p \"$talks/memory\"; echo talk > \"$talks/{TALK}.jsonl\"; echo other > \"$talks/other.jsonl\"; echo note > \"$talks/memory/MEMORY.md\"; echo evil > \"$talks/memory/run.sh\"; ln -s /etc/passwd \"$talks/memory/link.md\"\n\
              git log --format=%s refs/forge/main > \"$HOME/forge\"\nanswer 'First done.\\nQUESTION: red or blue?'; typed\nprompt ignored; save second; answer 'Blue it is.'; sleep 3\n\
              prompt 'and from the app'; answer 'Seen.'; sleep 3; exit 0\n"
         ),
@@ -429,6 +429,9 @@ fn a_companion_talks_on_the_board_and_in_the_app_and_takes_up_its_conversation_l
     assert!(ok && !printed.contains("secret-"), "{printed}");
     assert_eq!(s.git(&["log", "--format=%s", "fleet/companion"]), "add second\nadd first\nrelease work\ninit\n", "{printed}");
     assert_eq!(s.home("forge"), "init\n");
+    // it is told that its work leaves by itself, sees how the last push went, and finds no token in its remotes
+    assert!(s.home("args").contains("On your branch you decide") && s.home("live/pushed").starts_with("pushed to fleet/companion"), "{}", s.home("live/pushed"));
+    assert!(!s.home("remotes").contains("secret"), "{}", s.home("remotes"));
     assert!(!s.home("args").contains("--resume") && s.home("args").contains("You are the companion"), "{}", s.home("args"));
     assert!(std::fs::read_to_string(s.dir.join("managed.json")).unwrap().contains("365"));
 

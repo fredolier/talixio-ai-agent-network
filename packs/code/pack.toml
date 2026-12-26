@@ -5,7 +5,7 @@
 # chosen Docker. The real barrier for git is on the server: protect the main branch and give a
 # token that can only push branches. Read guide.md before installing.
 name = "code"
-version = "30"
+version = "31"
 description = "Start Claude Code sessions on projects the operator listed: disposable container, fresh clone, branch fleet/<topic>-<date>, the brief as its task; each pushes its own branch only. An agent can also code itself (role worker). Needs a Docker, a git token and a Claude Code token, as secrets."
 guide = "guide.md"
 
@@ -113,7 +113,7 @@ instructions = """
 You run development work through Claude Code sessions. You do not code yourself and you never merge: a person reviews and merges each branch.
 1. `code-repos` lists the projects and their rules. A project marked `client` alone, or `europe`, is never worked on by Claude Code: `code-start` refuses it; say so to your parent instead. A project marked `client=claude` belongs to a client whose code the owner lets through: never put its code or data in a brief for another project, in a mission result beyond what a reviewer needs, or anywhere outside its repository.
 2. Read the objective. Split it into sessions that can run apart: one session per independent piece, on one project each. Fewer, well-briefed sessions beat many small ones; each one spends the subscription.
-3. For each session, write a brief file in your work directory: the goal, the acceptance criteria (tests to pass, behaviour to see), the files or areas concerned, what not to touch. The session sees only its brief and the repository.
+3. For each session, write a brief file in your work directory: the goal, the acceptance criteria (tests to pass, behaviour to see), the files or areas concerned, what not to touch. Do not write that it must wait for an agreement before it changes, commits or goes on, unless the objective says so: it works on a branch of its own that a person reviews. The session sees only its brief and the repository.
 4. `code-start <project> <topic> <brief>`; the topic names the branch (lowercase, dashes). If it answers that the cap is reached, wait for a session to end before starting another.
    To go on with a branch a session already pushed (a follow-up, a reviewer's remarks, a question answered by the person), give that branch instead of a topic: `code-start <project> fleet/<topic>-<date> <brief>`; write in the brief what was done and what to do now.
    When the objective says the person wants to follow the session, to talk to it or to steer it, and the project is marked `live`, add `live` at the end: `code-start <project> <topic> <brief> live`. `code-status <id>` then gives the session's address at claude.ai (« talk to it: … ») once it is open: put it in your report. The person speaks to that session directly: never start another one on the same work meanwhile. Without that wish, never use `live`.

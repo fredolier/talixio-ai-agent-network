@@ -60,7 +60,11 @@ with the model you give it, without Claude Code ("An agent that codes itself", b
 - A session that changed a page and never started the browser is sent back once to open it, after its work was pushed. It
   costs one more turn; not in a live session.
 - Claude Code runs at a pinned version (the pack's Dockerfile), with managed settings it cannot
-  change (no `git push`, no remote changes, no reading of the session's private files).
+  change (no `git push`, no change of remotes, no reading of the session's private files). `git push` is closed because the session
+  pushes the branch itself: nothing is refused to you by it.
+- An open session decides by itself on its branch: it changes, tests, commits and goes on, and its branch and draft pull request leave after each
+  answer. It asks when the answer changes what you want, cannot be undone or reaches beyond its branch. To hold one tighter, say so in its
+  brief or in a message ("show me before you commit"); to loosen it, say that too: your last word counts.
 
 ## Set it up
 

@@ -7,6 +7,24 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.83.0"
+date = "2026-12-26"
+title = "Des sessions ouvertes qui demandent moins"
+summary = "Une session ouverte décide seule sur sa branche : elle modifie, teste, commite et continue sans demander un accord."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Une session ouverte ne pose une question que si la réponse change ce que tu veux, si l'action ne se défait pas ou si elle sort de sa branche. Fusionner, publier et déployer restent à toi. Pour la tenir plus serrée, dis-le dans sa consigne ou dans un message."
+
+[[release.changes]]
+kind = "correction"
+text = "Une session ne présente plus « git push » comme un refus : sa branche part toute seule après chaque réponse, et elle sait maintenant si l'envoi a réussi et où est sa pull request."
+
+[[release.changes]]
+kind = "attention"
+text = "L'image des sessions est reconstruite à la mise à jour (paquet `code` v31). Une session dont la consigne dit d'attendre ton accord attend toujours : dis-lui que ce n'est plus nécessaire."
+
+[[release]]
 version = "0.82.0"
 date = "2026-12-26"
 title = "Les sessions ouvertes se mettent à jour la nuit"
