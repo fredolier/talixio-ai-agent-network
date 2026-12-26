@@ -33,7 +33,7 @@ two="$(fleet code-start e2e two "$dir/brief.md" live)"; want "branch fleet/two, 
 one="$(id_of "$one")"; two="$(id_of "$two")"
 answered "$one"; answered "$two"
 # code nobody trusts, run apart from an open session: it compiles and runs Rust, and reaches neither the sign-in nor the network
-apart="$(docker exec --user 65532:65532 --env HOME=/home/agent "talixio-code-$one" bash -c '
+apart="$(docker exec --user 65532:65532 --env HOME=/home/agent --env RUSTUP_HOME=/usr/local/rustup "talixio-code-$one" bash -c '
     mkdir /tmp/suspect && cd /tmp/suspect && cargo init -q --lib --name suspect
     printf "%s\n" "id -u" "cargo test -q" "cat /home/agent/.signin/claude/.credentials.json && echo SIGN-IN-READ || echo sign-in closed" \
         "touch /tmp/planted && echo SHARED-WRITTEN || echo shared closed" \
