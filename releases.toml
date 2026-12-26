@@ -7,6 +7,46 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.79.0"
+date = "2026-12-26"
+title = "La flotte se met à jour la nuit, ou d'un bouton dans sa page"
+summary = "Une version annoncée s'installe la nuit suivante, et cette page a maintenant son bouton « Mettre à jour maintenant »."
+
+[[release.changes]]
+kind = "nouveau"
+text = "En haut de cette page : la version installée, celle qui est prête, quand elle s'installera, et trois boutons : mettre à jour maintenant, ne pas l'installer, vérifier maintenant. Le menu signale une version prête."
+
+[[release.changes]]
+kind = "amélioration"
+text = "En mode automatique, une version s'installe à 3 h du matin, dès que rien ne tourne. Publier plusieurs versions dans la journée ne fait plus repartir l'attente à zéro."
+
+[[release.changes]]
+kind = "attention"
+text = "Le préavis passe d'un jour à huit heures au moins : une version vue après 19 h attend la nuit d'après. Pour garder un jour entier, écrire `FLEET_NOTICE_S=86400` dans `/root/fleet-setup/update.env`."
+
+[[release]]
+version = "0.78.0"
+date = "2026-12-26"
+title = "Les agents relisent moins de texte"
+summary = "Une longue conversation est allégée deux fois plus tôt : chaque appel au modèle renvoie moins de texte. Le gain est estimé par le calcul, pas encore mesuré avec un vrai modèle."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Les vieux résultats d'outils sont coupés dès la moitié de `context_tokens`, quand cela libère assez de place, en commençant par ceux qu'un appel plus récent a remplacés. Le début et la fin de chacun restent."
+
+[[release.changes]]
+kind = "correction"
+text = "La taille d'une conversation compte maintenant le raisonnement que certains modèles renvoient. Il partait à chaque appel sans être compté, et l'allègement pouvait ne jamais se déclencher."
+
+[[release.changes]]
+kind = "amélioration"
+text = "`code-try` montre les 4 000 derniers octets d'un script qui réussit, au lieu de 20 000. Un script qui échoue en montre toujours 20 000."
+
+[[release.changes]]
+kind = "attention"
+text = "L'image des sessions est reconstruite à la mise à jour (paquet `code` v27). Pour retrouver l'ancien comportement, doubler `context_tokens` dans `[harness]`, sauf pour un modèle dont la fenêtre est de 128 000 jetons."
+
+[[release]]
 version = "0.77.0"
 date = "2026-12-25"
 title = "Les jetons git se donnent depuis l'assistant"

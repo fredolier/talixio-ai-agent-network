@@ -1,4 +1,5 @@
 import { PageHeader, Rich } from '@/components/bits'
+import { UpdatePanel } from '@/components/update'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { day } from '@/lib/format'
@@ -31,6 +32,7 @@ export function ReleasesView({ cluster }: { cluster: Cluster }) {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader eyebrow={t('Settings · What’s new')} title={t('What changed')} lead={data ? t('Version after version. The master runs v{version}.', { version: data.version }) : undefined} />
+      <UpdatePanel cluster={cluster} />
       {!data ? (
         <Skeleton className="h-60 max-w-3xl rounded-lg" />
       ) : (

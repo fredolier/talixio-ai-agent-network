@@ -3,6 +3,7 @@
 # anything; git and the project's own code run on them as the account without rights, like in a session.
 LISTED=300               # files shown after a take
 SHOWN=20000              # bytes shown of what a try printed: its end
+SHOWN_SUCCESS=4000       # the same once it succeeded: an agent sends all it was shown again at each of its calls
 
 # lay_tree: the agent's files into $W, written by the account without rights. Dated now (--touch): with the date of the copy,
 # a file changed without a change of size could look to git like the one it replaces, and would not be sent.
@@ -25,7 +26,7 @@ $links}"
 }
 
 worker_try() {
-    local code=0 limit=$((minutes * ${TALIXIO_CODE_MINUTE:-60})) started tailer
+    local code=0 limit=$((minutes * ${TALIXIO_CODE_MINUTE:-60})) shown=$SHOWN started tailer
     mkdir -p "$W" "$O"; chown "$AGENT_UID:$AGENT_UID" "$W" "$O"
     lay_tree || { result failed "the files could not be laid out"; return 1; }
     as_agent sh -c 'cat > "$1"' _ "$O/try.sh" < "$S/brief.md"
@@ -43,8 +44,9 @@ worker_try() {
     [ "$left" -eq 0 ] || kill "$tailer" 2>/dev/null
     wait "$tailer"
     [ "$code" -ne 124 ] || echo "stopped after $minutes minutes" >> "$S/try.out"
-    result "the script ended with status $code$([ "$code" -eq 0 ] && echo ' (success)' || echo ' (failure)')" "--- what it printed$([ "$(stat -c %s "$S/try.out")" -le "$SHOWN" ] || echo ' (the end)') ---
-$(tail -c "$SHOWN" "$S/try.out")"
+    [ "$code" -ne 0 ] || shown=$SHOWN_SUCCESS
+    result "the script ended with status $code$([ "$code" -eq 0 ] && echo ' (success)' || echo ' (failure)')" "--- what it printed$([ "$(stat -c %s "$S/try.out")" -le "$shown" ] || echo ' (the end)') ---
+$(tail -c "$shown" "$S/try.out")"
 }
 
 worker_send() {

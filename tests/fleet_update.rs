@@ -25,7 +25,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if "/assets/" in self.path: return self.file(open(f"{root}/assets/" + self.path.rsplit("/", 1)[1], "rb").read())
         if not os.path.exists(f"{root}/published"): return self.say(502, {})
         if self.path.endswith("/latest"): return self.say(200, {"tag_name": "v" + open(f"{root}/published").read().strip()})
-        self.say(200, {"assets": [{"name": n, "url": f"{base}assets/{n}"} for n in os.listdir(f"{root}/assets")]})
+        if os.path.exists(f"{root}/no-tags"): return self.say(502, {})   # one version cannot be read, the latest one can
+        self.say(200, {"prerelease": os.path.exists(f"{root}/prerelease"), "assets": [{"name": n, "url": f"{base}assets/{n}"} for n in os.listdir(f"{root}/assets")]})
     def do_GET(self):
         if self.path.startswith("/repos/"): return self.github()
         up = os.path.exists(f"{root}/up")
@@ -173,6 +174,7 @@ impl World {
             .env("FLEET_GITHUB_API", format!("http://127.0.0.1:{}", self.port))
             .env("TALIXIO_REPO", "o/r")
             .env("FLEET_NOTICE_S", if self.path("notice").exists() { self.read("notice") } else { "0".into() })
+            .env("TZ", "Europe/Paris")
             .env("FLEET_WAIT", "2")
             .env("FLEET_RETRY", "0");
         command
@@ -548,6 +550,74 @@ fn a_file_replaced_after_the_announcement_is_not_installed() {
     assert!(s["planned_at"].as_u64().unwrap() > 86400 * 1000 * 1000 && w.read("setup/update-announced").contains(other) && w.installed("1.0.0"), "{s}");
 }
 
+/// 25 and 26 December 2026: six versions in a day, each started the wait again and none was installed.
+#[test]
+fn a_newer_version_does_not_start_the_wait_again() {
+    let w = World::new();
+    write(&w.path("notice"), "86400", 0o644);
+    w.auto("auto");
+    w.turn();
+    let since = |at: u64| write(&w.path("setup/update-announced"), &format!("2.0.0 {PACKAGE_SHA256} {at}\n"), 0o600);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    since(now - 3600);
+    write(&w.path("published"), "2.0.1\n", 0o644);
+    write(&w.path("assets/SHA256SUMS"), &format!("{PACKAGE_SHA256}  talixio-fleet_2.0.0_amd64.deb\n{PACKAGE_SHA256}  talixio-fleet_2.0.1_amd64.deb\n"), 0o644);
+    let s = w.turn();
+    assert!(s["available"] == "2.0.1" && s["planned"] == "2.0.0" && s["planned_at"] == (now - 3600 + 86400) * 1000 && w.installed("1.0.0"), "{s}");
+    // an answer that does not come does not make it lose its night; turned into a pre-release, it is withdrawn
+    write(&w.path("no-tags"), "", 0o644);
+    let s = w.turn();
+    assert!(s["planned"] == "2.0.0" && s["planned_at"] == (now - 3600 + 86400) * 1000 && s["check_error"] != "", "{s}");
+    std::fs::remove_file(w.path("no-tags")).unwrap();
+    write(&w.path("prerelease"), "", 0o644);
+    since(now - 86401);
+    let s = w.turn();
+    assert!(s["planned_at"] == 0 && w.installed("1.0.0"), "{s}");
+    std::fs::remove_file(w.path("prerelease")).unwrap();
+    since(now - 86401);
+    let s = w.turn();
+    assert!(s["state"] == "updated" && s["to"] == "2.0.0" && w.installed("2.0.0"), "{s}{}", w.read("setup/auto.log"));
+    // then the newer one has its own wait
+    let s = w.turn();
+    assert!(s["planned"] == "2.0.1" && s["planned_at"].as_u64().unwrap() >= (now + 86400) * 1000 && w.installed("2.0.0"), "{s}");
+    // the one put aside does not come back in the place of a newer one, nor the newer one with it
+    write(&w.path("home/.talixio/update-hold"), "", 0o600);
+    let s = w.turn();
+    assert!(s["state"] == "held" && s["to"] == "2.0.1" && s["planned_at"] == 0, "{s}");
+}
+
+/// Without a wait of its own, « auto » installs at night what was announced at least eight hours before.
+#[test]
+fn it_installs_at_night_what_the_person_had_time_to_see() {
+    let w = World::new();
+    write(&w.path("notice"), "", 0o644);
+    let script = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/setup/fleet-auto.sh")).unwrap();
+    let due = &script[script.find("due() {").unwrap()..];
+    let due = &due[..due.find("\n}\n").unwrap() + 3];
+    let set: String = script.lines().filter(|l| l.starts_with("NIGHT=") || l.starts_with("LEAST_S=")).map(|l| format!("{l}\n")).collect();
+    for (seen, installed) in [
+        ("2026-12-26 07:31", "2026-12-27 03:00"),
+        ("2026-12-26 19:00", "2026-12-27 03:00"),
+        ("2026-12-26 19:01", "2026-12-28 03:00"),
+        ("2026-12-27 01:00", "2026-12-28 03:00"),
+        ("2026-12-31 23:00", "2027-01-02 03:00"),
+        // the clocks move that night
+        ("2027-03-27 12:00", "2027-03-28 03:00"),
+        ("2027-10-30 12:00", "2027-10-31 03:00"),
+    ] {
+        let code = format!("set -eu\nNOTICE_S=\n{set}{due}date -d \"@$(due \"$(date -d '{seen}' +%s)\")\" '+%F %H:%M'");
+        let out = Command::new("bash").args(["-c", &code]).env("TZ", "Europe/Paris").output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), installed, "{seen}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+    // two versions that would go in the same night: the newer one takes the place; nothing is installed at once
+    w.auto("auto");
+    let first = w.turn();
+    assert!(first["planned"] == "2.0.0" && w.installed("1.0.0"), "{first}");
+    write(&w.path("published"), "2.0.1\n", 0o644);
+    write(&w.path("assets/SHA256SUMS"), &format!("{PACKAGE_SHA256}  talixio-fleet_2.0.0_amd64.deb\n{PACKAGE_SHA256}  talixio-fleet_2.0.1_amd64.deb\n"), 0o644);
+    assert!(w.turn()["planned"] == "2.0.1" && w.installed("1.0.0"));
+}
+
 /// Replays the review of PR 51: seen for an hour, withdrawn, back a day later.
 #[test]
 fn a_version_withdrawn_then_back_is_announced_again() {
@@ -561,14 +631,16 @@ fn a_version_withdrawn_then_back_is_announced_again() {
     assert_eq!(w.turn()["planned_at"], 0);
     write(&w.path("published"), "2.0.0\n", 0o644);
     assert!(w.turn()["planned_at"].as_u64().unwrap() > 86400 * 1000 * 1000 && w.installed("1.0.0"));
-    // the same behind another version, whose checksums cannot be read: what was on the screen was that one
+    // the same behind another version, once its own checksums cannot be read any more: it was withdrawn
     long_ago();
+    let sums = w.read("assets/SHA256SUMS");
+    std::fs::remove_file(w.path("assets/SHA256SUMS")).unwrap();
     write(&w.path("published"), "2.0.1\n", 0o644);
     assert_eq!(w.turn()["planned_at"], 0);
+    write(&w.path("assets/SHA256SUMS"), &sums, 0o644);
     write(&w.path("published"), "2.0.0\n", 0o644);
     assert!(w.turn()["planned_at"].as_u64().unwrap() > 86400 * 1000 * 1000 && w.installed("1.0.0"));
     // its checksums cannot be read: it stays announced, and can be stopped
-    let sums = w.read("assets/SHA256SUMS");
     std::fs::remove_file(w.path("assets/SHA256SUMS")).unwrap();
     let s = w.turn();
     assert!(s["planned_at"].as_u64().unwrap() > 0 && s["check_error"] != "", "{s}");

@@ -230,10 +230,11 @@ rm /root/fleet-setup/update-refused
 systemctl start talixio-fleet-update.service || true
 on_version "$now" "while the version is only announced"
 planned() { api https://127.0.0.1:7700/api/update | python3 -c 'import json,sys; print(json.load(sys.stdin)["planned_at"] or 0)'; }
-[ "$(planned)" -gt $(( ($(date +%s) + 80000) * 1000 )) ] || die "no day's notice: $(cat /var/lib/talixio-fleet/update.json)"
+due=$(( $(planned) / 1000 ))
+[ "$due" -ge $(($(date +%s) + 28000)) ] && [ "$(date -d "@$due" +%H:%M)" = 03:00 ] || die "not announced for the night after: $(cat /var/lib/talixio-fleet/update.json)"
 api -X POST https://127.0.0.1:7700/api/update/hold >/dev/null || die "the version announced could not be stopped"
 until_last "99.0.0 held" 60
-# the day has passed: stopped, it stays so; not stopped, it is installed
+# the wait is over: stopped, it stays so; not stopped, it is installed
 echo 'FLEET_NOTICE_S=0' >> /root/fleet-setup/update.env
 systemctl start talixio-fleet-update.service || true
 on_version "$now" "after it was stopped from the API"

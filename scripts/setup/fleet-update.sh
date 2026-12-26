@@ -366,7 +366,8 @@ from_package() {   # called by the package's postinst
 
 # --- the package of the latest release, read through GitHub's API
 
-# release latest | release get <version> <file> <folder>. The token, if any, goes to api.github.com only: the storage the API redirects to is
+# release latest | release offered <version> | release get <version> <file> <folder>. « offered » leaves with 4 when that version was
+# withdrawn: no release any more, turned into a draft or a pre-release, or without its checksums. The token, if any, goes to api.github.com only: the storage the API redirects to is
 # asked without it.
 release() {
     python3 -I - "$REPO" "$@" <<'PY'
@@ -390,12 +391,18 @@ def ask(url, accept):
     except urllib.error.HTTPError as e:
         if e.code in (301, 302, 303, 307, 308) and e.headers.get("Location", "").startswith("https://"):
             return urllib.request.urlopen(urllib.request.Request(e.headers["Location"], headers={"User-Agent": "fleet-update"}), timeout=60)
+        if e.code == 404 and what == "offered":
+            sys.exit(4)
         sys.exit(f"GitHub answered {e.code}")
     except OSError as e:
         sys.exit(f"GitHub cannot be reached: {e}")
 
 if what == "latest":
     print(json.load(ask(api + "releases/latest", "application/vnd.github+json"))["tag_name"].lstrip("v"))
+elif what == "offered":
+    got = json.load(ask(f"{api}releases/tags/v{rest[0]}", "application/vnd.github+json"))
+    if got.get("draft") or got.get("prerelease") or not any(a["name"] == "SHA256SUMS" for a in got["assets"]):
+        sys.exit(4)
 else:
     version, name, folder = rest
     assets = json.load(ask(f"{api}releases/tags/v{version}", "application/vnd.github+json"))["assets"]
@@ -424,7 +431,7 @@ main() {
         case "$1" in
             --check) mode=check ;;
             --latest) mode=latest ;;   # the published version alone, for fleet-auto.sh
-            --sum) mode=sum ;;         # with --to: the published checksum of that version's package, for fleet-auto.sh
+            --sum) mode=sum ;;         # with --to: the published checksum of that version's package, for fleet-auto.sh; leaves with 4 when it was withdrawn
             --to) only="${2:-}"; [ -n "$only" ] || die "--to: which version?"; shift ;;
             --sha256)
                 [[ "${2:-}" =~ ^[0-9a-f]{64}$ ]] || die "--sha256: 64 hexadecimal digits, in lower case"
@@ -470,6 +477,7 @@ main() {
         dir="$(mktemp -d /var/tmp/talixio-fleet.XXXXXXXX)"
         # shellcheck disable=SC2064
         trap "rm -rf '$dir'" EXIT
+        release offered "$want" || { [ $? != 4 ] || { echo "release $want was withdrawn" >&2; exit 4; }; die "release $want could not be read"; }
         release get "$want" SHA256SUMS "$dir" || die "the checksums of $want were not downloaded"
         published_sum "$dir" "$want" || die "release $want has no checksum for this machine's package"
         exit 0

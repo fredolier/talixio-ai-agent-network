@@ -190,7 +190,9 @@ function Shell({ cluster, logout, theme }: { cluster: Cluster; logout: () => voi
               <item.icon className="size-4" />
               {t(item.label)}
               {item.id === 'agents' && working > 0 && <span className="num ml-auto inline-flex items-center gap-1.5 text-xs"><span className="live-dot size-1.5 rounded-full bg-st-working" />{working}</span>}
-              {item.id === 'nouveautes' && cluster.releases && <span className="num ml-auto text-xs text-muted-foreground">v{cluster.releases.version}</span>}
+              {item.id === 'nouveautes' && (cluster.update?.available
+                ? <span className="num ml-auto inline-flex items-center gap-1.5 text-xs" title={t('A new version is out')}><span className="size-1.5 rounded-full bg-signal" aria-hidden />v{cluster.update.available}</span>
+                : cluster.releases && <span className="num ml-auto text-xs text-muted-foreground">v{cluster.releases.version}</span>)}
             </button>
           ))}
         </div>

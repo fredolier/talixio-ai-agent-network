@@ -33,7 +33,9 @@ struct Outcome {
     available: String,
     checked_at: u64,
     check_error: String,
-    /// When mode « auto » installs the version it announced; 0 when nothing is planned.
+    /// The version mode « auto » announced: the latest one, or one before it that keeps its night. Empty from a script before 0.79.0.
+    planned: String,
+    /// When it installs it; 0 when nothing is planned.
     planned_at: u64,
     state: String,
     from: String,
@@ -52,6 +54,12 @@ impl Outcome {
 
     fn running(&self) -> bool {
         self.state == "running"
+    }
+
+    /// The version that will be installed by itself, if one is coming.
+    fn coming(&self) -> Option<&str> {
+        let version = if self.planned.is_empty() { &self.available } else { &self.planned };
+        (self.planned_at > 0 && self.mode == "auto" && newer(version, VERSION)).then_some(version)
     }
 
     /// A moment in the future is not believed: it would close the button for good.
@@ -102,7 +110,8 @@ pub fn view(node: &Node) -> Value {
         "holding": asked(node, HOLD),
         "checking": asked(node, CHECK),
         "can_check": !s.running() && !asked(node, CHECK) && !s.just_checked(crate::now_ms()),
-        "planned_at": if s.planned_at > 0 && s.mode == "auto" && newer(&s.available, VERSION) { json!(s.planned_at) } else { Value::Null },
+        "planned": s.coming(),
+        "planned_at": s.coming().map(|_| s.planned_at),
         "last": if s.state.is_empty() { Value::Null } else {
             json!({ "state": short(&s.state), "from": short(&s.from), "to": short(&s.to), "at": s.at, "detail": crate::clean(&s.detail, 400, false) })
         },
@@ -131,7 +140,7 @@ pub fn hold(node: &Node, who: &str) -> Result<Value, String> {
         return Err("the update has already begun".into());
     }
     drop_request(node, HOLD)?;
-    node.emit("input", format!("update {} stopped by {who}", crate::clean(&status.available, 40, false)));
+    node.emit("input", format!("update {} stopped by {who}", crate::clean(status.coming().unwrap_or(&status.available), 40, false)));
     Ok(json!({ "holding": true }))
 }
 

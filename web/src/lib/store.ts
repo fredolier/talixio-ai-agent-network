@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { t } from './i18n'
 import { api, forgetToken, keepToken, savedToken, Unauthorized } from './api'
-import type { ActivityEvent, Agent, CatalogueData, InstalledRole, ModelsData, Release, RoleEntry } from './types'
+import type { ActivityEvent, Agent, CatalogueData, InstalledRole, ModelsData, Release, RoleEntry, UpdateState } from './types'
 
 const KEPT = 5000
 /** The provider being authorized in the browser, for the time of the round trip. */
@@ -18,6 +18,8 @@ export interface Cluster {
   /** Installed packs, destinations and the shelf; `null` until read (or on an older master). */
   catalogue: CatalogueData | null
   releases: { version: string; releases: Release[] } | null
+  /** The master's own update; `null` until read. */
+  update: UpdateState | null
   refresh: () => void
   /** What came back from an authorization in the browser. */
   notice: string | null
@@ -41,6 +43,7 @@ export function useCluster() {
   const [installedRoles, setInstalledRoles] = useState<InstalledRole[]>([])
   const [catalogue, setCatalogue] = useState<CatalogueData | null>(null)
   const [releases, setReleases] = useState<Cluster['releases']>(null)
+  const [update, setUpdate] = useState<UpdateState | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const after = useRef(0)
   const busy = useRef(false)
@@ -56,6 +59,11 @@ export function useCluster() {
     setLoginError(message ?? null)
   }, [])
 
+  // a master being updated does not answer: the last state stays on the screen
+  const readUpdate = useCallback(async () => {
+    if (token) await api<UpdateState>(token, '/api/update').then(setUpdate).catch(() => {})
+  }, [token])
+
   const refresh = useCallback(async () => {
     if (!token || busy.current || document.hidden) return
     busy.current = true
@@ -70,8 +78,9 @@ export function useCluster() {
         after.current = log.events[log.events.length - 1].id
         setEvents((old) => [...old, ...log.events].slice(-KEPT))
       }
-      // the role directory changes little: one read out of six
+      // the role directory and the update change little: one read out of six
       if (round.current++ % 6 === 0) {
+        readUpdate()
         api<{ roles: RoleEntry[]; installed?: InstalledRole[] }>(token, '/api/roles')
           .then((r) => {
             setRoles(r.roles)
@@ -86,7 +95,7 @@ export function useCluster() {
     } finally {
       busy.current = false
     }
-  }, [token, logout])
+  }, [token, logout, readUpdate])
 
   useEffect(() => {
     if (!token) return
@@ -140,6 +149,7 @@ export function useCluster() {
           installedRoles,
           catalogue,
           releases,
+          update,
           refresh,
           notice,
           change: async <T,>(path: string, body: unknown) => {
@@ -148,6 +158,7 @@ export function useCluster() {
               return await api<T>(token, path, body)
             } finally {
               api<Cluster['models']>(token, '/api/models').then(setModels).catch(() => {})
+              await readUpdate()
               refresh()
             }
           },
