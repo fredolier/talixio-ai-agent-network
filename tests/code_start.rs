@@ -27,7 +27,7 @@ case "$1" in
   create) echo 0123456789abcdef ;;
   cp) cp -r "${{2%/.}}/." {copied}/ ;;
   inspect) [ -f {state} ] || exit 1; n=$(wc -l < {calls_inspect} 2>/dev/null || echo 0); echo x >> {calls_inspect}; sed -n "$((n+1))p" {state} | grep . || tail -n 1 {state} ;;
-  logs) echo "last line" ;;
+  logs) cat {logs} 2>/dev/null || echo "last line" ;;
   build) cp -r "${{@: -1}}" {built} ;;
   *) ;;
 esac
@@ -47,6 +47,7 @@ esac
         holder = dir.join("holder").display(),
         open = dir.join("open").display(),
         live = dir.join("live-running").display(),
+        logs = dir.join("logs").display(),
         built = dir.join("built").display()
     );
     std::fs::create_dir_all(dir.join("bin")).unwrap();
@@ -250,7 +251,12 @@ fn a_live_session_needs_the_owners_mark_and_their_sign_in_and_always_has_a_list_
 }
 
 fn wait(dir: &Path, id: &str) -> (bool, String) {
-    let out = Command::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/code-wait"))
+    about("code-wait", dir, id)
+}
+
+/// A command that takes a session's id.
+fn about(command: &str, dir: &Path, id: &str) -> (bool, String) {
+    let out = Command::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code").join(command))
         .arg(id)
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
@@ -290,6 +296,33 @@ fn code_wait_returns_when_the_session_ends_or_after_its_limit() {
     assert!(!ok && out.contains("no session"), "{out}");
     let (ok, out) = wait(t.path(), "cs-0123;rm -rf /");
     assert!(!ok && out.contains("a session id looks like"), "{out}");
+}
+
+/// A report in French, or in Japanese, comes back as it was written; what drives a terminal or hides text does not.
+#[test]
+fn code_result_keeps_the_letters_of_every_language() {
+    let t = tempfile::tempdir().unwrap();
+    fake_docker(t.path(), 0);
+    std::fs::write(t.path().join("state"), "exited\n").unwrap();
+    std::fs::write(t.path().join("logs"), "before\n=== talixio-code result ===\nTâche « où ça » — 日本 🙂\n\u{1b}[31mred \u{85}\u{202e}\u{200b}\u{2066}\u{feff}\u{e0041}end\n\u{ad}\u{34f}\u{61c}\u{115f}\u{17b4}\u{180e}\u{2800}\u{3164}\u{fe00}\u{ffa0}\u{fff9}. ❤\u{fe0f} مرحبا 한글\n").unwrap();
+    let (ok, out) = about("code-result", t.path(), "cs-0123456789ab");
+    assert!(ok && out.contains("Tâche « où ça » — 日本 🙂\n?[31mred ??????end\n???????????. ❤\u{fe0f} مرحبا 한글\n") && !out.contains("before"), "{out:?}");
+}
+
+/// An answer longer than what is kept says so, and keeps its end; the question it ends on is still found.
+#[test]
+fn an_answer_that_is_cut_says_so() {
+    let t = tempfile::tempdir().unwrap();
+    let read = |text: &str| {
+        std::fs::write(t.path().join("claude.json"), serde_json::json!({ "is_error": false, "result": text }).to_string()).unwrap();
+        let ran = Command::new("node").arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/answer.js")).arg(t.path().join("claude.json")).arg(t.path()).status();
+        ran.is_ok().then(|| ["text", "question"].map(|f| std::fs::read_to_string(t.path().join(format!("answer-{f}"))).unwrap()))
+    };
+    let Some([text, _]) = read("short") else { return };
+    assert_eq!(text, "short\n");
+    let [text, question] = read(&format!("START{}\nQUESTION: red or blue?", "x".repeat(12_000))).unwrap();
+    assert!(text.starts_with("[the first 28 characters of this answer are cut") && !text.contains("START"), "{}", &text[..200]);
+    assert_eq!(question, "red or blue?\n");
 }
 
 /// `code-image` sends the build every file the Dockerfile copies (a file missing there only shows on a real Docker).

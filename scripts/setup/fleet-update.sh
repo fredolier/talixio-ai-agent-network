@@ -331,6 +331,19 @@ lock() {
     flock -n 9 || die "an update is already running: sudo tail -f $LOG"
 }
 
+follow() {   # follow <pid>: shows the log until that process ends, its last lines included (tail --pid can stop before them)
+    local alive=1 shown=0 size
+    while [ "$alive" = 1 ]; do
+        kill -0 "$1" 2>/dev/null || alive=0   # asked before reading: what it wrote last is then in the file
+        size="$(stat -c %s "$LOG")"
+        if [ "$size" -gt "$shown" ]; then
+            head -c "$size" "$LOG" | tail -c "+$((shown + 1))" || true
+        fi
+        shown="$size"
+        [ "$alive" = 0 ] || sleep 0.5
+    done
+}
+
 from_package() {   # called by the package's postinst
     local want have rc=0 pid
     want="$(version_of "$NEW/talixio-agent")"
@@ -346,7 +359,7 @@ from_package() {   # called by the package's postinst
     ( umask 077; : > "$LOG" )
     setsid bash "$NEW/fleet-update.sh" --apply "$want" < /dev/null >> "$LOG" 2>&1 &
     pid=$!
-    tail -n +1 -s 0.5 -f --pid="$pid" "$LOG" || true
+    follow "$pid"
     wait "$pid" || rc=$?
     return "$rc"
 }

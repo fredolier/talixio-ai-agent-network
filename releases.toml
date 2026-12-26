@@ -7,6 +7,28 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.76.1"
+date = "2026-12-25"
+title = "Les comptes rendus des sessions gardent leurs accents"
+summary = "Trois défauts de lecture corrigés, vus en comparant les modèles sur un vrai projet."
+
+[[release.changes]]
+kind = "correction"
+text = "Le compte rendu d'une session de code garde ses accents, qui devenaient des points d'interrogation. Les caractères cachés restent retirés."
+
+[[release.changes]]
+kind = "correction"
+text = "Un compte rendu trop long dit que son début a été coupé."
+
+[[release.changes]]
+kind = "correction"
+text = "Quand Claude demande un texte à la flotte, le maître l'écrit dans son résultat, au lieu de l'annoncer sans le donner."
+
+[[release.changes]]
+kind = "correction"
+text = "La mise à jour montre toujours ses dernières lignes : il arrivait que l'écran s'arrête avant de dire si la version précédente était revenue."
+
+[[release]]
 version = "0.76.0"
 date = "2026-12-25"
 title = "Les failles de sécurité des bibliothèques sont suivies"

@@ -12,7 +12,9 @@ let head = 'claude: no readable answer', text = '', question = '', session = '';
 try {
   const r = JSON.parse(fs.readFileSync(answerFile, 'utf8'));
   head = `claude: ${r.is_error ? 'error' : 'done'}, ${r.num_turns ?? '?'} turns, ${Math.round((r.duration_ms ?? 0) / 60000)} min, cost equivalent ${r.total_cost_usd ?? '?'} USD`;
-  const lines = String(r.result ?? '').slice(-TEXT_MAX).split('\n');
+  const whole = String(r.result ?? ''), cut = whole.length - TEXT_MAX;
+  const lines = whole.slice(-TEXT_MAX).split('\n');
+  if (cut > 0) lines.unshift(`[the first ${cut} characters of this answer are cut: ask for a shorter one]`);
   const at = r.is_error ? -1 : lines.findLastIndex((l) => ASKS.test(l));
   if (at >= 0) {
     lines[at] = lines[at].replace(ASKS, '');

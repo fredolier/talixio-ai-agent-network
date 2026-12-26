@@ -756,6 +756,8 @@ branch on the git server is the real barrier. The deny rules in Claude Code's ma
 barrier. Root's git never runs in the tree the model wrote: the model's work comes back as a
 bundle, fetched into root's own bare copy and pushed from there, after every process of the
 agent's account is stopped, so the model's git configuration cannot redirect the push.
+What a session prints reaches the agents as text: letters of every language stay, while control,
+invisible and direction-changing characters become `?`, and an answer over 12,000 characters says how much of its beginning is cut.
 `code-start` given an earlier session's branch (`fleet/<topic>-<date>`) instead of a topic
 continues it: the new session clones that branch and pushes it again as a fast-forward, one
 session per branch at a time. With `CODE_EGRESS_HOSTS` (a list of hosts, `host`, `host:port` or
