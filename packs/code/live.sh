@@ -9,7 +9,6 @@ SIGN_IN="$AGENT_HOME/.signin/claude"
 signed=(CLAUDE_CONFIG_DIR="$LIVE_CONFIG" CLAUDE_SECURESTORAGE_CONFIG_DIR="$SIGN_IN")
 LIVE_STEP="${TALIXIO_CODE_LIVE_STEP:-5}"   # seconds between two looks at whether the session is idle
 LIVE_START="${TALIXIO_CODE_LIVE_START:-300}"   # seconds Claude Code has to take up the task: past them, a question holds its screen
-LIVE_BEAT="${TALIXIO_CODE_LIVE_BEAT:-15}"   # seconds between two « at work » on the board, which also bring a stop asked there
 PASTE="${TALIXIO_CODE_LIVE_PASTE:-1}"      # seconds Claude Code has to take in a pasted text before Enter
 LIVE_SILENCE="${TALIXIO_CODE_LIVE_SILENCE:-300}"   # seconds a changed sign-in is waited for when Claude's server does not say whose it is
 TALKS_DAYS=365   # how long a companion's conversations are kept
@@ -59,7 +58,7 @@ live_owned() {
            sign_in_seen="$now"; doubt=""; silent="" ;;
         2) [ -z "$doubt" ] || return 1
            doubt=1 ;;
-        *) silent="${silent:-$SECONDS}"; ask_again=$((SECONDS + LIVE_BEAT))
+        *) silent="${silent:-$SECONDS}"; ask_again=$((SECONDS + BOARD_BEAT))
            [ $((SECONDS - silent)) -lt "$LIVE_SILENCE" ] || return 1 ;;
     esac
 }
@@ -169,7 +168,7 @@ live_look() {
         typed=""; echo "The last reply did not reach Claude Code: write it in the Claude app." > "$S/live-prompt"
         board event Notification "$S/live-prompt" >/dev/null
     fi
-    if [ -n "$busy" ] && [ $((SECONDS - beat)) -ge "$LIVE_BEAT" ]; then
+    if [ -n "$busy" ] && [ $((SECONDS - beat)) -ge "$BOARD_BEAT" ]; then
         beat=$SECONDS
         live_doing
         [[ "$(board event PreToolUse "$S/live-doing")" != *" stop" ]] || return 1

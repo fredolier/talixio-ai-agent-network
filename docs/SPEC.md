@@ -2236,17 +2236,20 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 
 ### Soixante-troisième passe (2026-12-26) : l'image avec Rust, `tools.sh setup` (décision 102)
 
-Par l'auteur. Hypothèse : la branche ouverte contient un `tools.sh` écrit par un attaquant.
+Par l'auteur, puis relue par une autre session. Hypothèse : la branche ouverte contient un `tools.sh` écrit par un attaquant.
 
 | N° | Gravité | Constat | Suite |
 |---|---|---|---|
 | AV1 | Haute | Lancé par root, le script aurait eu le jeton git. | ✅ Sous le compte de Claude Code, sans droits, environnement vidé ; il ne peut pas lire `/run/talixio`. Test. |
-| AV2 | Haute | Lancé avant le pare-feu, il serait sorti librement. | ✅ Lancé après ; même mandataire et même liste que Claude Code. |
-| AV3 | Moyenne | Il s'exécute sans que Claude Code l'ait lu, avec la connexion Claude à portée. | 📌 Accepté : même exposition qu'un `npm install` ou que des tests. La liste d'hôtes borne la sortie en direct. Écrit dans le guide. |
+| AV2 | Haute | Lancé avant le pare-feu, il serait sorti librement. | ✅ Lancé après ; même mandataire et même liste que Claude Code. 📌 Sans `CODE_EGRESS_HOSTS`, une session qui n'est pas en direct n'a pas de liste : il sort librement, comme elle. Écrit dans le guide. |
+| AV3 | Moyenne | Lancé sans que personne l'ait lu, il pouvait remplacer la connexion Claude par celle d'un autre compte, poser un réglage ou réécrire les notes d'un compagnon (trouvé et rejoué par la relecture). | ✅ Le dossier du compte passe à root et se ferme pendant ce temps ; le script a le sien, dont le contenu est ensuite lié par le compte, sauf les fichiers de Claude Code. Test. |
 | AV4 | Moyenne | Un faux `claude` posé dans `~/.local/bin` aurait pris la place du vrai. | ✅ Ces dossiers viennent en dernier dans `PATH`. Test. |
 | AV5 | Moyenne | Un script sans fin aurait gardé la session, ou l'aurait rendue sourde à l'arrêt. | ✅ Quinze minutes au plus, processus du compte arrêtés ensuite, demande d'arrêt lue chaque seconde. Tests. |
 | AV6 | Basse | Un lien `tools.sh` ou de journal vers un fichier de root. | ✅ Lus et écrits par le compte sans droits. |
 | AV7 | Basse | Les outils de Rust appartiennent au compte : une session peut les changer. | ✅ Dans son conteneur seulement, jeté à la fin ; root ne les lance jamais. |
+| AV8 | Moyenne | Un processus laissé par le script lisait le jeton de Claude Code dans son environnement, et écrivait dans son flux (trouvé et rejoué par la relecture). | ✅ Tout processus du compte est arrêté avant Claude Code ; s'il en reste un, la session ne démarre pas. Test. |
+| AV9 | Basse | Un arrêt demandé sur le tableau attendait la fin du script (relecture). | ✅ Le tableau est lu pendant ce temps. Test. |
+| AV10 | Information | Une session trompée peut écrire dans `tools.sh`, et la suivante sur cette branche le lance. | 📌 Mêmes droits, pas d'escalade. Écrit dans le guide. |
 
 ### Soixante-deuxième passe (2026-12-26) : installation la nuit, bouton du maître, publication à la fusion (décision 101)
 

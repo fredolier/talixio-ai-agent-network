@@ -37,9 +37,12 @@ with the model you give it, without Claude Code ("An agent that codes itself", b
   runs `bash tools.sh setup` before Claude Code starts: each container is new, and holds what the image holds and nothing else. Write
   it so that it checks what is there, installs the rest without root (npm, pip in a venv, cargo, a file in `~/.local/bin`), and can be
   run again; `TALIXIO_SESSION=1` tells it where it runs. It has fifteen minutes, which the session's own minutes do not count.
-  When it fails the session starts all the same, and Claude Code is told where its output is. It runs with what Claude Code itself
-  has: its account, its network, no git token, but the Claude sign-in within reach. So it is worth what the branch is worth, like
-  the `npm install` a session would run. What it leaves in the tree must be in `.gitignore`: the session commits the rest at its end.
+  When it fails the session starts all the same, and Claude Code is told where its output is. Nobody read it before it runs, so it
+  gets less than Claude Code: no git token, and the Claude sign-in, Claude Code's settings and a companion's notes are closed to it. Its
+  `~` is a folder of its own, whose content is found in Claude Code's afterwards. A server it starts is ended before Claude Code begins.
+  Its network is the session's: without `CODE_EGRESS_HOSTS` a session that is not live has it open, the sessions machine's
+  network included. A misled session can change this file, and the next session on that branch runs it: read it when you
+  review a branch. What it leaves in the tree must be in `.gitignore`: the session commits the rest at its end.
   A system package needs root: it goes in the pack's Dockerfile. An agent's `code-try` does not run it.
 - Rust: `stable` in a `rust-toolchain.toml` is the image's version; another one is downloaded (`static.rust-lang.org`), again at each
   container. A `target` folder grows to tens of GB: `CARGO_INCREMENTAL=0`, `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0`
