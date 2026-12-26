@@ -221,7 +221,7 @@ live_run() {
 
 $(cat "$S/brief.md")"
     # what Claude Code is told goes through variables the shell drops before it starts: nothing to quote
-    timeout --kill-after=30 "${minutes}m" setpriv --reuid="$AGENT_UID" --regid="$AGENT_UID" --clear-groups --inh-caps=-all --bounding-set=-all \
+    timeout --kill-after=30 "${minutes}m" setpriv --reuid="$AGENT_UID" --regid="$AGENT_UID" "${no_rights[@]}" \
         env -i HOME="$AGENT_HOME" "${signed[@]}" PATH="$PATH" LANG=C.UTF-8 TERM=xterm-256color SHELL=/bin/sh DISABLE_AUTOUPDATER=1 "${tools[@]}" "${proxy[@]}" \
         L_DIR="$W" L_NAME="$name" L_RULES="$rules" L_SETTINGS="$LIB/live-settings.json" L_GO_ON="$go_on" L_TASK="$task" \
         script -qefc 'stty rows 50 cols 200; cd "$L_DIR" || exit 1
