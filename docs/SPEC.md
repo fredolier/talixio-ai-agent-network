@@ -1929,6 +1929,23 @@ Demandé le 2026-11-20. Rien n'est codé.
       quelques relectures.
     - Limite : ce que l'agent écrit lui-même (`write_file`, `edit_file`) n'est toujours pas coupé.
     - Revue de sécurité : soixante et unième passe, section 7.
+101. **La flotte s'installe la nuit suivante, avec un bouton dans sa propre administration** (2026-12-26, v0.79.0). Demandé par Fred :
+    « l'idée, c'est de mettre à jour la nuit s'il y a des nouvelles versions et avoir un bouton de mise à jour quand c'est prêt via
+    l'interface en admin ». Remplace le délai de la décision 90, dont le reste tient.
+    - Le délai de 24 heures repartait à zéro à chaque version : six publications entre le 25 et le 26/12, rien d'installé.
+    - En mode `auto`, une version annoncée s'installe à 3 h (heure du maître), ou dès que rien ne tourne ensuite, si elle a été vue huit
+      heures avant ; sinon la nuit d'après. Pas entre 2 h et 3 h, qui n'existe pas la nuit du changement d'heure. `FLEET_NOTICE_S`
+      (secondes) rend un autre délai, 86400 pour un jour.
+    - Une version plus récente prend la place de celle annoncée seulement si cela ne coûte aucune attente ; sinon chacune garde sa nuit.
+      `GET /api/update` donne la version prévue (`planned`), qui peut donc être avant la dernière (`available`).
+    - La page du maître (Réglages, Nouveautés) montre la version prête et porte « Mettre à jour maintenant », « Ne pas l'installer » et
+      « Vérifier maintenant », par les routes qui existaient déjà. Le menu signale une version prête.
+    - Publier : la fusion d'une pull request dont la version n'a pas encore d'étiquette lance « publish » toute seule
+      (`scripts/ci/publish-due.sh`), après les mêmes tests. Un autre commit poussé droit sur la branche ne publie rien. Le bouton reste.
+    - Écartée : donner à talixio-debian des commandes SSH sur le maître (Fred, le 26/12).
+    - Limites : qui peut fusionner peut publier, donc installer la nuit suivante. Protéger la branche de travail (réglage du dépôt) le
+      réserve aux pull requests ; à faire par Fred. Huit heures de préavis au lieu de vingt-quatre.
+    - Revue de sécurité : soixante-deuxième passe, section 7.
 
 ## 5. Architecture
 
@@ -2203,6 +2220,20 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 | AH13 | Basse | Un maître qui se tait après le premier contrôle était mis à jour à l'aveugle. | ✅ Refusé quand personne ne regarde. Test. |
 | AH14 | Basse | Une version publiée entre les deux lectures faisait passer une réussite pour un échec. | ✅ La version choisie est celle qui est installée (`--only`). |
 | AH15 | Basse | Un texte du maître dans le journal faisait passer un échec pour « occupé », donc retenté chaque heure. | ✅ Dit par un fichier de root, plus par le journal. Test. |
+
+### Soixante-deuxième passe (2026-12-26) : installation la nuit, bouton du maître, publication à la fusion (décision 101)
+
+Par l'auteur, puis relue par une autre session, qui a rejoué le préavis avec une horloge simulée : jamais moins de huit heures.
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| AU1 | Moyenne | Une version plus récente publiée le soir aurait pu être installée la nuit même, à la place de celle annoncée le matin. | ✅ Chaque version garde son propre préavis de huit heures ; l'ancienne garde sa nuit. Test. |
+| AU2 | Moyenne | Publier à chaque poussée aurait installé sur le maître un commit que personne n'a relu. | ✅ Seule la fusion d'une pull request dans cette branche publie, et seulement une version sans étiquette ; une question sans réponse (GitHub, étiquettes) arrête. Tests. La branche n'était pas vérifiée : relevé à la relecture, corrigé. 📌 Pousser à la main la tête d'une pull request ouverte la fait dire fusionnée par GitHub : seule la protection de la branche ferme ce cas. |
+| AU3 | Basse | Une version annoncée puis retirée de GitHub bloquait la suivante, ou revenait installée sans préavis. | ✅ Oubliée quand GitHub ne l'a plus, ou l'a repassée en brouillon ou en pré-version, et qu'une autre est sortie ; annoncée de nouveau si elle revient. Une panne de réseau ne lui fait plus perdre sa nuit (relecture). Tests. |
+| AU4 | Basse | La nuit du changement d'heure, 2 h n'existe pas : le calcul échouait et rien n'était installé. | ✅ 3 h. Test à l'heure de Paris. |
+| AU5 | Basse | « Ne pas l'installer » aurait affiché la dernière version alors qu'il arrête celle qui est prévue. | ✅ `planned` dans la réponse, montré par la page et écrit au journal. Test. |
+| AU6 | Information | Huit heures de préavis au lieu de vingt-quatre, et qui fusionne publie : un compte GitHub volé installe la nuit suivante si personne ne lit l'annonce. | Accepté, choix de Fred. `FLEET_NOTICE_S=86400` rend le jour ; protection de la branche de travail à activer. |
+| AU7 | Information | Une seule version arrêtée est retenue : arrêter la 1.2 puis la 1.3, et retirer la 1.3, fait annoncer la 1.2 de nouveau. | 📌 Avec un préavis neuf, qu'on peut arrêter. |
 
 ### Soixante et unième passe (2026-12-26) : des conversations allégées plus tôt (décision 100)
 

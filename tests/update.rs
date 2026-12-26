@@ -145,6 +145,14 @@ async fn a_version_announced_can_be_stopped_by_who_may_approve() {
     }
     m.status(json!({ "mode": "auto", "available": "99.1.0", "planned_at": 9 }));
     assert_eq!((&m.view().await["planned_at"], &m.view().await["holding"]), (&json!(9), &json!(false)));
+    // the version that is coming may be one before the latest; one already in place is not coming
+    m.status(json!({ "mode": "auto", "available": "99.2.0", "planned": "99.1.0", "planned_at": 9 }));
+    let view = m.view().await;
+    assert_eq!((&view["available"], &view["planned"], &view["planned_at"]), (&json!("99.2.0"), &json!("99.1.0"), &json!(9)));
+    m.status(json!({ "mode": "auto", "available": "99.2.0", "planned": "0.0.1", "planned_at": 9 }));
+    let view = m.view().await;
+    assert!(view["planned"].is_null() && view["planned_at"].is_null(), "{view}");
+    m.status(json!({ "mode": "auto", "available": "99.1.0", "planned_at": 9 }));
     let message = access::add(&m.node.state_dir, "claude", Scope::Message).unwrap();
     assert_eq!(hold(message).await.unwrap().status(), StatusCode::FORBIDDEN);
     assert!(!file.exists());

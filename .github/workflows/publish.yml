@@ -1,21 +1,41 @@
-# Publishes the working branch in one gesture: Actions → publish → Run workflow (from a phone too). The tests on
-# Linux and Windows first (release-macos.yml runs the macOS ones), then scripts/publier.sh: checks, `main` without the internal documents, the tag, the build of the
-# release (release.yml, "version"). Started by a person only, on the default branch only. Never goes to `main`.
+# Publishes the working branch. A merged pull request that carries a version not published yet starts it by itself; for the
+# rest, Actions → publish → Run workflow (from a phone too). The tests on Linux and Windows first (release-macos.yml runs
+# the macOS ones), then scripts/publier.sh: checks, `main` without the internal documents, the tag, the build of the release
+# (release.yml, "version"). On the default branch only. Never goes to `main`.
 name: publish
 
 on:
   workflow_dispatch:
+  push:
+    branches-ignore: [main]   # the default branch is picked out below: its name is a setting of the repository
 
 permissions:
   contents: read
 
 concurrency:
-  group: publish
+  group: publish-${{ github.ref }}   # per branch: another branch's push would take the place of the one that waits
   cancel-in-progress: false
 
 jobs:
-  tests:
+  due:
     if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read   # the pull request this commit merges
+    outputs:
+      due: ${{ steps.due.outputs.due }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: due
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/publish-due.sh >> "$GITHUB_OUTPUT"
+
+  tests:
+    needs: due
+    if: needs.due.outputs.due == 'true'
     uses: ./.github/workflows/ci.yml
     with:
       without_macos: true
@@ -33,8 +53,13 @@ jobs:
           ref: ${{ github.ref_name }}
           fetch-depth: 0
       - name: What was tested is what is published
-        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA" || { echo "The branch moved during the tests; run again." >&2; exit 1; }
+        id: same
+        run: |
+          if [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ]; then echo "same=true" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then echo "::notice::The branch moved during the tests, nothing published here. A merge that came after publishes both; otherwise, Actions → publish → Run workflow."
+          else echo "The branch moved during the tests; run again." >&2; exit 1; fi
       - name: Publish
+        if: steps.same.outputs.same == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

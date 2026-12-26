@@ -7,6 +7,24 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.79.0"
+date = "2026-12-26"
+title = "La flotte se met à jour la nuit, ou d'un bouton dans sa page"
+summary = "Une version annoncée s'installe la nuit suivante, et cette page a maintenant son bouton « Mettre à jour maintenant »."
+
+[[release.changes]]
+kind = "nouveau"
+text = "En haut de cette page : la version installée, celle qui est prête, quand elle s'installera, et trois boutons : mettre à jour maintenant, ne pas l'installer, vérifier maintenant. Le menu signale une version prête."
+
+[[release.changes]]
+kind = "amélioration"
+text = "En mode automatique, une version s'installe à 3 h du matin, dès que rien ne tourne. Publier plusieurs versions dans la journée ne fait plus repartir l'attente à zéro."
+
+[[release.changes]]
+kind = "attention"
+text = "Le préavis passe d'un jour à huit heures au moins : une version vue après 19 h attend la nuit d'après. Pour garder un jour entier, écrire `FLEET_NOTICE_S=86400` dans `/root/fleet-setup/update.env`."
+
+[[release]]
 version = "0.78.0"
 date = "2026-12-26"
 title = "Les agents relisent moins de texte"

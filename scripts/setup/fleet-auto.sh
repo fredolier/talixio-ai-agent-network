@@ -2,8 +2,8 @@
 # Updates of the master without a terminal. Off until the person turns them on, once, as root on the master:
 #
 #   sudo fleet-auto button    looks for a new version every hour, installs it when the assistant's button is pressed
-#   sudo fleet-auto auto      the same, and installs it by itself a day after announcing it, once no mission runs and no agent
-#                             is at work
+#   sudo fleet-auto auto      the same, and installs it by itself the night after announcing it, once no mission runs and no
+#                             agent is at work
 #   sudo fleet-auto off       neither
 #   sudo fleet-auto           says the mode and how the last update went
 #
@@ -11,9 +11,9 @@
 # systemd watches as root: what is installed is always the latest published release, through fleet-update.sh (checksum, copy,
 # checks, way back). Nothing is read from the request: an agent that would forge one gets an official update, no more.
 # A version that failed, or that the person went back from, is not tried again until someone asks.
-# Releases are not signed: whoever holds the GitHub account can publish one. So « auto » gives a day's notice, counted here from the
+# Releases are not signed: whoever holds the GitHub account can publish one. So « auto » gives notice, counted here from the
 # moment this machine first saw that very file: a version nobody published can be stopped from the assistant (POST /api/update/hold,
-# another empty file), and a file replaced meanwhile starts the day again.
+# another empty file), and a file replaced meanwhile starts the wait again.
 # What happened is written where the master may read it and not write: /var/lib/talixio-fleet/update.json.
 set -euo pipefail
 
@@ -23,7 +23,12 @@ EXE="${FLEET_APP:-/opt/talixio}/talixio-agent"
 WANTED="${FLEET_HOME:-/var/lib/talixio}/.talixio/update-wanted"   # the same paths in talixio-fleet-update.path and src/update.rs
 HOLD="${FLEET_HOME:-/var/lib/talixio}/.talixio/update-hold"
 CHECK="${FLEET_HOME:-/var/lib/talixio}/.talixio/update-check"   # only look: what the hourly timer does, now
-NOTICE_S="${FLEET_NOTICE_S:-86400}"   # between the announcement and the installation, in mode « auto »
+# mode « auto » installs at this hour (this machine's), or as soon as nothing runs after it, what was announced at least LEAST_S before.
+# Not between two and three: that hour does not exist on the night the clocks move.
+# FLEET_NOTICE_S in update.env: that many seconds after the announcement instead (86400: a full day).
+NIGHT=03:00
+LEAST_S=28800
+NOTICE_S="${FLEET_NOTICE_S:-}"
 STATUS="${FLEET_STATUS:-/var/lib/talixio-fleet/update.json}"
 URL="${FLEET_URL:-https://127.0.0.1:7700}"
 ACCOUNT=talixio-agent
@@ -33,6 +38,7 @@ RUNNING="$SETUP/update-running"
 BUSY="$SETUP/update-busy"   # written by fleet-update.sh when something at work is what stopped it
 BEGUN="$SETUP/update-begun" # and when the master was stopped for the update
 SEEN="$SETUP/update-announced"   # « version checksum moment »: what mode « auto » announced
+WANT=""   # the version announced() speaks of
 LOG="$SETUP/auto.log"
 UNITS="talixio-fleet-update.path talixio-fleet-update.timer"
 
@@ -112,7 +118,7 @@ turn() {   # turn <button|auto|off>
     # shellcheck disable=SC2086
     systemctl enable --now $UNITS
     systemctl start --no-block talixio-fleet-update.service
-    if [ "$1" = auto ]; then echo "ok: a new version is announced in the assistant, then installed by itself $((NOTICE_S / 3600)) hours later when nothing is running; the first look is now"
+    if [ "$1" = auto ]; then echo "ok: a new version is announced in the assistant, then installed by itself $([ -n "$NOTICE_S" ] && echo "$((NOTICE_S / 3600)) hours later" || echo "the night after") when nothing is running; the first look is now"
     else echo "ok: a new version is installed when the assistant's button is pressed (My agent team)"; fi
 }
 
@@ -120,30 +126,58 @@ turn() {   # turn <button|auto|off>
 # again, a full day, if it comes back (review of PR 51: seen for an hour, withdrawn, back a day later, it was installed at once).
 forget() {
     rm -f "$SEEN"
-    status planned_at=0
+    status planned= planned_at=0
 }
 
-# announced <version>: true once it was announced long enough ago. The first time, and when its file is no longer the one announced,
-# the wait starts. The moment is this machine's: the date GitHub gives is not believed.
+# due <moment>: when what was announced then is installed: the next night that leaves the person time to see it.
+due() {
+    local day at
+    if [ -n "$NOTICE_S" ]; then echo $(($1 + NOTICE_S)); return; fi
+    day="$(date -d "@$(($1 + LEAST_S))" +%F)"
+    at="$(date -d "$day $NIGHT" +%s)"
+    [ "$at" -ge $(($1 + LEAST_S)) ] || at="$(date -d "$day $NIGHT tomorrow" +%s)"
+    echo "$at"
+}
+
+# announced <latest version>: true once the version in WANT was announced long enough ago. The first time, and when its file is no
+# longer the one announced, the wait starts. The moment is this machine's: the date GitHub gives is not believed.
+# A newer version takes the place of the one announced when that costs no wait. Otherwise the one announced keeps its night and the newer
+# one comes after it: several versions a day used to start the wait again each time, and nothing was ever installed.
 announced() {
-    local sum version="" known="" since="" now
+    local sum="" version="" known="" since="" now refused code=0
+    now="$(date +%s)"
+    refused="$(cat "$REFUSED" 2>/dev/null || true)"
+    WANT="$1"
     [ ! -s "$SEEN" ] || read -r version known since < "$SEEN" || true
-    # another version took its place on the screen: the one before starts from nothing if it comes back
-    if [ -n "$version" ] && [ "$version" != "$1" ]; then forget; version=""; fi
-    if ! sum="$(fleet_update --to "$1" --sum 2>"$LOG")"; then
-        status check_error="the checksum of $1 could not be read"   # still shown as coming, and still stoppable
+    if [ -n "$version" ] && [ "$version" != "$1" ]; then
+        if [ "$version" != "$refused" ] && newer "$version" "$(installed)" && newer "$1" "$version" && [[ "$since" =~ ^[0-9]+$ ]] \
+            && { [ "$1" = "$refused" ] || [ "$(due "$since")" -lt "$(due "$now")" ]; }; then
+            WANT="$version"
+            sum="$(fleet_update --to "$version" --sum 2>"$LOG")" || code=$?
+            if [ "$code" != 0 ] && [ "$code" != 4 ]; then
+                status check_error="the checksum of $version could not be read"   # an answer that did not come: it keeps its night
+                return 1
+            fi
+        fi
+        if [ "$WANT" != "$version" ] || [ "$code" = 4 ]; then   # replaced, or withdrawn (4): it starts from nothing if it comes back
+            forget
+            WANT="$1"; version=""; sum=""
+        fi
+    fi
+    if [ "$WANT" = "$refused" ]; then forget; return 1; fi
+    if [ -z "$sum" ] && ! sum="$(fleet_update --to "$WANT" --sum 2>"$LOG")"; then
+        status check_error="the checksum of $WANT could not be read"   # still shown as coming, and still stoppable
         return 1
     fi
-    now="$(date +%s)"
-    if [ "$version" = "$1" ] && [ "$known" != "$sum" ]; then
-        status state=failed from="$(installed)" to="$1" at=@now detail="the published file of $1 changed after it was announced: the wait starts again. Did you publish it?"
+    if [ "$version" = "$WANT" ] && [ "$known" != "$sum" ]; then
+        status state=failed from="$(installed)" to="$WANT" at=@now detail="the published file of $WANT changed after it was announced: the wait starts again. Did you publish it?"
     fi
-    if [ "$version" != "$1" ] || [ "$known" != "$sum" ] || ! [[ "$since" =~ ^[0-9]+$ ]] || [ "$since" -gt "$now" ]; then
+    if [ "$version" != "$WANT" ] || [ "$known" != "$sum" ] || ! [[ "$since" =~ ^[0-9]+$ ]] || [ "$since" -gt "$now" ]; then
         since="$now"
-        echo "$1 $sum $since" > "$SEEN"
+        echo "$WANT $sum $since" > "$SEEN"
     fi
-    status planned_at="$(((since + NOTICE_S) * 1000))"
-    [ "$now" -ge $((since + NOTICE_S)) ]
+    status planned="$WANT" planned_at="$(($(due "$since") * 1000))"
+    [ "$now" -ge "$(due "$since")" ]
 }
 
 # Put aside before anything that may fail: the version that was announced. Nothing announced, or too late: nothing to put aside.
@@ -193,8 +227,9 @@ run() {   # by systemd: something was asked, or it is time to look
         exit 0
     fi
     if [ -z "$asked" ]; then
-        if [ "$mode" != auto ] || [ "$want" = "$(cat "$REFUSED" 2>/dev/null || true)" ]; then forget; exit 0; fi
+        [ "$mode" = auto ] || { forget; exit 0; }
         announced "$want" || exit 0
+        want="$WANT"
     fi
     # an update without comparing before and after is a person's decision
     if ! curl -fsk --max-time 10 "$URL/api/health" >/dev/null 2>&1; then
