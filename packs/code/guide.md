@@ -27,11 +27,29 @@ with the model you give it, without Claude Code ("An agent that codes itself", b
   changes to them (`.github/workflows`, `.gitlab-ci.yml` and the like) are put back in a last commit before
   the push; they stay readable in the commit below, and the result says so. The project rule `ci` lets them through. The scripts
   that your CI already calls are not covered: see step 2.
-- The image holds node, Python, PHP, PostgreSQL and Chromium (through Playwright), so that whoever codes can run a project's tests and
+- The image holds node, Python, PHP, Rust, PostgreSQL and Chromium (through Playwright), so that whoever codes can run a project's tests and
   open its pages. The browser runs as the account without rights, without its own sandbox (the container is the sandbox),
   and goes out no further than that account does. Without `CODE_EGRESS_HOSTS`, a page from outside opened in it could send
   requests to the network of the sessions machine: coders are told to open only pages served in the container, and the list is
-  what holds it. Chromium calls its maker when it starts: with the list, that shows as refused. The image takes about 1.6 GB on the sessions machine.
+  what holds it. Chromium calls its maker when it starts: with the list, that shows as refused. The image takes about 2.5 GB on the sessions machine,
+  once: the containers share it.
+- **A project prepares its own container.** When the repository has a `tools.sh` at its root with a command `setup`, every session
+  runs `bash tools.sh setup` before Claude Code starts: each container is new, and holds what the image holds and nothing else. Write
+  it so that it checks what is there, installs the rest without root (npm, pip in a venv, cargo, a file in `~/.local/bin`), and can be
+  run again; `TALIXIO_SESSION=1` tells it where it runs. It has fifteen minutes, which the session's own minutes do not count.
+  When it fails the session starts all the same, and Claude Code is told where its output is. Nobody read it before it runs, so it
+  gets less than Claude Code: no git token, and the Claude sign-in, Claude Code's settings and a companion's notes are closed to it. Its
+  `~` is a folder of its own, whose content is found in Claude Code's afterwards. A server it starts is ended before Claude Code begins.
+  Its network is the session's: without `CODE_EGRESS_HOSTS` a session that is not live has it open, the sessions machine's
+  network included. A misled session can change this file, and the next session on that branch runs it: read it when you
+  review a branch. What it leaves in the tree must be in `.gitignore`: the session commits the rest at its end.
+  A system package needs root: it goes in the pack's Dockerfile. An agent's `code-try` does not run it.
+- Rust: `stable` in a `rust-toolchain.toml` is the image's version; another one is downloaded (`static.rust-lang.org`), again at each
+  container. A `target` folder grows to tens of GB: `CARGO_INCREMENTAL=0`, `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0`
+  divided one project's by nearly ten. One heavy session at a time on a small machine.
+- `bubblewrap` and the sandbox of Claude Code do not work in a session, and are not in the image: Docker refuses a container
+  what they are made of. Opening it would weaken the wall between the session and the machine. Do not run code you do not
+  trust in a session: it could read the Claude sign-in.
 - `postgres-start <database>…` starts a PostgreSQL 15 inside the container, without a password, that nothing outside reaches, and
   prints its address: for a project whose tests need a database. It is empty at each new container: the project's migrations fill it.
 - A session that changed a page and never started the browser is sent back once to open it, after its work was pushed. It
@@ -126,7 +144,7 @@ pushed at the end by the script, merging yours.
    itself, the next time a live session starts and none holds it: stop that project's session, then start it again.
 2. Give the project the rule `live` in `CODE_PROJECTS` (or `live=N`: minutes without a message after
    which the session ends, 30 by default, 499 at most). Live sessions always have a list of hosts: yours
-   (`CODE_EGRESS_HOSTS`), the usual package registries and download hosts (npm, PyPI, crates.io, Packagist: `USUAL_HOSTS` in
+   (`CODE_EGRESS_HOSTS`), the usual package registries and download hosts (npm, PyPI, crates.io and the versions of Rust, Packagist: `USUAL_HOSTS` in
    `project.sh`; for Go, list `proxy.golang.org`, which fetches whatever address it is given), and `platform.claude.com`, where the sign-in is renewed. Never `github.com`, `api.github.com` or another forge,
    where a session could write, unless you list them (Composer needs `api.github.com` for most packages).
 3. Say it in the objective: "in a session I can follow and talk to". The lead then runs

@@ -7,6 +7,24 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.80.0"
+date = "2026-12-26"
+title = "Des sessions prêtes à travailler, avec Rust"
+summary = "L'image des sessions contient maintenant Rust, et chaque projet peut installer lui-même ce qui lui manque au démarrage."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Rust (avec clippy et rustfmt), cmake, pip et composer sont dans l'image des sessions."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Un dépôt qui a un fichier `tools.sh` avec une commande `setup` est préparé avant que Claude Code ne démarre, en quinze minutes au plus. Un échec n'arrête pas la session : Claude Code sait où lire l'erreur. Sans ce fichier, une session ouverte propose de l'écrire."
+
+[[release.changes]]
+kind = "attention"
+text = "L'image des sessions est reconstruite à la mise à jour (paquet `code` v28) et prend environ 1 Go de plus. Une session déjà ouverte garde l'ancienne image : l'arrêter puis la relancer sous le même nom, elle reprend sa conversation. Si `CODE_EGRESS_HOSTS` est rempli et qu'un projet fixe sa version de Rust, y ajouter `static.rust-lang.org`."
+
+[[release]]
 version = "0.79.0"
 date = "2026-12-26"
 title = "La flotte se met à jour la nuit, ou d'un bouton dans sa page"

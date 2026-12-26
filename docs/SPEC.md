@@ -1947,6 +1947,19 @@ Demandé le 2026-11-20. Rien n'est codé.
       réserve aux pull requests ; à faire par Fred. Huit heures de préavis au lieu de vingt-quatre.
     - Revue de sécurité : soixante-deuxième passe, section 7.
 
+102. **Une seule image pour toutes les sessions, avec Rust, et un `tools.sh setup` par dépôt** (2026-12-26, v0.80.0). Demandé par Fred : préparer
+    des images ou installer au démarrage, avec « la commande setup de tools.sh » qui installe et vérifie tout.
+    - L'image porte ce qui sert souvent ou demande root : node, Python, PHP, Rust, PostgreSQL, Chromium, un compilateur.
+    - Le reste est au dépôt : `bash tools.sh setup`, à chaque conteneur, avant Claude Code, sous son compte et derrière son pare-feu, quinze
+      minutes au plus, hors du temps de la session. Un échec est dit à Claude Code. Sans ce fichier, une session en direct propose de l'écrire.
+    - Écartés : une image par famille d'outils (autant à reconstruire et à garder, sans gain de mémoire ni de démarrage), sauf un jour
+      pour un outil de plusieurs Go ; un cache gardé d'un conteneur à l'autre (il porterait à la session suivante ce qu'une session
+      trompée y a posé), à revoir si les durées mesurées le demandent.
+    - Isolation (`bubblewrap`) essayée dans Docker avec les droits d'une session : refusée par le filtre de Docker. Rien n'est ouvert ;
+      un second conteneur jetable, sans connexion ni jeton, est prévu pour le code non fiable.
+    - Claude Code reste à la version de l'image. Reste : relancer la nuit les sessions ouvertes et inoccupées sur la nouvelle image.
+    - Revue de sécurité : soixante-troisième passe, section 7.
+
 ## 5. Architecture
 
 ```
@@ -2220,6 +2233,23 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 | AH13 | Basse | Un maître qui se tait après le premier contrôle était mis à jour à l'aveugle. | ✅ Refusé quand personne ne regarde. Test. |
 | AH14 | Basse | Une version publiée entre les deux lectures faisait passer une réussite pour un échec. | ✅ La version choisie est celle qui est installée (`--only`). |
 | AH15 | Basse | Un texte du maître dans le journal faisait passer un échec pour « occupé », donc retenté chaque heure. | ✅ Dit par un fichier de root, plus par le journal. Test. |
+
+### Soixante-troisième passe (2026-12-26) : l'image avec Rust, `tools.sh setup` (décision 102)
+
+Par l'auteur, puis relue par une autre session. Hypothèse : la branche ouverte contient un `tools.sh` écrit par un attaquant.
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| AV1 | Haute | Lancé par root, le script aurait eu le jeton git. | ✅ Sous le compte de Claude Code, sans droits, environnement vidé ; il ne peut pas lire `/run/talixio`. Test. |
+| AV2 | Haute | Lancé avant le pare-feu, il serait sorti librement. | ✅ Lancé après ; même mandataire et même liste que Claude Code. 📌 Sans `CODE_EGRESS_HOSTS`, une session qui n'est pas en direct n'a pas de liste : il sort librement, comme elle. Écrit dans le guide. |
+| AV3 | Moyenne | Lancé sans que personne l'ait lu, il pouvait remplacer la connexion Claude par celle d'un autre compte, poser un réglage ou réécrire les notes d'un compagnon (trouvé et rejoué par la relecture). | ✅ Le dossier du compte passe à root et se ferme pendant ce temps ; le script a le sien, dont le contenu est ensuite lié par le compte, sauf les fichiers de Claude Code. Test. |
+| AV4 | Moyenne | Un faux `claude` posé dans `~/.local/bin` aurait pris la place du vrai. | ✅ Ces dossiers viennent en dernier dans `PATH`. Test. |
+| AV5 | Moyenne | Un script sans fin aurait gardé la session, ou l'aurait rendue sourde à l'arrêt. | ✅ Quinze minutes au plus, processus du compte arrêtés ensuite, demande d'arrêt lue chaque seconde. Tests. |
+| AV6 | Basse | Un lien `tools.sh` ou de journal vers un fichier de root. | ✅ Lus et écrits par le compte sans droits. |
+| AV7 | Basse | Les outils de Rust appartiennent au compte : une session peut les changer. | ✅ Dans son conteneur seulement, jeté à la fin ; root ne les lance jamais. |
+| AV8 | Moyenne | Un processus laissé par le script lisait le jeton de Claude Code dans son environnement, et écrivait dans son flux (trouvé et rejoué par la relecture). | ✅ Tout processus du compte est arrêté avant Claude Code ; s'il en reste un, la session ne démarre pas. Test. |
+| AV9 | Basse | Un arrêt demandé sur le tableau attendait la fin du script (relecture). | ✅ Le tableau est lu pendant ce temps. Test. |
+| AV10 | Information | Une session trompée peut écrire dans `tools.sh`, et la suivante sur cette branche le lance. | 📌 Mêmes droits, pas d'escalade. Écrit dans le guide. |
 
 ### Soixante-deuxième passe (2026-12-26) : installation la nuit, bouton du maître, publication à la fusion (décision 101)
 

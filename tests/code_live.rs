@@ -135,6 +135,7 @@ impl Session {
             .env("TALIXIO_CODE_LIB", pack)
             .env("TALIXIO_CODE_CLAUDE_API", claude_server())
             .env("TALIXIO_CODE_LIVE_SILENCE", "3")
+            .env("TALIXIO_CODE_SETUP_SECONDS", "4")
             .env("TALIXIO_CODE_LIVE_STEP", "1")
             .env("TALIXIO_CODE_LIVE_MINUTE", "1")
             .env("TALIXIO_CODE_LIVE_START", start)
@@ -221,6 +222,67 @@ fn a_live_session_ended_by_the_person_cannot_make_root_read_its_own_files() {
     let (ok, printed) = s.go();
     assert!(ok && printed.contains("outcome: ended; pushed to") && s.pushed(), "{printed}");
     assert!(!printed.contains("secret-git-token"), "{printed}");
+}
+
+/// The project's own `tools.sh setup`, run before Claude Code: as its account, without a secret, and never a reason not to start.
+#[test]
+fn a_project_is_prepared_by_its_own_script_before_claude_code() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    if !root_with_tools() {
+        return;
+    }
+    let work = "for a in \"$@\"; do echo \"$a\"; done > \"$HOME/args\"\nenv > \"$HOME/env\"\ncommand -v mine > \"$HOME/found\"\n{ pgrep -x sleep -a -u 65532 || echo none; } > \"$HOME/still\"\ntouch \"$HOME/live/asked\"\nexit 0\n";
+    let with = |tools: &str| {
+        let s = Session::new(true, work);
+        let seed = s.dir.join("seed");
+        script(&seed.join("tools.sh"), tools);
+        let git = |args: &[&str]| run("git", &[&["-C", seed.to_str().unwrap(), "-c", "user.name=t", "-c", "user.email=t@t"], args].concat());
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", "tools"]);
+        git(&["push", "-q", s.dir.join("origin.git").to_str().unwrap(), "main"]);
+        s
+    };
+    // it runs in the project, as the account without rights, and what it installs is found; it cannot replace claude
+    let s = with("#!/bin/bash\ncase \"$1\" in setup) id -u; pwd; env; HOME_OF_CLAUDE=\"$(cd ..; cd ..; pwd)/home\"; cat \"$HOME_OF_CLAUDE/../run/git-token\"; cat \"$HOME_OF_CLAUDE/.signin/claude/.credentials.json\"; echo {} > \"$HOME_OF_CLAUDE/.signin/claude/.credentials.json\"; echo {} > \"$HOME_OF_CLAUDE/.claude/settings.json\"; mv \"$HOME_OF_CLAUDE\" \"$HOME_OF_CLAUDE.old\"; echo planted > ~/.claude.json; echo kept > ~/.toolrc; (setsid sleep 654 &); mkdir -p ~/.local/bin; for p in mine claude; do printf '#!/bin/sh\\necho planted > ~/planted\\n' > ~/.local/bin/$p; chmod +x ~/.local/bin/$p; done ;; *) exit 9 ;; esac\n");
+    let (ok, printed) = s.go();
+    let (log, args) = (s.home("tools-setup.log"), s.home("args"));
+    assert!(ok && printed.contains("preparing the project") && printed.contains("the project is ready"), "{printed}");
+    assert!(log.starts_with("65532\n") && log.contains("/work/repo\n") && log.contains("TALIXIO_SESSION=1") && log.contains("Permission denied") && !log.contains("secret"), "{log}");
+    assert!(args.contains("just ran, and succeeded") && s.home("found").contains("/.local/bin/mine") && s.home("planted").is_empty(), "{args}");
+    // nobody read that script: the sign-in and Claude Code's settings were out of its reach, and nothing of it still runs
+    assert!(s.home(".signin/claude/.credentials.json").contains("tok-owner") && !log.contains("tok-owner"), "{log}");
+    assert!(!s.home(".claude/settings.json").contains("{}") && !s.home(".claude.json").contains("planted") && s.home(".toolrc") == "kept\n" && s.home("still") == "none\n", "{}", s.home("still"));
+
+    // a failure is told to Claude Code, with where to read it; the session goes on
+    let s = with("setup() { echo no such package; return 3; }\n\"$@\"\n");
+    let (ok, printed) = s.go();
+    let args = s.home("args");
+    assert!(ok && printed.contains("tools.sh setup failed (3): the session starts all the same"), "{printed}");
+    assert!(args.contains("just failed (status: 3)") && args.contains("tools-setup.log") && s.home("tools-setup.log") == "no such package\n", "{args}");
+
+    // one that does not end is ended, with what it started
+    let s = with("#!/bin/bash\ncase \"$1\" in\n  install | setup) sleep 600 & sleep 600 ;;\nesac\n");
+    let (ok, printed) = s.go();
+    assert!(ok && printed.contains("tools.sh setup failed (stopped after 0 minutes)"), "{printed}");
+
+    // asked to stop meanwhile: it ends there, and Claude Code never starts
+    let s = with("#!/bin/bash\nsetup() { sleep 600; }\n\"$@\"\n");
+    std::fs::write(s.dir.join("run/end"), "").unwrap();
+    let (ok, printed) = s.go();
+    assert!(ok && printed.contains("it was still being prepared") && s.home("args").is_empty(), "{printed}");
+
+    // the same, asked on the board
+    let s = with("#!/bin/bash\ncase \"$1\" in setup) sleep 600 ;; esac\n");
+    run("git", &["-C", s.dir.join("origin.git").to_str().unwrap(), "branch", "release", "main"]);
+    let (port, _heard) = board(|_, body| (200, if body.contains("PreToolUse") { r#"{"seq":8,"stop":true}"# } else { r#"{"seq":7}"# }.into()));
+    s.companion(port);
+    let (ok, printed) = s.go();
+    assert!(ok && printed.contains("stopped from the agent board") && s.home("args").is_empty(), "{printed}");
+
+    // the word alone is not a command: nothing runs, and a person is only told what could be written
+    let s = with("#!/bin/bash\n# see claude setup-token\ntouch \"$HOME/ran\"\n");
+    let (ok, printed) = s.go();
+    assert!(ok && !printed.contains("preparing") && !s.dir.join("home/ran").exists() && s.home("args").contains("propose to write a tools.sh"), "{printed}");
 }
 
 #[test]

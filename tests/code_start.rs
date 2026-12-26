@@ -345,6 +345,7 @@ fn the_image_is_built_with_every_file_its_dockerfile_copies() {
     let copied: Vec<&str> = dockerfile
         .lines()
         .filter_map(|line| line.strip_prefix("COPY "))
+        .filter(|rest| !rest.starts_with("--from="))
         .flat_map(|rest| rest.rsplit_once(' ').unwrap().0.split(' '))
         .collect();
     assert!(copied.contains(&"board.js"), "{copied:?}");
