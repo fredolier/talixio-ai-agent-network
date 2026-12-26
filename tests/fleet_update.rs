@@ -25,7 +25,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if "/assets/" in self.path: return self.file(open(f"{root}/assets/" + self.path.rsplit("/", 1)[1], "rb").read())
         if not os.path.exists(f"{root}/published"): return self.say(502, {})
         if self.path.endswith("/latest"): return self.say(200, {"tag_name": "v" + open(f"{root}/published").read().strip()})
-        self.say(200, {"assets": [{"name": n, "url": f"{base}assets/{n}"} for n in os.listdir(f"{root}/assets")]})
+        if os.path.exists(f"{root}/no-tags"): return self.say(502, {})   # one version cannot be read, the latest one can
+        self.say(200, {"prerelease": os.path.exists(f"{root}/prerelease"), "assets": [{"name": n, "url": f"{base}assets/{n}"} for n in os.listdir(f"{root}/assets")]})
     def do_GET(self):
         if self.path.startswith("/repos/"): return self.github()
         up = os.path.exists(f"{root}/up")
@@ -563,6 +564,16 @@ fn a_newer_version_does_not_start_the_wait_again() {
     write(&w.path("assets/SHA256SUMS"), &format!("{PACKAGE_SHA256}  talixio-fleet_2.0.0_amd64.deb\n{PACKAGE_SHA256}  talixio-fleet_2.0.1_amd64.deb\n"), 0o644);
     let s = w.turn();
     assert!(s["available"] == "2.0.1" && s["planned"] == "2.0.0" && s["planned_at"] == (now - 3600 + 86400) * 1000 && w.installed("1.0.0"), "{s}");
+    // an answer that does not come does not make it lose its night; turned into a pre-release, it is withdrawn
+    write(&w.path("no-tags"), "", 0o644);
+    let s = w.turn();
+    assert!(s["planned"] == "2.0.0" && s["planned_at"] == (now - 3600 + 86400) * 1000 && s["check_error"] != "", "{s}");
+    std::fs::remove_file(w.path("no-tags")).unwrap();
+    write(&w.path("prerelease"), "", 0o644);
+    since(now - 86401);
+    let s = w.turn();
+    assert!(s["planned_at"] == 0 && w.installed("1.0.0"), "{s}");
+    std::fs::remove_file(w.path("prerelease")).unwrap();
     since(now - 86401);
     let s = w.turn();
     assert!(s["state"] == "updated" && s["to"] == "2.0.0" && w.installed("2.0.0"), "{s}{}", w.read("setup/auto.log"));

@@ -144,16 +144,24 @@ due() {
 # A newer version takes the place of the one announced when that costs no wait. Otherwise the one announced keeps its night and the newer
 # one comes after it: several versions a day used to start the wait again each time, and nothing was ever installed.
 announced() {
-    local sum="" version="" known="" since="" now refused
+    local sum="" version="" known="" since="" now refused code=0
     now="$(date +%s)"
     refused="$(cat "$REFUSED" 2>/dev/null || true)"
     WANT="$1"
     [ ! -s "$SEEN" ] || read -r version known since < "$SEEN" || true
     if [ -n "$version" ] && [ "$version" != "$1" ]; then
         if [ "$version" != "$refused" ] && newer "$version" "$(installed)" && newer "$1" "$version" && [[ "$since" =~ ^[0-9]+$ ]] \
-            && { [ "$1" = "$refused" ] || [ "$(due "$since")" -lt "$(due "$now")" ]; } \
-            && sum="$(fleet_update --to "$version" --sum 2>"$LOG")"; then WANT="$version"
-        else forget; version=""; sum=""   # it starts from nothing if it comes back
+            && { [ "$1" = "$refused" ] || [ "$(due "$since")" -lt "$(due "$now")" ]; }; then
+            WANT="$version"
+            sum="$(fleet_update --to "$version" --sum 2>"$LOG")" || code=$?
+            if [ "$code" != 0 ] && [ "$code" != 4 ]; then
+                status check_error="the checksum of $version could not be read"   # an answer that did not come: it keeps its night
+                return 1
+            fi
+        fi
+        if [ "$WANT" != "$version" ] || [ "$code" = 4 ]; then   # replaced, or withdrawn (4): it starts from nothing if it comes back
+            forget
+            WANT="$1"; version=""; sum=""
         fi
     fi
     if [ "$WANT" = "$refused" ]; then forget; return 1; fi

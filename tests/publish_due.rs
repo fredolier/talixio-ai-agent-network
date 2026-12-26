@@ -44,21 +44,26 @@ impl Repo {
         let out = Command::new("bash")
             .arg(root.join("clone/scripts/ci/publish-due.sh"))
             .env("PATH", format!("{}:{}", root.join("bin").display(), std::env::var("PATH").unwrap()))
-            .envs([("ROOT", root.to_str().unwrap()), ("GITHUB_EVENT_NAME", event), ("GITHUB_REPOSITORY", "o/r"), ("GITHUB_SHA", &self.sha)])
+            .envs([("ROOT", root.to_str().unwrap()), ("GITHUB_EVENT_NAME", event), ("GITHUB_REPOSITORY", "o/r"), ("GITHUB_REF_NAME", "work"), ("GITHUB_SHA", &self.sha)])
             .output()
             .unwrap();
         out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
     }
 }
 
-const MERGED: &str = r#"[{"merged_at":"2026-12-26T06:19:58Z","merge_commit_sha":"SHA"}]"#;
+const MERGED: &str = r#"[{"merged_at":"2026-12-26T06:19:58Z","merge_commit_sha":"SHA","base":{"ref":"work"}}]"#;
 
 #[test]
 fn only_a_merge_with_a_new_version_publishes_by_itself() {
     let repo = Repo::new();
     assert_eq!(repo.due("push", MERGED).as_deref(), Some("due=true\n"));
-    // pushed straight to the branch; still open; merged, but by another commit than this one
-    for pulls in ["[]", r#"[{"merged_at":null,"merge_commit_sha":"SHA"}]"#, r#"[{"merged_at":"2026-12-26T06:19:58Z","merge_commit_sha":"0000"}]"#] {
+    // pushed straight to the branch; still open; merged by another commit than this one; merged into another branch, then pushed here
+    for pulls in [
+        "[]",
+        r#"[{"merged_at":null,"merge_commit_sha":"SHA","base":{"ref":"work"}}]"#,
+        r#"[{"merged_at":"2026-12-26T06:19:58Z","merge_commit_sha":"0000","base":{"ref":"work"}}]"#,
+        r#"[{"merged_at":"2026-12-26T06:19:58Z","merge_commit_sha":"SHA","base":{"ref":"some-side-branch"}}]"#,
+    ] {
         assert_eq!(repo.due("push", pulls).as_deref(), Some("due=false\n"), "{pulls}");
     }
     // asked for by a person: whatever the commit is

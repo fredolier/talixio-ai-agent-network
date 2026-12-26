@@ -1941,7 +1941,7 @@ Demandé le 2026-11-20. Rien n'est codé.
     - La page du maître (Réglages, Nouveautés) montre la version prête et porte « Mettre à jour maintenant », « Ne pas l'installer » et
       « Vérifier maintenant », par les routes qui existaient déjà. Le menu signale une version prête.
     - Publier : la fusion d'une pull request dont la version n'a pas encore d'étiquette lance « publish » toute seule
-      (`scripts/ci/publish-due.sh`), après les mêmes tests. Un commit poussé droit sur la branche ne publie rien. Le bouton reste.
+      (`scripts/ci/publish-due.sh`), après les mêmes tests. Un autre commit poussé droit sur la branche ne publie rien. Le bouton reste.
     - Écartée : donner à talixio-debian des commandes SSH sur le maître (Fred, le 26/12).
     - Limites : qui peut fusionner peut publier, donc installer la nuit suivante. Protéger la branche de travail (réglage du dépôt) le
       réserve aux pull requests ; à faire par Fred. Huit heures de préavis au lieu de vingt-quatre.
@@ -2250,16 +2250,17 @@ Par l'auteur. Hypothèse : la branche ouverte contient un `tools.sh` écrit par 
 
 ### Soixante-deuxième passe (2026-12-26) : installation la nuit, bouton du maître, publication à la fusion (décision 101)
 
-Par l'auteur, à la lecture et par les tests.
+Par l'auteur, puis relue par une autre session, qui a rejoué le préavis avec une horloge simulée : jamais moins de huit heures.
 
 | N° | Gravité | Constat | Suite |
 |---|---|---|---|
 | AU1 | Moyenne | Une version plus récente publiée le soir aurait pu être installée la nuit même, à la place de celle annoncée le matin. | ✅ Chaque version garde son propre préavis de huit heures ; l'ancienne garde sa nuit. Test. |
-| AU2 | Moyenne | Publier à chaque poussée aurait installé sur le maître un commit que personne n'a relu. | ✅ Seule la fusion d'une pull request publie, et seulement une version sans étiquette ; une question sans réponse (GitHub, étiquettes) arrête. Tests. |
-| AU3 | Basse | Une version annoncée puis retirée de GitHub bloquait la suivante, ou revenait installée sans préavis. | ✅ Oubliée dès que son empreinte n'est plus lisible et qu'une autre est sortie ; annoncée de nouveau si elle revient. Test. |
+| AU2 | Moyenne | Publier à chaque poussée aurait installé sur le maître un commit que personne n'a relu. | ✅ Seule la fusion d'une pull request dans cette branche publie, et seulement une version sans étiquette ; une question sans réponse (GitHub, étiquettes) arrête. Tests. La branche n'était pas vérifiée : relevé à la relecture, corrigé. 📌 Pousser à la main la tête d'une pull request ouverte la fait dire fusionnée par GitHub : seule la protection de la branche ferme ce cas. |
+| AU3 | Basse | Une version annoncée puis retirée de GitHub bloquait la suivante, ou revenait installée sans préavis. | ✅ Oubliée quand GitHub ne l'a plus, ou l'a repassée en brouillon ou en pré-version, et qu'une autre est sortie ; annoncée de nouveau si elle revient. Une panne de réseau ne lui fait plus perdre sa nuit (relecture). Tests. |
 | AU4 | Basse | La nuit du changement d'heure, 2 h n'existe pas : le calcul échouait et rien n'était installé. | ✅ 3 h. Test à l'heure de Paris. |
 | AU5 | Basse | « Ne pas l'installer » aurait affiché la dernière version alors qu'il arrête celle qui est prévue. | ✅ `planned` dans la réponse, montré par la page et écrit au journal. Test. |
 | AU6 | Information | Huit heures de préavis au lieu de vingt-quatre, et qui fusionne publie : un compte GitHub volé installe la nuit suivante si personne ne lit l'annonce. | Accepté, choix de Fred. `FLEET_NOTICE_S=86400` rend le jour ; protection de la branche de travail à activer. |
+| AU7 | Information | Une seule version arrêtée est retenue : arrêter la 1.2 puis la 1.3, et retirer la 1.3, fait annoncer la 1.2 de nouveau. | 📌 Avec un préavis neuf, qu'on peut arrêter. |
 
 ### Soixante et unième passe (2026-12-26) : des conversations allégées plus tôt (décision 100)
 
