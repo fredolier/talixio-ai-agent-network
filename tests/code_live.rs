@@ -710,6 +710,7 @@ fn a_session_has_its_work_merged_where_a_person_let_it_and_only_for_what_it_may_
         run("git", &["-C", seed.to_str().unwrap(), "push", "-q", s.dir.join("origin.git").to_str().unwrap(), "main:release"]);
         let origin = s.dir.join("origin.git");
         let git = move |args: &[&str]| run("git", &[&["-C", origin.to_str().unwrap()], args].concat()).trim().to_string();
+        let taken = rule.contains("TAKEN_BACK").then(|| s.dir.join("run/no-merge"));
         let (port, heard) = board(move |path, body| {
             let tip = git(&["for-each-ref", "--format=%(objectname)", "refs/heads/fleet/companion"]);
             let pr = serde_json::json!({ "number": 7, "html_url": "https://github.com/acme/app/pull/7", "head": { "ref": "fleet/companion", "sha": tip, "repo": { "full_name": "acme/app" } }, "base": { "ref": "release" }, "draft": false, "mergeable_state": "clean" });
@@ -719,7 +720,13 @@ fn a_session_has_its_work_merged_where_a_person_let_it_and_only_for_what_it_may_
                     git(&["update-ref", "refs/heads/release", &made]);
                     (200, serde_json::json!({ "merged": body.contains(&tip), "sha": made }).to_string())
                 }
-                p if p.contains("/check-runs") => (200, r#"{"check_runs":[{"name":"tests","status":"completed","conclusion":"success"}]}"#.into()),
+                p if p.ends_with("/branches/release") => (200, serde_json::json!({ "commit": { "sha": git(&["rev-parse", "release"]) } }).to_string()),
+                p if p.contains("/reviews") => (200, "[]".into()),
+                p if p.contains("/check-runs") => {
+                    // a person takes the permission back while the checks are looked at
+                    if let Some(mark) = &taken { std::fs::write(mark, "").unwrap(); }
+                    (200, r#"{"check_runs":[{"name":"tests","status":"completed","conclusion":"success"}]}"#.into())
+                }
                 p if p.ends_with("/pulls/7") => (200, pr.to_string()),
                 p if p.contains("/pulls") => (200, serde_json::json!([pr]).to_string()),
                 p if p.contains("/api/agents/wait") => (204, String::new()),
@@ -750,6 +757,11 @@ fn a_session_has_its_work_merged_where_a_person_let_it_and_only_for_what_it_may_
         // a CI file is put back before the push: nothing of it is left to merge
         assert!(if file.contains("workflows") { !s.git(&["ls-tree", "-r", "--name-only", "release"]).contains("new.yml") } else { !merged && s.home("live/merged").contains(file) && heard.contains("merge_refused") }, "{file}: {}\n{printed}", s.home("live/merged"));
     }
+    // a commit that tells the CI to skip it; then a permission taken back while its checks were looked at
+    let (s, printed, _) = run_with("CODE_MERGE=1\n", &format!("save first; git commit -q --amend -m 'work [skip ci]'; {ask}; answer Done.; sleep 5"));
+    assert!(!s.git(&["log", "--format=%s", "release"]).contains("merged") && s.home("live/merged").contains("tells the CI to skip it"), "{}\n{printed}", s.home("live/merged"));
+    let (s, printed, _) = run_with("CODE_MERGE=1\nTAKEN_BACK=1\n", &format!("save first; {ask}; answer Done.; sleep 9"));
+    assert!(!s.git(&["log", "--format=%s", "release"]).contains("merged") && s.home("live/merged").contains("now leaves merging to the person"), "{}\n{printed}", s.home("live/merged"));
     // a commit that is not the one pushed, then a project where nobody allowed it
     let (s, ..) = run_with("CODE_MERGE=1\n", "save first; git rev-parse HEAD^ > \"$HOME/live/merge\"; answer Done.; sleep 5");
     assert!(!s.git(&["log", "--format=%s", "release"]).contains("merged") && s.home("live/merged").contains("not the last one pushed"));

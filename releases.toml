@@ -18,7 +18,7 @@ text = "La fusion s'allume dépôt par dépôt, depuis l'assistant ; elle est é
 
 [[release.changes]]
 kind = "nouveau"
-text = "Ce qui touche aux contrôles automatiques, aux scripts qu'ils lancent, aux règles des agents ou à un fichier de secrets t'attend toujours. Chaque fusion est dite sur le tableau, avec l'adresse de la page où un bouton la défait."
+text = "Ce qui touche aux contrôles automatiques, à ce qu'ils lancent, aux règles des agents, au déploiement ou à un fichier de secrets t'attend toujours, comme une relecture qui demande des changements. Éteindre un dépôt vaut tout de suite, même dans les sessions ouvertes. Chaque fusion est dite sur le tableau, avec l'adresse de la page où un bouton la défait."
 
 [[release.changes]]
 kind = "sécurité"
@@ -26,7 +26,7 @@ text = "La session ne tient aucun jeton et ne juge pas de son travail : elle dem
 
 [[release.changes]]
 kind = "attention"
-text = "Avant d'allumer un dépôt, regarde si une fusion y publie ou y déploie toute seule. L'image des sessions est reconstruite à la mise à jour (paquet `code` v34). Le jeton git doit avoir le droit d'écrire dans la branche visée."
+text = "Le dépôt de la flotte ne peut pas être allumé : une fusion y installe la version la nuit suivante. Avant d'allumer un autre dépôt, regarde si une fusion y publie ou y déploie toute seule. L'image des sessions est reconstruite à la mise à jour (paquet `code` v34). Le jeton git doit avoir le droit d'écrire dans la branche visée."
 
 [[release]]
 version = "0.84.0"

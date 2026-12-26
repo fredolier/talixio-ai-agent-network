@@ -310,6 +310,8 @@ fn merge(forge: &str, go: &str, change: impl Fn(&mut serde_json::Value)) -> (i32
             "head": { "ref": "fleet/x", "sha": sha, "repo": { "full_name": "acme/app" } }, "base": { "ref": "main" }, "draft": false, "mergeable_state": "clean",
             "sha": sha, "source_branch": "fleet/x", "target_branch": "main", "source_project_id": 1, "target_project_id": 1, "detailed_merge_status": "mergeable", "head_pipeline": { "status": "success" } },
         "checks": [{ "name": "tests", "status": "completed", "conclusion": "success" }], "statuses": [{ "name": "tests", "status": "success" }], "merge": 200, "undraft": {},
+        // what the project's branch ran, what people said of it, how often it was made a draft again, and what is there once it is merged
+        "ran": [{ "name": "tests", "status": "completed", "conclusion": "failure" }], "reviews": [], "again": 0, "over": [],
     });
     change(&mut says);
     *SAYS.lock().unwrap() = says;
@@ -317,10 +319,18 @@ fn merge(forge: &str, go: &str, change: impl Fn(&mut serde_json::Value)) -> (i32
         let says = SAYS.lock().unwrap();
         match request {
             r if r.contains("/merge ") => (says["merge"].as_u64().unwrap() as u16, r#"{"merged":true,"state":"merged","sha":"feedfeedfeedfeed","merge_commit_sha":"feedfeedfeedfeed","message":"no"}"#.into()),
-            r if r.starts_with("PUT ") || r.contains("/graphql") => (200, says["undraft"].to_string()),
+            r if r.contains("/graphql") => (200, serde_json::json!({ "data": { "node": { "timelineItems": { "totalCount": says["again"] } } } }).to_string()),
+            r if r.starts_with("PUT ") => (200, says["undraft"].to_string()),
+            r if r.contains("/branches/main ") => (200, serde_json::json!({ "commit": { "sha": "b".repeat(40), "id": "b".repeat(40) } }).to_string()),
+            r if r.contains(&"b".repeat(40)) => (200, if r.contains("/check-runs") { serde_json::json!({ "check_runs": says["ran"] }) } else {
+                serde_json::json!(says["ran"].as_array().unwrap().iter().map(|c| serde_json::json!({ "name": c["name"], "status": if c["conclusion"] == "failure" { "failed" } else { "success" } })).collect::<Vec<_>>())
+            }.to_string()),
+            r if r.contains("/reviews?") || r.contains("/reviewers ") => (200, says["reviews"].to_string()),
+            r if r.contains("/notes?") => (200, if says["again"] == 0 { "[]".into() } else { r#"[{"system":true,"body":"marked this merge request as **draft**"}]"#.into() }),
+            r if r.contains("state=closed") || r.contains("state=merged") => (200, says["over"].to_string()),
             r if r.contains("/check-runs") => (200, serde_json::json!({ "check_runs": says["checks"], "total_count": says["total"] }).to_string()),
             r if r.contains("/statuses") => (200, says["statuses"].to_string()),
-            r if r.contains("state=open") => (200, serde_json::json!([says["pr"]]).to_string()),
+            r if r.contains("state=open") => (200, if says["over"] == serde_json::json!([]) { serde_json::json!([says["pr"]]).to_string() } else { "[]".into() }),
             _ => (200, says["pr"].to_string()),
         }
     });
@@ -328,11 +338,11 @@ fn merge(forge: &str, go: &str, change: impl Fn(&mut serde_json::Value)) -> (i32
     std::fs::write(tmp.path().join("git-token"), "secret-git-token\n").unwrap();
     let out = Command::new("node")
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/merge.js"))
-        .env("FORGE", forge).env("OWNER", "acme").env("REPO", "app").env("PROJECT", "acme/app").env("BRANCH", "fleet/x").env("SHA", sha).env("BASE", "main").env("GO", go)
-        .env("OUT", tmp.path().join("out")).env("TOKEN_FILE", tmp.path().join("git-token")).env("API", format!("http://127.0.0.1:{port}"))
+        .env("FORGE", forge).env("OWNER", "acme").env("REPO", "app").env("PROJECT", "acme/app").env("BRANCH", "fleet/x").env("SHA", sha).env("BASE", "main").env("GO", if go.is_empty() { "" } else { "1" })
+        .env("OUT", tmp.path().join("out")).env("CLOSED", tmp.path().join(if go == "taken back" { "git-token" } else { "none" })).env("TOKEN_FILE", tmp.path().join("git-token")).env("API", format!("http://127.0.0.1:{port}"))
         .output()
         .unwrap();
-    let changed = seen.lock().unwrap().iter().filter(|h| !h.starts_with("GET ")).cloned().collect();
+    let changed = seen.lock().unwrap().iter().filter(|h| !h.starts_with("GET ") && !h.contains("\"query($id")).cloned().collect();
     let told = serde_json::from_slice(&std::fs::read(tmp.path().join("out")).unwrap_or_default()).unwrap_or_default();
     (out.status.code().unwrap(), String::from_utf8_lossy(&out.stdout).trim().to_string(), changed, told)
 }
@@ -345,6 +355,7 @@ fn a_pull_request_is_merged_only_when_the_forge_says_everything_passed() {
         let (code, said, changed, told) = merge(forge, "1", |_| {});
         assert_eq!(code, 0, "{said}");
         assert!(changed.len() == 1 && changed[0].contains("/5/merge ") && changed[0].contains("\"sha\":\"0123456789abcdef0123456789abcdef01234567\""), "the commit goes with the order: {changed:?}");
+        assert!(changed[0].contains("Asked by its code session") && !changed[0].contains("Draft: x"), "the session's words are not in the commit: {changed:?}");
         assert!(told["commit"] == "feedfeedfeedfeed" && told["branch"] == "main" && told["url"].as_str().unwrap().ends_with("/5") && said.contains("Revert"), "{told}");
         // only asked whether it may: nothing is changed, a draft included
         for draft in [false, true] {
@@ -374,6 +385,37 @@ fn a_pull_request_is_merged_only_when_the_forge_says_everything_passed() {
         no(5, Box::new(|s| { s["pr"]["mergeable_state"] = "blocked".into(); s["pr"]["detailed_merge_status"] = "not_approved".into() }));
         no(5, Box::new(|s| { s["pr"]["mergeable_state"] = "something_new".into(); s["pr"]["detailed_merge_status"] = "something_new".into() }));
         no(3, Box::new(|s| { s["pr"]["mergeable_state"] = "unknown".into(); s["pr"]["detailed_merge_status"] = "checking".into() }));
+        // left out here, by a commit that skips the CI or by a condition, while something else is green beside it
+        let other = |name: &str| json!([{ "name": name, "status": "completed", "conclusion": "success" }]);
+        no(5, Box::new(move |s| { s["checks"] = other("secrets scan"); s["statuses"] = json!([{ "name": "secrets scan", "status": "success" }]) }));
+        no(5, Box::new(|s| { s["ran"] = json!([]); s["checks"].as_array_mut().unwrap().push(json!({ "name": "more", "status": "completed", "conclusion": "skipped" })); s["statuses"].as_array_mut().unwrap().push(json!({ "name": "more", "status": "skipped" })) }));
+        assert_eq!(merge(forge, "1", |s| s["ran"] = json!([])).0, 0, "the project's branch has no check of its own to compare with");
+        // a person's gesture on the page: the last word of each counts, and a comment is not one
+        let (asks, agrees) = if forge == "github" { ("CHANGES_REQUESTED", "APPROVED") } else { ("requested_changes", "approved") };
+        let said_by = |id: u64, state: &str| json!({ "user": { "id": id }, "state": state });
+        for list in [json!([said_by(1, asks)]), json!([said_by(1, agrees), said_by(2, asks)])] {
+            no(5, Box::new(move |s| s["reviews"] = list.clone()));
+        }
+        if forge == "github" {
+            no(5, Box::new(move |s| s["reviews"] = json!([said_by(1, asks), said_by(1, "COMMENTED"), said_by(2, agrees)])));
+        }
+        assert_eq!(merge(forge, "1", |s| s["reviews"] = json!([said_by(1, asks), said_by(1, agrees)])).0, 0);
+        no(5, Box::new(|s| { s["pr"]["draft"] = true.into(); s["again"] = 1.into() }));
+        // taken back since it was asked, whatever the state it is in
+        for draft in [false, true] {
+            let (code, said, changed, _) = merge(forge, "taken back", |s| s["pr"]["draft"] = draft.into());
+            assert!(code == 5 && changed.iter().all(|h| !h.contains("mutation") && !h.starts_with("PUT")) && said.contains("leaves merging to the person"), "{said} {changed:?}");
+        }
+        // the answer to the order was lost: it is found merged, at that commit only
+        for (sha, code) in [("0123456789abcdef0123456789abcdef01234567", 0), ("ffffffffffffffffffffffffffffffffffffffff", 5)] {
+            let (got, said, changed, told) = merge(forge, "", |s| {
+                let mut over = s["pr"].clone();
+                (over["sha"], over["head"]["sha"], over["merged_at"], over["merge_commit_sha"]) = (sha.into(), sha.into(), "2026-12-26".into(), "feedfeedfeedfeed".into());
+                s["over"] = json!([over]);
+            });
+            assert!(got == code && changed.is_empty() && (told["commit"] == "feedfeedfeedfeed") == (code == 0), "{said} {told}");
+        }
+        assert_eq!(merge(forge, "1", |s| s["merge"] = 502.into()).0, 3, "asked again: it may have been done");
         // refused by the forge itself
         let (code, said, _, told) = merge(forge, "1", |s| s["merge"] = 409.into());
         assert!(code == 5 && said.contains("409") && told["commit"] == "", "{said}");
@@ -382,4 +424,56 @@ fn a_pull_request_is_merged_only_when_the_forge_says_everything_passed() {
     assert_eq!(code, 5, "a check may have failed among those not read");
     let (code, ..) = merge("gitlab", "1", |s| s["pr"]["head_pipeline"]["status"] = "failed".into());
     assert_eq!(code, 5);
+}
+
+/// What the work changes, and whether a person has to merge it: the CI never says the name of all that decides of its checks.
+#[test]
+fn what_decides_of_the_checks_waits_for_a_person() {
+    if !node() || Command::new("git").arg("--version").output().is_err() { return; }
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path();
+    let git = |args: &[&str]| {
+        let out = Command::new("git").arg("-C").arg(repo).args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]).args(args).output().unwrap();
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    let put = |path: &str, text: &str| {
+        let path = repo.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    git(&["init", "-q", "-b", "main"]);
+    put(".github/workflows/ci.yml", "on: push\njobs:\n  a:\n    steps:\n      - uses: ./tools/check\n      - run: make test && npm test\n      - run: ./gradlew build && bin/ci && Tools/RUN.SH\n      - run: cd scripts && ./x.sh\n      - run: for f in checks/*; do $f; done\n      - run: python -m lint.all --config=quality.cfg\n      - run: cat README.md\n");
+    put(".gitlab-ci.yml", "include:\n  - local: ci/tests.yml\n");
+    put("scripts/x.sh", "node ../lib/runner\n");
+    put("web/package.json", r#"{"scripts":{"test":"node tests/web.js"},"version":"1"}"#);
+    put("Makefile", "test:\n\t./deep/make-test\n");
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "first"]);
+    let held = |changes: &[(&str, &str)]| {
+        git(&["checkout", "-q", "-B", "work", "main"]);
+        changes.iter().for_each(|(path, text)| put(path, text));
+        git(&["add", "-f", "."]);
+        git(&["commit", "-q", "-m", "work"]);
+        let out = Command::new("node").arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/held.js"))
+            .env("REPO", repo).env("FROM", "refs/heads/main").env("COMMIT", "refs/heads/work").env("CI_PATHS", ".github/workflows\n.gitlab-ci.yml").output().unwrap();
+        git(&["checkout", "-q", "main"]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8(out.stdout).unwrap()
+    };
+    for path in [
+        // what a name in the CI leads to, near or far
+        ".github/workflows/ci.yml", "Makefile", "sub/GNUmakefile", "justfile", "Taskfile.yml", "gradlew", "bin/ci", "Tools/RUN.SH", "tools/check/action.yml", "tools/check/index.js",
+        "ci/tests.yml", "scripts/x.sh", "checks/new.sh", "checks/all", "lint/all.py", "quality.cfg", "lib/runner.js", "web/tests/web.js", "deep/make-test",
+        // who reviews, what agents are told, what may hold a secret, what runs by itself, where it is deployed
+        "CODEOWNERS", "docs/CODEOWNERS", ".agents/x.md", ".windsurfrules", ".clinerules", "sub/claude.md", ".claude/settings.json", ".envrc", ".git-credentials", "auth.json", ".htpasswd", "a.tfvars", "a.tfstate", "a.p8", "deploy/.env.prod",
+        "tools.sh", ".husky/pre-commit", ".devcontainer/x", ".vscode/tasks.json", ".yarnrc.yml", ".pnpmfile.cjs", ".cargo/config.toml", "wrangler.toml", "fly.toml",
+    ] {
+        assert_eq!(held(&[(path, "changed\n")]).trim(), path);
+    }
+    // the scripts of a package, not its version; a new one that has some
+    assert_eq!(held(&[("web/package.json", r#"{"scripts":{"test":"true"},"version":"1"}"#)]).trim(), "web/package.json");
+    assert_eq!(held(&[("composer.json", r#"{"scripts":{"test":"true"}}"#), ("web/package.json", "{")]).trim(), "composer.json\nweb/package.json");
+    // the work itself
+    let work = [("web/package.json", r#"{"scripts":{"test":"node tests/web.js"},"version":"2"}"#), ("src/app.js", "x"), ("src/main.rs", "x"), ("README.md", "x"), ("tests/unit.py", "x"), (".env.example", "x"), ("checks/notes.txt", "x"), ("composer.json", "{}")];
+    assert_eq!(held(&work), "");
 }

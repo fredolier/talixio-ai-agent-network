@@ -83,11 +83,9 @@ tell_agent() { printf '%s\n' "$2" | GIT_SECONDS=5 as_agent_bounded sh -c 'cat > 
 # --- the merge ---
 # A person opens it project by project. Claude Code asks for it, by writing the commit in ~/live/merge; root looks at what the
 # work changes, then the forge's word is waited for (merge.js). Nothing here goes by what the session says of its own work.
-MERGE_RULE="This project lets you have your pull request merged. When the work is finished, tried and worth keeping, run « git rev-parse HEAD > ~/live/merge » after your last commit, then answer: the fleet merges that commit by itself, once every check of it has passed, and tells the person. Do not ask for it when the person wants to look first. It refuses what fails or conflicts, and leaves to the person what changes the CI, the scripts the CI runs, the rules of the agents or a file of secrets; ~/live/merged says how it went. Once merged, go on from the project's branch: merge refs/forge/<its name> into yours. When the person asks to undo a merge, revert that merge commit on your branch (git revert -m 1), and ask for the merge of that."
-# never merged without a person: what drives the CI is in CI_PATHS; then what tells the agents what to do, and what may hold a secret
-MERGE_NEVER='(^|/)(\.github|\.claude|\.codex|\.cursor|\.gemini)/|(^|/)(CLAUDE(\.local)?\.md|AGENTS(\.override)?\.md|GEMINI\.md|\.mcp\.json|\.cursorrules|\.gitmodules|\.npmrc|\.netrc|\.pypirc|id_(rsa|dsa|ecdsa|ed25519)[^/]*|credentials(\.[a-z]+)?|secrets?\.[a-z]+)$|(^|/)\.env(\.[^/]*)?$|\.(pem|key|p12|pfx|jks|keystore|kdbx)$'
-MERGE_NEVER_BUT='(^|/)\.env\.(example|sample|template|dist)$'
-SCRIPTS='\.(sh|bash|py|js|mjs|cjs|ts|mts|php|rb|pl|ps1|cmd|bat|mk)$|(^|/)([Mm]akefile|[Jj]ustfile|Taskfile\.ya?ml)$'
+MERGE_RULE="This project lets you have your pull request merged. When the work is finished, tried and worth keeping, run « git rev-parse HEAD > ~/live/merge » after your last commit, then answer: the fleet merges that commit by itself, once every check of it has passed, and tells the person. Do not ask for it when the person wants to look first. It refuses what fails or conflicts, and leaves to the person what changes the CI, the scripts the CI runs, what those scripts start, the rules of the agents, a deployment or a file of secrets; ~/live/merged says how it went. Once merged, go on from the project's branch: merge refs/forge/<its name> into yours. When the person asks to undo a merge, revert that merge commit on your branch (git revert -m 1), and ask for the merge of that."
+# a commit that says so is not checked, by GitHub, GitLab and others: what stays green beside it says nothing of the work
+UNCHECKED='\[ *(skip|no)[ _-][a-z _-]+\]|\[ *[a-z]+[ _-]skip *\]|^ *skip-checks:|\*\*\*NO_CI\*\*\*'
 merge_sha=""; merge_pid=""; merge_calm=0; merge_from=0; merge_at=0
 
 # project_branch: brings what the project's branch became to root's copy. Sets $was, what it was there. The CI files put back
@@ -99,25 +97,11 @@ project_branch() {
     ci_base="$(git_root -C "$R" rev-parse "refs/heads/$from")"
 }
 
-# changed <since> <commit>: the names of the files that differ, one per line, as git quotes them, without the quotes
-changed() { git_root -C "$R" diff --name-only --no-renames "$@" | sed 's/^"//; s/"$//'; }
-
 # left_to_person <commit>: the files of the work that a merge without a person must not carry, one per line. False when it cannot be known.
-left_to_person() {
-    local since names now ci scripts name
-    since="$(git_root -C "$R" merge-base "refs/heads/$from" "$1")" || return 1
-    names="$(changed "$since" "$1")" && now="$(changed "refs/heads/$from" "$1")" || return 1
-    # what is already so in the project's branch is not the work's: the CI files put back are its own
-    names="$(grep -Fx -f <(printf '%s\n' "$now") <<< "$names")"
-    [ -n "$names" ] || return 0
-    ci="$(changed "$since" "$1" -- "${CI_PATHS[@]}")" || return 1
-    [ -z "$ci" ] || grep -Fx -f <(printf '%s\n' "$ci") <<< "$names"
-    grep -iE "$MERGE_NEVER" <<< "$names" | grep -viE "$MERGE_NEVER_BUT"
-    # a script the CI runs decides of its own check
-    scripts="$(grep -E "$SCRIPTS" <<< "$names")" || return 0
-    ci="$(git_root -C "$R" grep -h -I -e . "refs/heads/$from" -- "${CI_PATHS[@]}" 2>/dev/null)"
-    while IFS= read -r name; do [[ "$ci" != *"$name"* ]] || printf '%s\n' "$name"; done <<< "$scripts"
-}
+left_to_person() { timeout 120 env REPO="$R" FROM="refs/heads/$from" COMMIT="$1" CI_PATHS="$(printf '%s\n' "${CI_PATHS[@]}")" node "$LIB/held.js" 2>/dev/null; }
+
+# merge_open: whether merging is allowed here, still: the master leaves that file when a person takes it back (code-stop)
+merge_open() { [ -n "$merge" ] && [ ! -e "$S/no-merge" ]; }
 
 # merge_asked: after a turn, whether Claude Code asked for the merge of what was just pushed
 merge_asked() {
@@ -130,9 +114,10 @@ merge_asked() {
         [ -z "$merge_sha" ] || { merge_sha=""; [ -n "$wanted" ] || tell_agent merged "not merged: other commits were pushed since; ask for it again"; }
     fi
     [ -n "$wanted" ] || return 0
-    [ -n "$merge" ] || { tell_agent merged "not merged: this project leaves merging to the person"; return 0; }
+    merge_open || { tell_agent merged "not merged: this project leaves merging to the person"; return 0; }
     [ "$wanted" = "$live_head" ] && [ "$wanted" = "$(as_agent_bounded git -C "$W" rev-parse HEAD 2>/dev/null)" ] || { tell_agent merged "not merged: that commit is not the last one pushed; see ~/live/pushed, then ask for it again"; return 0; }
     rm -f "$S/merge.json"
+    if git_root -C "$R" log -1 --format=%B "refs/heads/$branch" | grep -qiE "$UNCHECKED"; then merge_over "not merged: the message of its last commit tells the CI to skip it; make another commit without that, then ask again"; return 0; fi
     project_branch && held="$(left_to_person "refs/heads/$branch")" || { merge_over "not merged: what it changes could not be compared with $from; ask for it again"; return 0; }
     if [ -n "$held" ]; then
         merge_over "left to the person, because it changes: $(sort -u <<< "$held" | head -n 8 | cut -c1-120 | paste -sd, | tr -c '\12\40-\176' '?')"; return 0
@@ -159,11 +144,12 @@ merge_look() {
         kill -0 "$merge_pid" 2>/dev/null || merge_wait
         return 0
     fi
+    merge_open || { merge_over "not merged: this project now leaves merging to the person"; return 0; }
     [ $((SECONDS - merge_at)) -ge "$CHECKS_BEAT" ] || return 0
     merge_at=$SECONDS
     forge_env || { merge_over "not merged: this forge is not one it can be asked of"; return 0; }
     # it says yes twice before it is merged: a workflow starts others when it ends
-    timeout 150 env "${forge_at[@]}" SHA="$merge_sha" BASE="$from" GO="$([ "$merge_calm" = 0 ] || echo 1)" OUT="$S/merge.json" node "$LIB/merge.js" > "$S/merge-said" 2>/dev/null 8>&- &
+    timeout 240 env "${forge_at[@]}" SHA="$merge_sha" BASE="$from" GO="$([ "$merge_calm" = 0 ] || echo 1)" OUT="$S/merge.json" CLOSED="$S/no-merge" node "$LIB/merge.js" > "$S/merge-said" 2>/dev/null 8>&- &
     merge_pid=$!
 }
 
@@ -189,5 +175,5 @@ merged_since() {
     local was
     project_branch || return 0
     git_root -C "$R" bundle create --quiet - "refs/heads/$from" "^$was" 2>/dev/null \
-        | as_agent_bounded sh -c 'cat > "$1/base.bundle" && git -C "$2" fetch --quiet --no-tags "$1/base.bundle" "+refs/heads/$3:refs/forge/$3"; rm -f "$1/base.bundle"' _ "$O" "$W" "$from" 2>/dev/null || true
+        | GIT_SECONDS=20 as_agent_bounded sh -c 'cat > "$1/base.bundle" && git -C "$2" fetch --quiet --no-tags "$1/base.bundle" "+refs/heads/$3:refs/forge/$3"; rm -f "$1/base.bundle"' _ "$O" "$W" "$from" 2>/dev/null || true
 }

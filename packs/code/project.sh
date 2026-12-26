@@ -24,11 +24,11 @@ branch_name() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] && [[ "$1" != *
 find_project() {
     local entries entry found
     LISTED_PROJECTS="${CODE_PROJECTS:-}"
-    case "${CODE_PROJECTS:-}" in *'/*'* | *'|chosen'*) ;; *) return 0 ;; esac
+    case "${CODE_PROJECTS:-}" in *'/*'* | *'|chosen'* | *'|merge='[-h]*) ;; *) return 0 ;; esac
     IFS=';' read -r -a entries <<< "$CODE_PROJECTS"
     for entry in ${entries[@]+"${entries[@]}"}; do
-        # one that a person chose is looked at again: a line written since may refuse it
-        [ "${entry%%=*}" != "$project" ] || [[ "$entry|" = *'|chosen|'* ]] || return 0
+        # one that a person chose is looked at again: a line written since may refuse it; so is what they chose for its merges
+        [ "${entry%%=*}" != "$project" ] || [[ "$entry|" = *'|chosen|'* || "$entry" = *'|merge='[-h]* ]] || return 0
     done
     found="$("$here/code-repos" "$project" 2>"$work/err")" || die "$(tail -n 1 "$work/err" | cut -c1-600 | plain)"
     project="${found%%=*}"; project_name "$project"
@@ -111,11 +111,10 @@ project_rules() {
             token=*) tokenof="${flag#token=}"; project_name "$tokenof" ;;
             id=*) [[ "${flag#id=}" =~ ^[0-9]{1,18}$ ]] || die "CODE_PROJECTS: \"$flag\" is not a repository's number: this is for the operator"; number="${flag#id=}" ;;
             max=[1-9] | max=1[0-6]) projmax="${flag#max=}" ;;
-            # the fleet merges the pull request a session asks for, once its checks passed. merge=<project>, merge=-<project>: what the
-            # person chose for that one, written by the master (src/merges.rs). A no is stronger than any yes.
-            merge | "merge=$project") merge=1 ;;
-            merge=off | "merge=-$project") never=1 ;;
-            merge=-[a-z0-9]* | merge=[a-z0-9]*) project_name "$(printf '%s' "${flag#merge=}" | sed 's/^-//')" ;;
+            # the fleet merges the pull request a session asks for, once its checks passed. What the person chose is one of these two by
+            # now: code-repos applied it to this very repository (find_project). A no is stronger than any yes.
+            merge) merge=1 ;;
+            merge=off) never=1 ;;
             pr=draft | pr=ready | pr=off) projpr="${flag#pr=}" ;;
             gitlab | github) forge="$flag" ;;
             ci) ci=1 ;;                       # its sessions may change the files that drive the CI (put back otherwise)

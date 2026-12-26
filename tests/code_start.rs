@@ -604,8 +604,7 @@ fn the_tests_database_takes_plain_names_only() {
 fn a_merge_is_only_given_where_it_was_opened() {
     let base = "https://github.com/acme/site|companion|pr=draft";
     for (rules, open) in [
-        ("", false), ("|merge", true), ("|merge=site", true), ("|merge=other", false), ("|merge|merge=-other", true),
-        ("|merge|merge=off", false), ("|merge=site|merge=off", false), ("|merge|merge=-site", false), ("|merge|pr=off", false), ("|merge|client=claude", false),
+        ("", false), ("|merge", true), ("|merge|merge=off", false), ("|merge|pr=off", false), ("|merge|client=claude", false),
     ] {
         let t = tempfile::tempdir().unwrap();
         fake_docker(t.path(), 0);
@@ -617,4 +616,34 @@ fn a_merge_is_only_given_where_it_was_opened() {
     fake_docker(t.path(), 0);
     let (ok, out) = start(t.path(), &format!("site={base}|merge=$(id)"), "site");
     assert!(!ok && out.contains("this is for the operator"), "{out}");
+}
+
+/// What a person takes back holds at once in the sessions that are open, and one that cannot be told is not passed over.
+#[test]
+fn open_sessions_are_told_when_merging_is_taken_back() {
+    let t = tempfile::tempdir().unwrap();
+    fake_docker(t.path(), 0);
+    std::fs::write(t.path().join("open"), "c1\nc2\n").unwrap();
+    let tell = |how: &str, deaf: &str| {
+        let docker = t.path().join("bin/docker-tell");
+        std::fs::write(&docker, format!("#!/bin/bash\n[ \"$1 $2\" != 'exec {deaf}' ] || exit 1\nexec {} \"$@\"\n", t.path().join("bin/docker").display())).unwrap();
+        std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let out = Command::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/code-stop"))
+            .args(["site", how])
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("TALIXIO_CODE_DOCKER", &docker)
+            .env("TMPDIR", t.path())
+            .env("TALIXIO_AGENT", "/opt/talixio-agent")
+            .env("CODE_SSH_KEY", "this-machine")
+            .output()
+            .unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).to_string())
+    };
+    assert_eq!(tell("--merge=off", ""), (true, String::new()));
+    let said = calls(t.path());
+    assert!(said.contains("exec c1 sh -c touch /run/talixio/no-merge") && said.contains("exec c2 sh -c touch") && said.contains("code-companion=site"), "{said}");
+    let (ok, why) = tell("--merge=off", "c1");
+    assert!(!ok && why.contains("1 open session(s) of \"site\" could not be told"), "{why}");
+    assert!(tell("--merge=on", "").0 && calls(t.path()).contains("exec c1 sh -c rm -f /run/talixio/no-merge"));
 }

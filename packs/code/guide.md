@@ -75,12 +75,19 @@ fleet does it, with the git token the session never holds. Off everywhere at fir
 with the rule `merge` in `CODE_PROJECTS`; `merge=off` there wins over any choice, and a client's project never has it.
 
 - Checked by the fleet at the forge, not by the model: the open pull request of this very branch and commit, every check of that commit
-  passed (twice, a minute apart) and at least one there, no conflict, nothing more asked by the repository's rules (a review, a protected
-  branch). A project without CI is never merged.
-- Left to you: what changes the CI files, a script they name, the agents' rules (`CLAUDE.md`, `AGENTS.md`, `.claude/`…) or a file that may
-  hold a secret.
+  passed (twice, a minute apart) and at least one there, those that the project's own branch runs among them, no conflict, no review that
+  asks for changes, nothing more asked by the repository's rules (a protected branch). A project without CI is never merged. A commit
+  that tells the CI to skip it, or a pull request somebody made a draft again, is not either.
+- Left to you: the CI files, what they name, what those scripts start in turn, `Makefile` and its like, the scripts of `package.json`;
+  who reviews (`CODEOWNERS`), the agents' rules (`CLAUDE.md`, `AGENTS.md`, `.claude/`…), what runs at an installation or in the next session
+  (`tools.sh`, `.husky/`, `.npmrc`…), where it is deployed, and a file that may hold a secret. In doubt, a file is left to you.
+- Your yes is for one repository, by its address and its number: not for another of that name. Closing the repository, or giving it to a
+  client, takes it away. Your no holds at once in the sessions that are open; the assistant says so when one could not be told. A session
+  that was just being started at that moment keeps what it read: look at it again a minute later. A change in `CODE_PROJECTS` itself holds
+  for the next sessions.
+- It cannot be allowed for the fleet's own repository: what is merged there installs itself on the master, these very checks included.
 - It is a merge commit. The board says each one, with its address; the button Revert of that page undoes it, or ask the session.
-- What it does not see: a test the work itself made weaker. Do not allow it where a merge deploys or publishes by itself, unless you want that.
+- What it does not see: a test the work itself made weaker, its settings (`conftest.py`, `build.rs`) or a dependency it changed. Do not allow it where a merge deploys or publishes by itself, unless you want that.
 - The token needs to write to the target branch ("Contents" and "Pull requests: write" on GitHub; on GitLab, a role allowed to merge there).
 
 ## Set it up

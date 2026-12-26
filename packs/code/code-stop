@@ -4,8 +4,18 @@
 # Usage: code-stop <session id>
 #        … --idle=<seconds>   for the master (src/sessions.rs), before it starts it again: only a session nobody used for that long,
 #        looked at again at this very moment, and it fails unless all of its work reached the forge
+#        code-stop <project> --merge=off | --merge=on   for the master (src/projects.rs): the open sessions of that project have nothing
+#        merged from now on, or may again, without being stopped. Fails when one of them could not be told
 ME=code-stop
 . "$(dirname "$(readlink -f "$0")")/lib.sh"
+if [ $# -eq 2 ] && [[ "$2" =~ ^--merge=(on|off)$ ]] && [[ "$1" =~ ^[a-z0-9][a-z0-9_-]{0,39}$ ]]; then
+    mark="touch /run/talixio/no-merge"; [ "$2" = --merge=off ] || mark="rm -f /run/talixio/no-merge"
+    there="$(docker ps --all --quiet --filter "label=talixio.code-companion=$1" --filter status=created --filter status=running --filter status=restarting --filter status=paused)" || die "the open sessions could not be listed on $where"
+    deaf=0
+    for one in $there; do docker exec "$one" sh -c "$mark" </dev/null >/dev/null 2>&1 || deaf=$((deaf + 1)); done
+    [ "$deaf" = 0 ] || die "$deaf open session(s) of \"$1\" could not be told and keep the choice they started with: stop them"
+    exit 0
+fi
 idle=""
 if [ $# -eq 2 ] && [[ "$2" =~ ^--idle=([1-9][0-9]{0,8})$ ]]; then idle="${BASH_REMATCH[1]}"; set -- "$1"; fi
 [ $# -eq 1 ] || die "usage: code-stop <session id>"

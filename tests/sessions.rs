@@ -87,7 +87,14 @@ async fn a_person_opens_lists_and_stops_a_session_without_a_model() {
         ),
     );
     command("code-status", "printf 'cs-0123456789ab\\trunning\\tdemo\\tfleet/export\\t1766685600\\tdemo\\tdemo\\thttps://claude.ai/code/session_01A\\n'");
-    command("code-stop", "echo \"session $1 stopped. outcome: stopped by the team; pushed to fleet/export\"");
+    let told = tmp.join("told");
+    command(
+        "code-stop",
+        &format!(
+            "case \"$2\" in --merge=*) echo \"$1 $2\" >> {}; [ \"$1\" != cards ] || {{ echo 'code-stop: 1 open session(s) could not be told' >&2; exit 1; }}; exit 0 ;; esac\necho \"session $1 stopped. outcome: stopped by the team; pushed to fleet/export\"",
+            told.display()
+        ),
+    );
     // `--all`: the lines it was given, then two repositories nobody opened, unless they are among those lines
     // `--tokens`: whose each one is; a forge that refuses one repeats it, as a careless one could
     let all = r#"if [ "$1" = --tokens ]; then
@@ -95,7 +102,7 @@ async fn a_person_opens_lists_and_stops_a_session_without_a_model() {
         printf 'git.example.org\t\t\t\t\tno token\n'; exit 0
     fi
     if [ "$1" = --all ]; then
-        IFS=';'; for l in $CODE_PROJECTS; do n="${l%%=*}"; a="${l#*=}"; r="${a#*|}"; [ "$r" != "$a" ] || r=""; printf '%s\t%s\t%s\t2026\t\t7\n' "$n" "${a%%|*}" "$r"; done
+        IFS=';'; for l in $CODE_PROJECTS; do n="${l%%=*}"; a="${l#*=}"; r="${a#*|}"; [ "$r" != "$a" ] || r=""; r="$(echo "$r" | sed 's/merge=https[^|]*#7/merge/; s/|merge=-https[^|]*//g')"; printf '%s\t%s\t%s\t2026\t\t7\n' "$n" "${a%%|*}" "$r"; done
         for n in site cards; do case "$CODE_PROJECTS" in *"/acme/$n"*) ;; *) printf '%s\thttps://github.com/acme/%s\t-\t2026\tdemo\t8\n' $n $n ;; esac; done
         printf '\tgit.example.org\t\tanswered 401\t\t\n'; exit 0
     fi"#;
@@ -188,14 +195,25 @@ async fn a_person_opens_lists_and_stops_a_session_without_a_model() {
     };
     let let_merge = |name: &str, on: bool| json!({ "address": format!("https://github.com/acme/{name}"), "merge": on });
     assert_eq!(merges().await, "demo false , their false client, site false closed, cards false ");
-    assert_eq!(api.call("POST", "/api/sessions/repositories", TOKEN, let_merge("demo", true)).await, (200, json!({ "name": "demo", "address": "https://github.com/acme/demo", "merge": true })));
+    assert_eq!(api.call("POST", "/api/sessions/repositories", TOKEN, let_merge("demo", true)).await, (200, json!({ "name": "demo", "address": "https://github.com/acme/demo", "merge": true, "warning": "" })));
     assert_eq!(merges().await, "demo true , their false client, site false closed, cards false ");
     let both = json!({ "address": "https://github.com/acme/demo", "merge": true, "state": "open" });
     for (body, why) in [(let_merge("their", true), "only merged by a person"), (let_merge("site", true), "only merged by a person"), (let_merge("elsewhere", true), "do not reach"), (both, "one change at a time")] {
         let (status, answer) = api.call("POST", "/api/sessions/repositories", TOKEN, body).await;
         assert!(status == 400 && answer["error"].as_str().unwrap().contains(why), "{answer}");
     }
-    assert_eq!(api.call("POST", "/api/sessions/repositories", TOKEN, let_merge("demo", false)).await.0, 200);
+    // closed, then opened again: the yes is not found again by whoever opens it
+    for state in ["closed", "open"] {
+        assert_eq!(api.call("POST", "/api/sessions/repositories", TOKEN, choose("demo", state)).await.0, 200);
+    }
+    assert_eq!(merges().await, "demo false , their false client, site false closed, cards false ");
+    assert_eq!(api.call("POST", "/api/sessions/repositories", TOKEN, let_merge("demo", true)).await.0, 200);
+    // taken back: the open sessions know at once, and one that could not be told is said
+    let before = std::fs::read_to_string(&told).unwrap().lines().count();
+    assert_eq!(api.call("POST", "/api/sessions/repositories", TOKEN, let_merge("demo", false)).await.1["warning"], "");
+    assert_eq!(std::fs::read_to_string(&told).unwrap().lines().skip(before).collect::<Vec<_>>(), ["demo --merge=off"]);
+    let (status, answer) = api.call("POST", "/api/sessions/repositories", TOKEN, let_merge("cards", false)).await;
+    assert!(status == 200 && answer["warning"].as_str().unwrap().contains("could not be told"), "{answer}");
     assert_eq!(merges().await, "demo false , their false client, site false closed, cards false ");
     // the git tokens: tried at their forge first, kept beside the operator's, never given back
     let mut git = secret("repos-git", "code/code-repos", json!({ "roles": ["code/lead"], "master": false }));

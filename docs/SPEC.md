@@ -2008,12 +2008,18 @@ Demandé le 2026-11-20. Rien n'est codé.
     - La session écrit le commit dans `~/live/merge`. Root compare les fichiers (`forge.sh`), puis demande à la forge (`merge.js`) : la PR de cette branche
       et de ce commit, tous les contrôles réussis deux fois de suite, au moins un, pas de conflit, rien de plus demandé par les règles du dépôt.
       Le commit accompagne l'ordre : la forge refuse si la branche a bougé. GitHub et GitLab.
-    - Laissé à une personne : fichiers de la CI, scripts que la CI nomme, règles des agents, fichiers qui peuvent porter un secret.
+    - Les contrôles que la branche du projet passe doivent avoir réussi ici aussi ; un avis « changements demandés », un brouillon remis par quelqu'un ou un
+      commit qui dit à la CI de le sauter arrêtent tout.
+    - Laissé à une personne (`held.js`, lu dans la branche du projet, jamais dans le travail) : la CI, ce qu'elle nomme, ce que ces scripts lancent, `Makefile` et
+      semblables, les scripts de `package.json`, `CODEOWNERS`, règles des agents, déploiement, ce qui s'exécute à l'installation, fichiers de secrets.
     - Réglage par dépôt : `code-merges.json` sur le maître (`src/merges.rs`), `merge` et `merge_locked` dans `/api/sessions/repositories` ; règles `merge` et
-      `merge=off` de l'opérateur. Éteint au départ, jamais pour un client. Un non l'emporte toujours sur un oui.
+      `merge=off` de l'opérateur. Éteint au départ, jamais pour un client ni pour le dépôt de la flotte. Un non l'emporte toujours sur un oui.
+    - Un choix vaut pour l'adresse et le numéro d'un dépôt (`code-repos` l'applique). Fermer le dépôt ou le donner à un client efface le oui. Un non vaut
+      tout de suite dans les sessions ouvertes (`code-stop <projet> --merge=off` y pose une marque de root) ; `warning` dit celles qui n'ont pas pu l'apprendre.
     - Un commit de fusion, jamais un « squash » : la branche continue, et un seul commit défait tout. Chaque fusion et chaque refus sont dits au tableau.
     - Limites : seulement les sessions qui restent ouvertes ; un essai affaibli par le travail lui-même passe ; la demande est perdue si la session s'arrête avant
-      la fin des contrôles ; le changement de réglage vaut à la prochaine ouverture ou relance d'une session ; rien ne détecte seul qu'une fusion déploie.
+      la fin des contrôles ; une session qui démarre pendant qu'on éteint garde l'ancien réglage ; un changement de `CODE_PROJECTS` vaut à la prochaine session ;
+      rien ne détecte seul qu'une fusion déploie.
     - Revue de sécurité : soixante-huitième passe, section 7.
 
 ## 5. Architecture
@@ -2303,6 +2309,19 @@ Par l'auteur. Hypothèse : la session est trompée par un fichier ou une page, e
 | BA5 | Moyenne | Elle change les règles des agents, lues par les sessions suivantes. | ✅ Attend une personne, à toute profondeur, sans tenir compte des majuscules. Test. |
 | BA6 | Moyenne | Un choix illisible sur le maître rouvrirait ce qu'une personne a fermé. | ✅ Illisible : fermé partout. Test. |
 | BA7 | Moyenne | Une fusion déploie ou publie, et personne n'a regardé. | 📌 Éteint au départ, dit dans le guide et à l'écran ; le choix est celui de la personne. |
+
+Relecture par le fil d'audit, avant la fusion (attaques rejouées par lui) :
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| BA8 | Haute | Le oui était porté par un nom sur la ligne du compte : celui d'un dépôt en ouvrait un autre de même nom. | ✅ Adresse et numéro, appliqués au dépôt même par `code-repos`. Test. |
+| BA9 | Haute | La session change son contrôle sans toucher un nom que la CI écrit : `Makefile`, `package.json`, dossier, script lancé par un script. | ✅ `held.js`. Test, une quarantaine de cas. 📌 Un essai affaibli, ses réglages, une dépendance passent. |
+| BA10 | Haute | « [skip ci] » saute les contrôles ; celui d'une autre application reste seul et vert. | ✅ Refusé, et les contrôles de la branche du projet sont exigés. Message du commit de fusion écrit par la flotte. Test. |
+| BA11 | Moyenne | Dépôt fermé puis rouvert : la fusion était encore allumée. | ✅ Le oui est effacé. Test. |
+| BA12 | Moyenne | Un non ne valait pas dans les sessions déjà ouvertes. | ✅ Marque de root, relue juste avant l'ordre. Test. 📌 Une session qui démarre à cet instant. |
+| BA13 | Moyenne | Un avis « changements demandés » ou un brouillon remis étaient ignorés. | ✅ Lus à la forge. Test. |
+| BA14 | Moyenne | Dépôt de la flotte : une session y affaiblirait ces garde-fous, installés la nuit suivante. | ✅ Impossible à allumer, par l'assistant comme par une règle de compte. Test. |
+| BA15 | Faible | Réponse perdue après l'ordre : dit « pas fusionné ». Un tube à la place d'un fichier retenait la boucle deux minutes. | ✅ La PR fusionnée est retrouvée ; vingt secondes. Test pour la première. |
 
 ### Soixante-septième passe (2026-12-26) : les mots d'une session sur la forge (décision 106)
 
