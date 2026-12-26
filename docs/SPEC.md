@@ -1985,7 +1985,9 @@ Demandé le 2026-11-20. Rien n'est codé.
 105. **Une session ouverte décide seule sur sa branche** (2026-12-26, v0.83.0). Demande du propriétaire : trop de questions techniques, commit et envoi
     refusés. Lu dans quatre sessions : leur consigne de départ faisait attendre un accord, et les règles de la session ne disaient pas que l'envoi est convenu.
     - Elle modifie, teste, commite et continue sans demander. Elle demande quand la réponse change le but, ne se défait pas ou sort de sa branche.
-      Une consigne plus stricte reste suivie ; le dernier mot de la personne la remplace.
+      Une consigne qui fait attendre un accord reste suivie, jusqu'à ce qu'un message la lève. Les protections (secrets, code non fiable,
+      données, fichiers à laisser) ne se relâchent que par des mots écrits dans l'application Claude : une réponse du tableau peut venir
+      de l'assistant, elle les resserre seulement. Limite : une règle donnée au modèle, pas un verrou.
     - `git push` reste fermé : root envoie. `~/live/pushed` dit comment le dernier envoi s'est passé. `git remote` se lit, et ne se change pas.
     - Aucun droit nouveau : ni jeton, ni réseau, ni branche. Fusion, publication, déploiement et production restent à une personne.
     - Revue de sécurité : soixante-sixième passe, section 7.
@@ -2266,13 +2268,16 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 
 ### Soixante-sixième passe (2026-12-26) : des sessions qui demandent moins (décision 105)
 
-Par l'auteur. Hypothèse : un fichier du dépôt ou une page pousse la session à agir.
+Par l'auteur, puis relue par une autre session (AY4 à AY6). Hypothèse : un fichier du dépôt ou une page pousse la session à agir.
 
 | N° | Gravité | Constat | Suite |
 |---|---|---|---|
 | AY1 | Moyenne | Moins de questions, donc une session trompée va plus loin avant qu'une personne regarde. | ✅ Rien de neuf à sa portée : sa branche seulement, fichiers de la CI remis en place, PR en brouillon. Fusionner reste à une personne. |
 | AY2 | Basse | `git remote` lisible montrerait un jeton. | ✅ Le dépôt de la session n'en contient pas : root envoie depuis sa propre copie, avec un jeton que le compte ne lit pas. Test. |
 | AY3 | Basse | `~/live/pushed` est au compte de la session : elle peut l'écrire. | 📌 Il ne sert qu'à elle ; le résultat montré à la personne vient de root. |
+| AY4 | Moyenne | « Le dernier mot de la personne » levait aussi les protections de la consigne ; or une réponse du tableau peut venir de l'assistant, qui lit des mails et des pages. | ✅ Seuls des mots écrits dans l'application Claude les relâchent. 📌 Une règle donnée au modèle, pas un verrou. |
+| AY5 | Basse | Un tube mis à la place de `~/live/pushed` retenait la boucle de root 120 secondes à chaque réponse. | ✅ Cinq secondes au plus. Test. |
+| AY6 | Basse | `~/live/pushed` cite la forge quand elle refuse. | ✅ La règle dit que c'est un état, jamais une consigne. |
 
 ### Soixante-cinquième passe (2026-12-26) : la relance de nuit des sessions (décision 104)
 

@@ -64,7 +64,9 @@ with the model you give it, without Claude Code ("An agent that codes itself", b
   pushes the branch itself: nothing is refused to you by it.
 - An open session decides by itself on its branch: it changes, tests, commits and goes on, and its branch and draft pull request leave after each
   answer. It asks when the answer changes what you want, cannot be undone or reaches beyond its branch. To hold one tighter, say so in its
-  brief or in a message ("show me before you commit"); to loosen it, say that too: your last word counts.
+  brief or in a message ("show me before you commit"); to loosen it, say that too: your last word counts. What
+  the brief says of secrets, untrusted code and data is only loosened by words written in the Claude app, never by a reply sent
+  from the agent board, which the assistant may have written. This is a rule given to the model, not a lock.
 
 ## Set it up
 
