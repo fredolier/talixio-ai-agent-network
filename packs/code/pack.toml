@@ -5,13 +5,13 @@
 # chosen Docker. The real barrier for git is on the server: protect the main branch and give a
 # token that can only push branches. Read guide.md before installing.
 name = "code"
-version = "27"
+version = "28"
 description = "Start Claude Code sessions on projects the operator listed: disposable container, fresh clone, branch fleet/<topic>-<date>, the brief as its task; each pushes its own branch only. An agent can also code itself (role worker). Needs a Docker, a git token and a Claude Code token, as secrets."
 guide = "guide.md"
 
 [[command]]
 program = "code-image"
-description = "Builds the image sessions run in (talixio-code:<pack version>: git, Claude Code at a pinned version, the session script) on the operator's Docker. Once per release of the pack."
+description = "Builds the image sessions run in (talixio-code:<pack version>: git, the usual languages and tools, Claude Code at a pinned version, the session script) on the operator's Docker. Once per release of the pack."
 args = []
 secrets = ["CODE_SSH_KEY"]
 env = ["CODE_SSH_HOST", "CODE_SSH_HOSTKEY"]

@@ -1,11 +1,18 @@
 # The image code sessions run in: git, Claude Code at a pinned version, what a project's tests need (node, Python, PHP,
-# PostgreSQL, a browser driven by Playwright, a compiler for npm modules in C++), the session script and the managed settings Claude Code cannot override. Built by code-image as talixio-code:<pack version>.
+# PostgreSQL, a browser driven by Playwright, Rust, a compiler for npm modules in C++), the session script and the managed settings Claude Code cannot override. Built by code-image as talixio-code:<pack version>.
+# One image for every project: the containers share it on the disk, and a tool that is not used takes no memory. What only one
+# project needs is installed by its own « tools.sh setup » (session.sh).
+FROM rust:1.100.1-slim-bookworm AS rust
+# many projects ask for « stable » (rust-toolchain.toml): it is this version, instead of a download at each container
+RUN rustup component add clippy rustfmt && cd /usr/local/rustup/toolchains && host="$(rustc -vV | sed -n 's/^host: //p')" && ln -s "$RUST_VERSION-$host" "stable-$host"
+
 FROM node:22-bookworm-slim
 ARG CLAUDE_CODE_VERSION=2.1.352
 ARG PLAYWRIGHT_VERSION=1.65.2
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates git iptables python3 ripgrep util-linux \
-      chromium fonts-liberation g++ make php-cli php-curl php-gd php-mbstring php-sqlite3 php-xml php-zip postgresql \
+      chromium fonts-liberation cmake g++ libssl-dev make pkg-config python3-pip python3-venv \
+      composer php-cli php-curl php-gd php-mbstring php-sqlite3 php-xml php-zip postgresql \
  && rm -rf /var/lib/apt/lists/* \
  && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "playwright@${PLAYWRIGHT_VERSION}" \
  && npm cache clean --force \
@@ -15,6 +22,10 @@ RUN apt-get update \
  && chmod 700 /home/agent/.claude /home/agent/.signin \
  && chmod 700 /run/talixio \
  && chmod 755 /work
+# the account of the sessions owns the toolchains: rustup adds there the version a project asks for (rust-toolchain.toml)
+COPY --from=rust --chown=65532:65532 /usr/local/rustup /usr/local/rustup
+COPY --from=rust /usr/local/cargo/bin/rustup /usr/local/bin/rustup
+RUN for tool in cargo cargo-clippy cargo-fmt clippy-driver rustc rustdoc rustfmt; do ln -s rustup "/usr/local/bin/$tool"; done
 COPY managed-settings.json /etc/claude-code/managed-settings.json
 COPY session.sh /usr/local/bin/talixio-code-session
 COPY postgres-start page-browser /usr/local/bin/

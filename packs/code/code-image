@@ -10,7 +10,8 @@ mkdir "$work/context"
 # what the Dockerfile copies is what the build receives: one list, there
 files=(Dockerfile)
 while read -r -a words; do
-    [ "${words[0]:-}" != COPY ] || files+=("${words[@]:1:${#words[@]}-2}")
+    # what comes from another stage of the build is not a file of the pack
+    [ "${words[0]:-}" != COPY ] || [[ "${words[1]:-}" = --from=* ]] || files+=("${words[@]:1:${#words[@]}-2}")
 done < "$here/Dockerfile"
 for f in "${files[@]}"; do
     [ -f "$here/$f" ] && [ ! -L "$here/$f" ] || die "the pack is missing $f"

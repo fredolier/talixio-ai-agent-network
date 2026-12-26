@@ -761,6 +761,9 @@ bundle, fetched into root's own bare copy and pushed from there, after every pro
 agent's account is stopped, so the model's git configuration cannot redirect the push.
 What a session prints reaches the agents as text: letters of every language stay, while control,
 invisible and direction-changing characters become `?`, and an answer over 12,000 characters says how much of its beginning is cut.
+Before Claude Code, the script runs the project's `tools.sh setup` if there is one, as the same account and behind the same firewall, for fifteen
+minutes at most: the account's home, with the Claude sign-in, is root's and closed meanwhile, and nothing it started is left when Claude Code begins.
+A failure is told to Claude Code, not to the caller.
 `code-start` given an earlier session's branch (`fleet/<topic>-<date>`) instead of a topic
 continues it: the new session clones that branch and pushes it again as a fast-forward, one
 session per branch at a time. With `CODE_EGRESS_HOSTS` (a list of hosts, `host`, `host:port` or
@@ -1020,6 +1023,7 @@ asking for an update need `approve`; everything else needs `admin`.
 | 98 | The master tells the model inventory which public libraries it is made of. | A flaw is often published after a version was built; one list then shows what to update in every tool, and only the inventory asks the public base. |
 | 99 | A git token is given from the assistant, in a masked field, and kept by the master. | The person should not need a terminal for it, and a conversation keeps what is written in it. The assistant passes it on without writing it down; a forge the master does not know is refused, so that a request cannot choose where a token goes. |
 | 101 | A version installs itself the night after it is announced, and the master's own page has the button. | A day counted again from each new version put everything off for good when several came out a day. At night nobody is cut, and eight hours leave time to see a version nobody published. |
+| 102 | One image for every session, with the usual languages (Rust included), and a `tools.sh setup` of the project for the rest. | An image per family of tools multiplies what is built, stored and kept up to date; the layers of one are shared, and a tool nobody starts costs disk only. What one project needs is known by its repository, so it is versioned there. No cache is kept between containers: it would carry a misled session's work into the next. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews
