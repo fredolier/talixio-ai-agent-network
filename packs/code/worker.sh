@@ -2,8 +2,7 @@
 # session.sh, as root in the container. The agent's files are data in $S/tree, which root copies without reading them as
 # anything; git and the project's own code run on them as the account without rights, like in a session.
 LISTED=300               # files shown after a take
-SHOWN=20000              # bytes shown of what a try printed: its end
-SHOWN_SUCCESS=4000       # the same once it succeeded: an agent sends all it was shown again at each of its calls
+SHOWN_SUCCESS=4000       # bytes shown of what a try printed (SHOWN) once it succeeded: an agent sends all it was shown again at each of its calls
 
 # lay_tree: the agent's files into $W, written by the account without rights. Dated now (--touch): with the date of the copy,
 # a file changed without a change of size could look to git like the one it replaces, and would not be sent.
@@ -26,24 +25,11 @@ $links}"
 }
 
 worker_try() {
-    local code=0 limit=$((minutes * ${TALIXIO_CODE_MINUTE:-60})) shown=$SHOWN started tailer
+    local code limit=$((minutes * ${TALIXIO_CODE_MINUTE:-60})) shown=$SHOWN
     mkdir -p "$W" "$O"; chown "$AGENT_UID:$AGENT_UID" "$W" "$O"
     lay_tree || { result failed "the files could not be laid out"; return 1; }
     as_agent sh -c 'cat > "$1"' _ "$O/try.sh" < "$S/brief.md"
-    # only the end is kept, as it comes: a script that prints without stopping fills no disk
-    mkfifo -m 600 "$S/try.pipe"
-    tail -c "$((SHOWN + 1))" < "$S/try.pipe" > "$S/try.out" &
-    tailer=$!
-    started=$SECONDS
-    timeout --kill-after=10 "${limit}s" setpriv --reuid="$AGENT_UID" --regid="$AGENT_UID" --clear-groups --inh-caps=-all --bounding-set=-all \
-        env -i HOME="$AGENT_HOME" PATH="$PATH" LANG=C.UTF-8 TERM=dumb CI=1 "${tools[@]}" "${proxy[@]}" \
-        sh -c 'cd "$1" && exec bash -e "$2"' _ "$W" "$O/try.sh" < /dev/null > "$S/try.pipe" 2>&1 || code=$?
-    # root may not signal the agent's processes: past its time, `timeout` ends itself and answers something else than 124
-    [ $((SECONDS - started)) -lt "$limit" ] || code=124
-    end_agent
-    [ "$left" -eq 0 ] || kill "$tailer" 2>/dev/null
-    wait "$tailer"
-    [ "$code" -ne 124 ] || echo "stopped after $minutes minutes" >> "$S/try.out"
+    run_bounded as_agent "$limit" "$S/try" "$SHOWN" env CI=1 "${tools[@]}" "${proxy[@]}" sh -c 'cd "$1" && exec bash -e "$2"' _ "$W" "$O/try.sh"
     [ "$code" -ne 0 ] || shown=$SHOWN_SUCCESS
     result "the script ended with status $code$([ "$code" -eq 0 ] && echo ' (success)' || echo ' (failure)')" "--- what it printed$([ "$(stat -c %s "$S/try.out")" -le "$shown" ] || echo ' (the end)') ---
 $(tail -c "$shown" "$S/try.out")"

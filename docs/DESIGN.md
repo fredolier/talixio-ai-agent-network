@@ -764,6 +764,9 @@ invisible and direction-changing characters become `?`, and an answer over 12,00
 Before Claude Code, the script runs the project's `tools.sh setup` if there is one, as the same account and behind the same firewall, for fifteen
 minutes at most: the account's home, with the Claude sign-in, is root's and closed meanwhile, and nothing it started is left when Claude Code begins.
 A failure is told to Claude Code, not to the caller.
+`run-apart` hands a folder and a script to the root script, which runs them as a second account (`apart.sh`): the firewall refuses it every
+packet, the loopback included; the first account's home and tree, and the folders every account may write, are closed to it.
+Not offered when one of these walls cannot be built.
 `code-start` given an earlier session's branch (`fleet/<topic>-<date>`) instead of a topic
 continues it: the new session clones that branch and pushes it again as a fast-forward, one
 session per branch at a time. With `CODE_EGRESS_HOSTS` (a list of hosts, `host`, `host:port` or
@@ -1024,6 +1027,7 @@ asking for an update need `approve`; everything else needs `admin`.
 | 99 | A git token is given from the assistant, in a masked field, and kept by the master. | The person should not need a terminal for it, and a conversation keeps what is written in it. The assistant passes it on without writing it down; a forge the master does not know is refused, so that a request cannot choose where a token goes. |
 | 101 | A version installs itself the night after it is announced, and the master's own page has the button. | A day counted again from each new version put everything off for good when several came out a day. At night nobody is cut, and eight hours leave time to see a version nobody published. |
 | 102 | One image for every session, with the usual languages (Rust included), and a `tools.sh setup` of the project for the rest. | An image per family of tools multiplies what is built, stored and kept up to date; the layers of one are shared, and a tool nobody starts costs disk only. What one project needs is known by its repository, so it is versioned there. No cache is kept between containers: it would carry a misled session's work into the next. |
+| 103 | Untrusted code runs in the session's own container, as a second account without any network. | A second container would need something with Docker's rights that sessions can ask, on the machine or in the master: a larger surface than what it protects. Docker's filter refuses a sandbox inside, and lifting it exposes the kernel. Both walls share that kernel anyway. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews

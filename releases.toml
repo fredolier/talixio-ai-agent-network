@@ -7,6 +7,20 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.81.0"
+date = "2026-12-26"
+title = "Une session peut essayer du code non fiable à part"
+summary = "Pour auditer un projet ou un paquet inconnu, une session lance son code sous un second compte, sans réseau et sans accès à la connexion Claude."
+
+[[release.changes]]
+kind = "nouveau"
+text = "`run-apart <dossier> <script>` : une copie du dossier, dix minutes au plus, aucun réseau, puis tout est effacé. Claude Code sait quand s'en servir. Présent dans toute session qui a une liste d'hôtes, donc dans toutes les sessions ouvertes."
+
+[[release.changes]]
+kind = "attention"
+text = "L'image des sessions est reconstruite à la mise à jour (paquet `code` v29). Un programme qui ouvre un serveur local ne marche pas dans ces essais : même le réseau interne du conteneur leur est fermé."
+
+[[release]]
 version = "0.80.0"
 date = "2026-12-26"
 title = "Des sessions prêtes à travailler, avec Rust"
