@@ -23,7 +23,7 @@ case "$1" in
     esac ;;
   info) echo "${{MEMORY_BYTES:-6442450944}}" ;;
   run) case "$*" in *account.sh*) cat {whose} 2>/dev/null; exit ;; esac; exit "$(cat {moves} 2>/dev/null || echo 0)" ;;
-  ps) case "$*" in *volume=*) cat {holder} 2>/dev/null || true ;; *code-branch=*exited*) echo c-old ;; *code-branch=*running*) cat {live} 2>/dev/null || true ;; *code-companion*) cat {open} 2>/dev/null || true ;; *code-project=*) i=0; while [ $i -lt {n} ]; do i=$((i+1)); echo c$i; done ;; esac ;;
+  ps) case "$*" in *volume=*) cat {holder} 2>/dev/null || true ;; *exited=3*) cat {kept} 2>/dev/null || true ;; *code-branch=*exited*) echo c-old ;; *code-branch=*running*) cat {live} 2>/dev/null || true ;; *code-companion*) cat {open} 2>/dev/null || true ;; *code-project=*) i=0; while [ $i -lt {n} ]; do i=$((i+1)); echo c$i; done ;; esac ;;
   create) echo 0123456789abcdef ;;
   cp) cp -r "${{2%/.}}/." {copied}/ ;;
   inspect) [ -f {state} ] || exit 1; n=$(wc -l < {calls_inspect} 2>/dev/null || echo 0); echo x >> {calls_inspect}; sed -n "$((n+1))p" {state} | grep . || tail -n 1 {state} ;;
@@ -45,6 +45,7 @@ esac
         volumes = dir.join("volumes").display(),
         moves = dir.join("moves").display(),
         holder = dir.join("holder").display(),
+        kept = dir.join("kept").display(),
         open = dir.join("open").display(),
         live = dir.join("live-running").display(),
         logs = dir.join("logs").display(),
@@ -451,6 +452,83 @@ fn a_project_has_as_many_open_sessions_as_the_machine_holds_each_with_its_own_me
     // a client's code: never
     let (ok, out, ..) = go("companion", &["live"], "cards=https://github.com/acme/cards|companion|client=claude", &[]);
     assert!(!ok && out.contains("belongs to a client"), "{out}");
+}
+
+/// At night the master moves idle open sessions to its version of the image: which ones, and what the new one is told.
+#[test]
+fn an_idle_open_session_is_found_and_started_again_without_a_task() {
+    let t = tempfile::tempdir().unwrap();
+    fake_docker(t.path(), 0);
+    signed_in_as(t.path(), OWNER);
+    let projects = "cards=https://github.com/acme/cards|companion|base=release";
+    let (ok, out) = start_on(t.path(), projects, "cards", "export", &["live", "feature/csv", "--again"], &[]);
+    let env = std::fs::read_to_string(t.path().join("copied/session.env")).unwrap_or_default();
+    assert!(ok && env.contains("CODE_AGAIN=1\n") && env.contains("CODE_FROM=feature/csv\n") && env.contains("CODE_BRANCH=fleet/export\n"), "{out}\n{env}");
+    assert!(calls(t.path()).contains("--label talixio.code-from=feature/csv"), "{}", calls(t.path()));
+    // one started as usual is given its brief; an ordinary session is never started again
+    let (ok, _) = start_on(t.path(), "cards=https://github.com/acme/cards|companion", "cards", "export", &["live"], &[]);
+    assert!(ok && !std::fs::read_to_string(t.path().join("copied/session.env")).unwrap().contains("CODE_AGAIN") && calls(t.path()).contains("--label talixio.code-from=@"));
+    let (ok, out) = start_on(t.path(), "cards=https://github.com/acme/cards", "cards", "export", &["--again"], &[]);
+    assert!(!ok && out.contains("only a session that stays open"), "{out}");
+
+    let forget = || std::fs::write(t.path().join("calls"), "").unwrap();
+    forget();
+    // asked first whether it could: nothing is made, nothing cleared away; a rule changed since says no
+    let (ok, out) = start_on(t.path(), "cards=https://github.com/acme/cards|companion", "cards", "export", &["live", "--could-again"], &[]);
+    assert!(ok && out.contains("it could start again") && !calls(t.path()).contains("\ncreate") && !calls(t.path()).contains("rm "), "{out}\n{}", calls(t.path()));
+    let (ok, out) = start_on(t.path(), "cards=https://github.com/acme/cards|client", "cards", "export", &["live", "--could-again"], &[]);
+    assert!(!ok && out.contains("belongs to a client"), "{out}");
+    // the container whose work the forge did not get is not cleared away with the others
+    assert!(start_on(t.path(), "cards=https://github.com/acme/cards|companion", "cards", "export", &["live"], &[]).0 && calls(t.path()).contains("rm --force c-old"));
+    std::fs::write(t.path().join("kept"), "c-old\n").unwrap();
+    forget();
+    let (ok, out) = start_on(t.path(), "cards=https://github.com/acme/cards|companion", "cards", "export", &["live"], &[]);
+    assert!(ok && out.contains("is kept on") && !calls(t.path()).contains("rm --force c-old"), "{out}\n{}", calls(t.path()));
+
+    // stopped for it only when still idle, and said to be ready only when all its work left
+    let stop = |states: &str, idle: bool| {
+        std::fs::write(t.path().join("state"), states).unwrap();
+        let _ = std::fs::remove_file(t.path().join("inspected"));
+        let docker = t.path().join("bin/docker-stop");
+        std::fs::write(&docker, format!("#!/bin/bash\n[ \"$1\" != exec ] || exit {}\nexec {} \"$@\"\n", i32::from(!idle), t.path().join("bin/docker").display())).unwrap();
+        std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let out = Command::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/code-stop"))
+            .args(["cs-0123456789aa", "--idle=7200"])
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("TALIXIO_CODE_DOCKER", &docker)
+            .env("TMPDIR", t.path())
+            .env("TALIXIO_AGENT", "/opt/talixio-agent")
+            .env("CODE_SSH_KEY", "this-machine")
+            .output()
+            .unwrap();
+        (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    };
+    let (ok, out) = stop("running\nexited\n0\n", true);
+    assert!(ok && out.contains("stopped"), "{out}");
+    for (states, idle, why) in [("running\nexited\n3\n", true, "did not get all of its work"), ("running\n", false, "in use again"), ("exited\n", true, "had already ended")] {
+        let (ok, out) = stop(states, idle);
+        assert!(!ok && out.contains(why), "{out}");
+    }
+
+    // those on another version, with the branch they came from; at work or asking: no time. Never one of this version
+    let docker = std::fs::read_to_string(t.path().join("bin/docker")).unwrap();
+    let mine = Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/pack.toml");
+    let version = std::fs::read_to_string(mine).unwrap().lines().find_map(|l| l.strip_prefix("version = ").map(|v| v.trim_matches('"').to_string())).unwrap();
+    let list = format!("talixio-code:1\\tcs-0123456789aa\\tcards\\tfleet/export\\tfeature/csv\\ntalixio-code:1\\tcs-0123456789ab\\tcards\\tfleet/busy\\t@\\ntalixio-code:{version}\\tcs-0123456789ac\\tcards\\tfleet/new\\t@\\n");
+    let docker = docker.replace("  ps) case", &format!("  exec) case \"$*\" in *789aa*) echo 9000 ;; *) exit 1 ;; esac ;;\n  ps) case \"$*\" in *code-from*) printf '{list}'; exit ;; esac; case"));
+    std::fs::write(t.path().join("bin/docker"), docker).unwrap();
+    let out = Command::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/code-status"))
+        .arg("outdated")
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("TALIXIO_CODE_DOCKER", t.path().join("bin/docker"))
+        .env("TMPDIR", t.path())
+        .env("TALIXIO_AGENT", "/opt/talixio-agent")
+        .env("CODE_SSH_KEY", "this-machine")
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "cs-0123456789aa\tcards\texport\tfeature/csv\t9000\ncs-0123456789ab\tcards\tbusy\t\t\n", "{}", String::from_utf8_lossy(&out.stderr));
 }
 
 /// The attack of the review of 2026-12-25: a second repository that takes a project's name read the first one's conversation.

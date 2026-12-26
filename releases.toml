@@ -7,6 +7,20 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.82.0"
+date = "2026-12-26"
+title = "Les sessions ouvertes se mettent à jour la nuit"
+summary = "Après une mise à jour, une session ouverte dont personne ne se sert repart la nuit sur la nouvelle image, avec la nouvelle version de Claude Code et sa conversation."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Chaque nuit à 4 h (heure du maître), une session ouverte qui a une image plus ancienne, et où rien ne s'est passé depuis deux heures, est arrêtée puis relancée sous le même nom. Son travail est poussé d'abord. Une session au travail, ou qui attend ta réponse, attend une autre nuit. Pour changer l'heure ou l'éteindre : `[sessions]` dans la configuration du maître (`renew_hour`, `renew`)."
+
+[[release.changes]]
+kind = "attention"
+text = "Une session ouverte avant cette version n'est pas relancée seule : l'arrêter et la rouvrir une fois sous le même nom. Une commande laissée en arrière-plan sans réponse de Claude Code depuis deux heures est coupée par la relance, et un programme installé à la main dans la session est perdu : le mettre dans `tools.sh setup`."
+
+[[release]]
 version = "0.81.0"
 date = "2026-12-26"
 title = "Une session peut essayer du code non fiable à part"

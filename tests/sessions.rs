@@ -29,11 +29,52 @@ impl Api {
     }
 }
 
+/// A real master on `tmp/source`, its state in `tmp/state`; `more`: what its configuration holds besides.
+async fn master(tmp: &std::path::Path, more: &str) -> (Api, tokio::process::Child) {
+    let (state, packs) = (tmp.join("state"), tmp.join("packs"));
+    let installed = agent(&["pack", "install", "code", "--from", tmp.join("source").to_str().unwrap(), "--dir", packs.to_str().unwrap()]);
+    assert!(installed.status.success(), "{}", String::from_utf8_lossy(&installed.stderr));
+
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let config = tmp.join("talixio.toml");
+    std::fs::write(
+        &config,
+        format!(
+            "model = \"main\"\nlisten = \"127.0.0.1:{port}\"\nstate_dir = {state:?}\npacks_dir = {packs:?}\npacks_unprotected = true\n\
+             {more}[models.main]\nprovider = \"openai\"\nbase_url = \"http://127.0.0.1:9/v1\"\nmodel = \"nobody\"\n"
+        ),
+    )
+    .unwrap();
+    let root = tokio::process::Command::new(env!("CARGO_BIN_EXE_talixio-agent"))
+        .args(["root", "--config", config.to_str().unwrap()])
+        .env("TALIXIO_API_TOKEN", TOKEN)
+        .env("TZ", "UTC")
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let start = Instant::now();
+    let fingerprint = loop {
+        if let Ok(fingerprint) = std::fs::read_to_string(state.join("tls-fingerprint")) {
+            break fingerprint;
+        }
+        assert!(start.elapsed() < Duration::from_secs(15), "the master does not start");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    let pinned = talixio_agent::tls::pinned_client(&fingerprint).unwrap();
+    let api = Api { http: reqwest::Client::builder().use_preconfigured_tls(pinned).build().unwrap(), base: format!("https://127.0.0.1:{port}") };
+    while api.http.get(format!("{}/api/health", api.base)).send().await.is_err() {
+        assert!(start.elapsed() < Duration::from_secs(15), "the master does not answer");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    (api, root)
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_person_opens_lists_and_stops_a_session_without_a_model() {
     let tmp_guard = tempfile::tempdir().unwrap();
     let tmp = tmp_guard.path().canonicalize().unwrap();
-    let (state, packs, source) = (tmp.join("state"), tmp.join("packs"), tmp.join("source/code"));
+    let (state, source) = (tmp.join("state"), tmp.join("source/code"));
     std::fs::create_dir_all(&source).unwrap();
     let kept = tmp.join("started");
     let command = |name: &str, text: &str| std::fs::write(source.join(name), format!("#!/bin/sh\n{text}\n")).unwrap();
@@ -72,40 +113,7 @@ async fn a_person_opens_lists_and_stops_a_session_without_a_model() {
         ),
     )
     .unwrap();
-    let installed = agent(&["pack", "install", "code", "--from", tmp.join("source").to_str().unwrap(), "--dir", packs.to_str().unwrap()]);
-    assert!(installed.status.success(), "{}", String::from_utf8_lossy(&installed.stderr));
-
-    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let config = tmp.join("talixio.toml");
-    std::fs::write(
-        &config,
-        format!(
-            "model = \"main\"\nlisten = \"127.0.0.1:{port}\"\nstate_dir = {state:?}\npacks_dir = {packs:?}\npacks_unprotected = true\n\
-             [models.main]\nprovider = \"openai\"\nbase_url = \"http://127.0.0.1:9/v1\"\nmodel = \"nobody\"\n"
-        ),
-    )
-    .unwrap();
-    let _root = tokio::process::Command::new(env!("CARGO_BIN_EXE_talixio-agent"))
-        .args(["root", "--config", config.to_str().unwrap()])
-        .env("TALIXIO_API_TOKEN", TOKEN)
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .unwrap();
-    let start = Instant::now();
-    let fingerprint = loop {
-        if let Ok(fingerprint) = std::fs::read_to_string(state.join("tls-fingerprint")) {
-            break fingerprint;
-        }
-        assert!(start.elapsed() < Duration::from_secs(15), "the master does not start");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    };
-    let pinned = talixio_agent::tls::pinned_client(&fingerprint).unwrap();
-    let api = Api { http: reqwest::Client::builder().use_preconfigured_tls(pinned).build().unwrap(), base: format!("https://127.0.0.1:{port}") };
-    while api.http.get(format!("{}/api/health", api.base)).send().await.is_err() {
-        assert!(start.elapsed() < Duration::from_secs(15), "the master does not answer");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    let (api, _root) = master(&tmp, "").await;
 
     // without the secret of the role, the command says what it lacks; one given to the master alone does not count
     let ask = json!({ "project": "demo", "name": "export", "branch": "feature/csv", "task": "Add the \u{202e}export.\nThen stop." });
@@ -230,4 +238,56 @@ async fn a_person_opens_lists_and_stops_a_session_without_a_model() {
     assert_eq!(api.call("POST", "/api/sessions", reader, json!({ "project": "demo" })).await.0, 403);
     assert_eq!(api.call("POST", "/api/sessions/cs-0123456789ab/stop", reader, json!({})).await.0, 403);
     assert_eq!(api.call("GET", "/api/sessions", "nobody", Value::Null).await.0, 401);
+}
+
+/// At its hour, the master moves the open sessions nobody uses to its version of the image: stopped, then started again under
+/// their name and from their branch, without a task. One at work is left alone, one that could not start is told about.
+#[tokio::test(flavor = "multi_thread")]
+async fn idle_sessions_are_started_again_at_night() {
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp = tmp_guard.path().canonicalize().unwrap();
+    let source = tmp.join("source/code");
+    std::fs::create_dir_all(&source).unwrap();
+    let calls = tmp.join("calls");
+    let command = |name: &str, text: &str| std::fs::write(source.join(name), format!("#!/bin/sh\necho \"{name} $*\" >> {}\n{text}\n", calls.display())).unwrap();
+    command("code-start", "case \"$*\" in 'closed '*) echo 'code-start: a client now' >&2; exit 1 ;; *--could-again) exit 0 ;; esac\n[ \"$1\" != full ] || { echo 'code-start: 5 sessions already run' >&2; exit 1; }\necho \"session cs-0123456789ff started on the machine the operator chose: project $1, branch fleet/$2, open until the person ends it.\"");
+    command("code-status", "printf 'cs-0123456789aa\\tdemo\\texport\\tfeature/csv\\t7200\\ncs-0123456789ab\\tdemo\\tbusy\\t\\t\\ncs-0123456789ac\\tdemo\\trecent\\t\\t7100\\ncs-0123456789ad\\tfull\\tcompanion\\t\\t90000\\ncs-0123456789ae\\tdemo\\tunsent\\t\\t9000\\ncs-0123456789af\\tclosed\\tcompanion\\t\\t9000\\n'");
+    command("code-stop", "[ \"$1\" != cs-0123456789ae ] || { echo 'code-stop: the forge did not get all of its work' >&2; exit 1; }\necho \"session $1 stopped.\"");
+    std::fs::write(
+        source.join("pack.toml"),
+        "name = 'code'\nversion = '1'\ndescription = 'Stand-ins.'\n[[command]]\nprogram = 'code-start'\nargs = ['*', '*', '{read}', 'live']\n[[command]]\nprogram = 'code-start'\nargs = ['*', '*', '{read}', 'live', '*']\n\
+         [[command]]\nprogram = 'code-status'\nargs = ['*']\n[[command]]\nprogram = 'code-stop'\nargs = ['*']\n[[role]]\nname = 'lead'\ndescription = 'Starts sessions.'\ninstructions = 'x'\ncommands = ['code-start', 'code-status', 'code-stop']\n",
+    )
+    .unwrap();
+    let hour = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() / 3600 % 24;
+    let (api, _root) = master(&tmp, &format!("[sessions]\nrenew_hour = {hour}\n")).await;
+
+    let start = Instant::now();
+    let journal = loop {
+        let journal = api.call("GET", "/api/activity?after=0&limit=5000", TOKEN, Value::Null).await.1.to_string();
+        if journal.contains("could not start again yet") {
+            break journal;
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "{journal}\n{}", std::fs::read_to_string(&calls).unwrap_or_default());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    assert!(journal.contains("session « export » on demo started again on the new image") && journal.contains("5 sessions already run") && journal.contains("« unsent » on demo not moved") && journal.contains("a client now"), "{journal}");
+    let calls = std::fs::read_to_string(&calls).unwrap();
+    let calls: Vec<String> = calls.lines().map(|l| l.split(' ').filter(|w| !w.starts_with('/')).collect::<Vec<_>>().join(" ")).collect();
+    assert_eq!(
+        calls,
+        [
+            "code-status outdated",
+            "code-start demo export live feature/csv --could-again",
+            "code-stop cs-0123456789aa --idle=7200",
+            "code-start full companion live --could-again",
+            "code-stop cs-0123456789ad --idle=7200",
+            // its work did not leave, or its project is closed to it since: not started again
+            "code-start demo unsent live --could-again",
+            "code-stop cs-0123456789ae --idle=7200",
+            "code-start closed companion live --could-again",
+            "code-start demo export live feature/csv --again",
+            "code-start full companion live --again",
+        ]
+    );
 }

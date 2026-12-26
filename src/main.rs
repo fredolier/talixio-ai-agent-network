@@ -781,6 +781,7 @@ async fn run_root(config: &Path) -> Result<()> {
     tokio::spawn(agent::run_agent(node.clone(), inbox));
     tokio::spawn(talixio_agent::schedule::run(node.clone()));
     tokio::spawn(talixio_agent::succession::run(node.clone(), cfg.inventory.clone()));
+    tokio::spawn(talixio_agent::sessions::keep_current(node.clone(), cfg.sessions));
     // les agents permanents reviennent, avec leur mémoire et des droits revérifiés
     tokio::spawn({
         let node = node.clone();

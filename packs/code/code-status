@@ -2,6 +2,9 @@
 # Says whether a code session still runs, and the last lines it printed.
 # Usage: code-status <session id>   |   code-status   (every session on that Docker)
 #        code-status list   the sessions one per line, for the master's own list (src/sessions.rs): fields between tabs
+#        code-status outdated   the open sessions that run on another version of the image than this one, when it is built, for the
+#        master too: id, project, name, the branch it was started from (or nothing), and for how many seconds nobody has waited
+#        for it nor it for anybody (or nothing: it is at work, or has asked something)
 ME=code-status
 . "$(dirname "$(readlink -f "$0")")/lib.sh"
 if [ $# -eq 0 ]; then
@@ -32,6 +35,19 @@ if [ "$1" = list ]; then
             # only a live session has an address
             if [[ "$id" =~ ^cs-[0-9a-f]{12}$ ]] && [ -n "${line##*$'\t'}" ]; then talk="$(address "$id" </dev/null)"; talk="${talk##* }"; fi
             printf '%s\t%s\n' "$line" "$talk"
+        done
+    exit 0
+fi
+if [ "$1" = outdated ]; then
+    has_image
+    docker ps --filter label=talixio.code-companion --filter label=talixio.code-from \
+        --format '{{.Image}}{{"\t"}}{{.Label "talixio.code"}}{{"\t"}}{{.Label "talixio.code-project"}}{{"\t"}}{{.Label "talixio.code-branch"}}{{"\t"}}{{.Label "talixio.code-from"}}' \
+        | plain | while IFS=$'\t' read -r runs id project branch from; do
+            [ "$runs" != "$image" ] && [[ "$id" =~ ^cs-[0-9a-f]{12}$ ]] || continue
+            # shellcheck disable=SC2016
+            idle="$(docker exec "talixio-code-$id" sh -c 'at="$(stat -c %Y /run/talixio/idle)" && echo $(($(date +%s) - at))' 2>/dev/null </dev/null)" || idle=""
+            [[ "$idle" =~ ^[0-9]{1,9}$ ]] || idle=""
+            printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$project" "${branch#fleet/}" "${from#"$DEFAULT_BRANCH"}" "$idle"
         done
     exit 0
 fi
