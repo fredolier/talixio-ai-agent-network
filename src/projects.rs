@@ -99,7 +99,7 @@ pub fn complete(state_dir: &Path, given: &mut Vec<Given>, instead: Option<&[Choi
     match instead.map_or_else(|| load(state_dir), |choices| Ok(choices.to_vec())) {
         Ok(choices) => {
             list.value = lay(&list.value, &choices);
-            None
+            crate::merges::complete(state_dir, &mut list.value)
         }
         Err(reason) => {
             given.retain(|g| g.name != SETTING);
@@ -158,7 +158,7 @@ pub(crate) fn hosts(list: &str) -> Vec<String> {
 }
 
 /// One form for the ways to write an address, as `same` in `code-repos`.
-fn same(address: &str) -> String {
+pub(crate) fn same(address: &str) -> String {
     let lower = address.to_ascii_lowercase();
     let mut parts = lower.strip_prefix("https://").unwrap_or(&lower).split('/');
     let host = host_of(parts.next().unwrap_or(""));
@@ -166,7 +166,7 @@ fn same(address: &str) -> String {
     format!("{host}/{}", path.strip_suffix(".git").unwrap_or(&path))
 }
 
-fn address_of(line: &str) -> &str {
+pub(crate) fn address_of(line: &str) -> &str {
     line.split_once('=').map_or("", |(_, rest)| rest.split('|').next().unwrap_or(""))
 }
 
@@ -201,6 +201,17 @@ impl Repository {
             _ => "new",
         }
     }
+
+    /// Why a person cannot have the fleet merge its pull requests; empty when they can.
+    fn merge_locked(&self) -> &'static str {
+        match self.state() {
+            _ if crate::merges::is_own(&self.address) => "fleet",
+            "open" if self.has(&["companion"]) && !crate::merges::forbidden(&self.rules) => "",
+            "open" => "settings",
+            "listed" => "new",
+            state => state,
+        }
+    }
 }
 
 /// The repositories, and the forges that did not answer (name, reason).
@@ -227,6 +238,7 @@ fn view(repository: &Repository, choices: &[Choice]) -> Value {
     let choice = choices.iter().find(|c| same(&c.address) == same(&repository.address));
     json!({
         "name": repository.name, "address": repository.address, "state": repository.state(), "active": repository.active, "via": repository.via,
+        "merge": repository.merge_locked().is_empty() && crate::merges::on(&repository.rules), "merge_locked": repository.merge_locked(),
         // decided by the operator, in the master's settings, before or since: only changed there
         "locked": choice.is_none_or(|c| c.state == State::Open) && repository.has(&PROTECTED),
         "by": choice.map(|c| c.by.as_str()), "at_ms": choice.map(|c| c.at_ms),
@@ -275,9 +287,67 @@ fn choose(repository: &Repository, state: State, by: &str, before: Option<&Choic
     Ok(Some(Choice { name, address: repository.address.clone(), state, via: repository.via.clone(), id: repository.id.clone(), by: crate::clean(by, 40, false), at_ms: crate::now_ms() }))
 }
 
-/// Opens the repository at `address`, closes it, or marks it as a client's (`state`: open, closed, client).
+/// Lets the fleet merge the pull requests of the repository at `address`, or not (`merge`: true, false).
+async fn set_merge(node: &Node, address: &str, on: bool, by: &str) -> Result<Value, String> {
+    let _alone = CHANGING.lock().await;
+    let (found, _) = ask(node, None).await?;
+    let lines: Vec<&Repository> = found.iter().filter(|r| same(&r.address) == same(address)).collect();
+    // two lines for one repository: the one that refuses counts
+    let repository = lines.iter().find(|r| !r.merge_locked().is_empty()).or(lines.first()).ok_or("the master's git tokens do not reach a repository at this address")?;
+    let shown = crate::clean(&repository.address, 200, false);
+    match repository.merge_locked() {
+        why if !on || why.is_empty() => {}
+        "new" => return Err(format!("{shown} is not open to sessions that stay open: open it first")),
+        "fleet" => return Err(format!("{shown} is the fleet's own repository: what is merged there installs itself on the master, so a person merges it")),
+        "settings" => return Err(format!("the master's own settings (CODE_PROJECTS) forbid merging on {shown}: it is only changed there")),
+        why => return Err(format!("{shown} is {why}: its pull requests are only merged by a person")),
+    }
+    if !plain_address(&repository.address) {
+        return Err(format!("{shown} has an address the commands do not take"));
+    }
+    // without it, a yes could not be told from one for a repository made later at that address
+    if on && (repository.id.is_empty() || !repository.id.bytes().all(|b| b.is_ascii_digit())) {
+        return Err(format!("the forge gives no number for {shown} with the master's git token: it cannot be allowed there"));
+    }
+    crate::merges::keep(&node.state_dir, &repository.address, &repository.id, on, by)?;
+    node.emit("input", format!("merges by the fleet on {shown}: {} by « {} »", if on { "allowed" } else { "forbidden" }, crate::clean(by, 40, false)));
+    let warning = tell_sessions(node, names_of(&lines), on).await;
+    Ok(json!({ "name": repository.name, "address": repository.address, "merge": on, "warning": warning }))
+}
+
+/// The names its sessions may go by.
+fn names_of<'a>(lines: &[&'a Repository]) -> Vec<&'a str> {
+    lines.iter().map(|r| r.name.as_str()).collect()
+}
+
+/// Tells the open sessions of a repository, which run for days, that the fleet merges for them no more, or may again: a no holds at
+/// once. Empty, or what to do about those that could not be told.
+async fn tell_sessions(node: &Node, mut names: Vec<&str>, on: bool) -> String {
+    names.sort_unstable();
+    names.dedup();
+    let mut failed = Vec::new();
+    for name in names.into_iter().filter(|name| plain_name(name)) {
+        let how = if on { "--merge=on" } else { "--merge=off" };
+        if let Err(why) = crate::sessions::run_with(node, "code-stop", &[name], None, Some(how), Instead::default()).await {
+            failed.push(why);
+        }
+    }
+    let warning = if failed.is_empty() { String::new() } else { format!("the open sessions were not all told: {}", failed.join("; ")) };
+    if !warning.is_empty() {
+        node.emit("error", warning.clone());
+    }
+    warning
+}
+
+/// Opens the repository at `address`, closes it, or marks it as a client's (`state`: open, closed, client); or says whether the
+/// fleet merges there (`merge`).
 pub async fn set(node: &Node, body: &Value, by: &str) -> Result<Value, String> {
     let address = body["address"].as_str().unwrap_or("").trim();
+    match (&body["merge"], &body["state"]) {
+        (Value::Bool(on), Value::Null) => return set_merge(node, address, *on, by).await,
+        (Value::Null, _) => {}
+        _ => return Err("one change at a time: state, or merge (true or false)".into()),
+    }
     let state: State = serde_json::from_value(body["state"].clone()).map_err(|_| "state: open, closed or client")?;
     let _alone = CHANGING.lock().await;
     let mut choices = load(&node.state_dir)?;
@@ -297,9 +367,13 @@ pub async fn set(node: &Node, body: &Value, by: &str) -> Result<Value, String> {
     }
     let name = choice.as_ref().map_or(&repository.name, |c| &c.name).clone();
     choices.extend(choice);
+    if state != State::Open {
+        crate::merges::forget_yes(&node.state_dir, &repository.address, &repository.id)?;
+    }
     save(&node.state_dir, &choices)?;
     node.emit("input", format!("repository {} set to « {} » by « {} »", crate::clean(&repository.address, 200, false), body["state"].as_str().unwrap_or(""), crate::clean(by, 40, false)));
-    Ok(json!({ "name": name, "address": repository.address, "state": state }))
+    let warning = if state == State::Open { String::new() } else { tell_sessions(node, [names_of(&lines), vec![&name]].concat(), false).await };
+    Ok(json!({ "name": name, "address": repository.address, "state": state, "warning": warning }))
 }
 
 #[cfg(test)]

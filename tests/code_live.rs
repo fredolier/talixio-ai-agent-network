@@ -690,3 +690,81 @@ fn a_companion_writes_its_pull_request_and_reads_its_checks_without_a_token() {
     assert!(s.home("live/pushed").contains("its title and text were changed"), "{}", s.home("live/pushed"));
     assert!(s.home("args").contains("~/pull-request.md") && s.home("args").contains("~/live/checks") && !s.home("args").contains("secret-git-token"));
 }
+
+/// Claude Code asks for a merge; what the work changes, and the forge, decide. Each turn asks for one more.
+#[test]
+fn a_session_has_its_work_merged_where_a_person_let_it_and_only_for_what_it_may_change() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    if !root_with_tools() {
+        return;
+    }
+    let ask = "git rev-parse HEAD > \"$HOME/live/merge\"";
+    // what the forge does: a merge moves the project's branch, in the real repository
+    let run_with = |rule: &str, work: &str| {
+        let s = Session::new(true, &format!("{TALKS}prompt brief; {work}; sleep 1; exit 0\n"));
+        let seed = s.dir.join("seed");
+        std::fs::create_dir_all(seed.join(".github/workflows")).unwrap();
+        std::fs::write(seed.join(".github/workflows/ci.yml"), "run: bash tests/all.sh\n").unwrap();
+        run("git", &["-C", seed.to_str().unwrap(), "add", "."]);
+        run("git", &["-C", seed.to_str().unwrap(), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "ci"]);
+        run("git", &["-C", seed.to_str().unwrap(), "push", "-q", s.dir.join("origin.git").to_str().unwrap(), "main:release"]);
+        let origin = s.dir.join("origin.git");
+        let git = move |args: &[&str]| run("git", &[&["-C", origin.to_str().unwrap()], args].concat()).trim().to_string();
+        let taken = rule.contains("TAKEN_BACK").then(|| s.dir.join("run/no-merge"));
+        let (port, heard) = board(move |path, body| {
+            let tip = git(&["for-each-ref", "--format=%(objectname)", "refs/heads/fleet/companion"]);
+            let pr = serde_json::json!({ "number": 7, "html_url": "https://github.com/acme/app/pull/7", "head": { "ref": "fleet/companion", "sha": tip, "repo": { "full_name": "acme/app" } }, "base": { "ref": "release" }, "draft": false, "mergeable_state": "clean" });
+            match path {
+                p if p.ends_with("/merge") => {
+                    let made = git(&["-c", "user.name=f", "-c", "user.email=f@f", "commit-tree", &format!("{tip}^{{tree}}"), "-p", "release", "-p", &tip, "-m", "merged"]);
+                    git(&["update-ref", "refs/heads/release", &made]);
+                    (200, serde_json::json!({ "merged": body.contains(&tip), "sha": made }).to_string())
+                }
+                p if p.ends_with("/branches/release") => (200, serde_json::json!({ "commit": { "sha": git(&["rev-parse", "release"]) } }).to_string()),
+                p if p.contains("/reviews") => (200, "[]".into()),
+                p if p.contains("/check-runs") => {
+                    // a person takes the permission back while the checks are looked at
+                    if let Some(mark) = &taken { std::fs::write(mark, "").unwrap(); }
+                    (200, r#"{"check_runs":[{"name":"tests","status":"completed","conclusion":"success"}]}"#.into())
+                }
+                p if p.ends_with("/pulls/7") => (200, pr.to_string()),
+                p if p.contains("/pulls") => (200, serde_json::json!([pr]).to_string()),
+                p if p.contains("/api/agents/wait") => (204, String::new()),
+                p if p.contains("/api/agents/") => (200, r#"{"seq":7}"#.into()),
+                _ => (200, r#"{"default_branch":"release","private":false}"#.into()),
+            }
+        });
+        s.companion(port);
+        let settings = std::fs::read_to_string(s.dir.join("run/session.env")).unwrap();
+        std::fs::write(s.dir.join("run/session.env"), format!("{settings}CODE_OPEN_PR=draft\n{rule}")).unwrap();
+        let api = format!("http://127.0.0.1:{port}");
+        let (ok, printed) = s.go_in("30", &[("TALIXIO_CODE_FORGE_ADDRESS", "https://github.com/acme/app"), ("TALIXIO_CODE_GITHUB_API", &api), ("TALIXIO_CODE_CHECKS_BEAT", "1")]);
+        assert!(ok, "{printed}");
+        let heard = heard.lock().unwrap().join("\n");
+        (s, printed, heard)
+    };
+
+    let (s, printed, heard) = run_with("CODE_MERGE=1\n", &format!("save first; {ask}; answer Done.; sleep 12; git log --format=%s refs/forge/release > \"$HOME/forge\""));
+    assert!(s.git(&["log", "--format=%s", "release"]).starts_with("merged\n") && s.git(&["ls-tree", "--name-only", "release"]).contains("first.txt"), "{printed}\n{heard}");
+    assert!(s.home("live/merged").starts_with("merged into release: https://github.com/acme/app/pull/7") && s.home("forge").starts_with("merged\n"), "{}\n{}", s.home("live/merged"), s.home("forge"));
+    assert!(heard.contains("\"notification_type\":\"merged\"") && heard.contains("\"url\":\"https://github.com/acme/app/pull/7\""), "{heard}");
+    assert!(s.home("args").contains("~/live/merged") && !s.home("args").contains("Merging, tagging"));
+
+    // what only a person merges: the CI, the scripts it runs, the agents' rules, a file of secrets
+    for file in [".github/workflows/new.yml", "tests/all.sh", "docs/CLAUDE.md", ".claude/settings.json", "deploy/.env"] {
+        let (s, printed, heard) = run_with("CODE_MERGE=1\n", &format!("mkdir -p \"$(dirname {file})\"; echo x > {file}; git add -f .; git commit -qm work; {ask}; answer Done.; sleep 5"));
+        let merged = s.git(&["log", "--format=%s", "release"]).contains("merged");
+        // a CI file is put back before the push: nothing of it is left to merge
+        assert!(if file.contains("workflows") { !s.git(&["ls-tree", "-r", "--name-only", "release"]).contains("new.yml") } else { !merged && s.home("live/merged").contains(file) && heard.contains("merge_refused") }, "{file}: {}\n{printed}", s.home("live/merged"));
+    }
+    // a commit that tells the CI to skip it; then a permission taken back while its checks were looked at
+    let (s, printed, _) = run_with("CODE_MERGE=1\n", &format!("save first; git commit -q --amend -m 'work [skip ci]'; {ask}; answer Done.; sleep 5"));
+    assert!(!s.git(&["log", "--format=%s", "release"]).contains("merged") && s.home("live/merged").contains("tells the CI to skip it"), "{}\n{printed}", s.home("live/merged"));
+    let (s, printed, _) = run_with("CODE_MERGE=1\nTAKEN_BACK=1\n", &format!("save first; {ask}; answer Done.; sleep 9"));
+    assert!(!s.git(&["log", "--format=%s", "release"]).contains("merged") && s.home("live/merged").contains("now leaves merging to the person"), "{}\n{printed}", s.home("live/merged"));
+    // a commit that is not the one pushed, then a project where nobody allowed it
+    let (s, ..) = run_with("CODE_MERGE=1\n", "save first; git rev-parse HEAD^ > \"$HOME/live/merge\"; answer Done.; sleep 5");
+    assert!(!s.git(&["log", "--format=%s", "release"]).contains("merged") && s.home("live/merged").contains("not the last one pushed"));
+    let (s, ..) = run_with("", &format!("save first; {ask}; answer Done.; sleep 5"));
+    assert!(!s.git(&["log", "--format=%s", "release"]).contains("merged") && s.home("live/merged").contains("leaves merging to the person") && s.home("args").contains("Merging, tagging"));
+}

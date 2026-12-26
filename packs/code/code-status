@@ -13,6 +13,7 @@ if [ $# -eq 0 ]; then
     for entry in ${entries[@]+"${entries[@]}"}; do
         [ -n "$entry" ] || continue
         name="${entry%%=*}"; rules="${entry#*=}"; rules="${rules#*|}"; [ "$rules" = "${entry#*=}" ] && rules=""
+        rules="$(sed -E 's/(^|\|)merge=-?https:[^|]*//g' <<< "$rules")"   # other repositories' names: code-repos says what holds for each
         echo "project $name${rules:+ (${rules//|/, })}" | plain
     done
     docker ps --all --filter label=talixio.code --format '{{.Label "talixio.code"}} {{.State}} {{.Label "talixio.code-project"}} {{.Label "talixio.code-branch"}} {{.Status}}' | sed -n 1,50p | plain

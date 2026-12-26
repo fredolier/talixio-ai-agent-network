@@ -7,6 +7,28 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.85.0"
+date = "2026-12-26"
+title = "Les sessions font fusionner leur travail"
+summary = "Sur les dépôts que tu choisis, une session ouverte demande la fusion de sa pull request ; la flotte vérifie, puis fusionne elle-même."
+
+[[release.changes]]
+kind = "nouveau"
+text = "La fusion s'allume dépôt par dépôt, depuis l'assistant ; elle est éteinte partout au départ, et ne s'allume jamais pour un client. La flotte ne fusionne que si tous les contrôles de la forge ont réussi sur ce commit exact, qu'il y en a au moins un et qu'il n'y a pas de conflit."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Ce qui touche aux contrôles automatiques, à ce qu'ils lancent, aux règles des agents, au déploiement ou à un fichier de secrets t'attend toujours, comme une relecture qui demande des changements. Éteindre un dépôt vaut tout de suite, même dans les sessions ouvertes. Chaque fusion est dite sur le tableau, avec l'adresse de la page où un bouton la défait."
+
+[[release.changes]]
+kind = "sécurité"
+text = "La session ne tient aucun jeton et ne juge pas de son travail : elle demande, la flotte vérifie auprès de la forge."
+
+[[release.changes]]
+kind = "attention"
+text = "Le dépôt de la flotte ne peut pas être allumé : une fusion y installe la version la nuit suivante. Avant d'allumer un autre dépôt, regarde si une fusion y publie ou y déploie toute seule. L'image des sessions est reconstruite à la mise à jour (paquet `code` v34). Le jeton git doit avoir le droit d'écrire dans la branche visée."
+
+[[release]]
 version = "0.84.0"
 date = "2026-12-26"
 title = "Les sessions écrivent leur pull request"

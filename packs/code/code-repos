@@ -197,12 +197,48 @@ def still_the_one(name, address, rules):
     someone made another in its place, which nobody opened. Asked with the token the session would get, and no other."""
     if "chosen" not in rules.split("|") or refusal(rules) or noted(rules) is None:
         return
-    host, given = host_of(address), os.environ.get("CODE_GIT_TOKEN", "")
-    theirs = {project: token for forge, token, project in tokens() if forge == host}
-    token = given if "=" not in given else theirs.get(token_project(rules)) or theirs.get("")
+    token = token_of(address, rules)
     # without a token, the command that starts the session says so
     if token and identity(address, token) != noted(rules):
         die(MOVED.format(name))
+
+
+MERGE = re.compile(r"merge=(-?)(https://[A-Za-z0-9:/._-]+)#([0-9]{0,18})")   # what a person chose for one repository (src/merges.rs)
+
+
+def merging(name, address, rules, number=None):
+    """These rules with « merge » when the fleet may merge there, without it otherwise. A person's yes is for the repository of that
+    address and that number, so for no other of the same name; their no, for either, and it wins. In doubt, no."""
+    chosen = list(filter(None, map(MERGE.fullmatch, rules.split("|"))))
+    if not chosen:
+        return rules
+    kept = [rule for rule in rules.split("|") if not MERGE.fullmatch(rule)]
+    here = [m for m in chosen if same(m[2]) == same(address)]
+    refused = [m for m in chosen if m[1]]
+    if "merge" in kept or any(not m[1] for m in here):
+        number = str(number or known_number(name, address, rules) or "")
+        yes = "merge" in kept or any(not m[1] and m[3] == number for m in here)
+        if not number or not yes or any(m in here or m[3] == number for m in refused):
+            kept = [rule for rule in kept if rule != "merge"]
+        elif "merge" not in kept:
+            kept.append("merge")
+    return "|".join(kept)
+
+
+def known_number(name, address, rules):
+    """The forge's number for the repository of a line, asked with the token its sessions get; None when it cannot be known."""
+    try:
+        token = token_of(address, rules) if "chosen" in rules.split("|") else token_for(host_of(address), name)
+        return identity(address, token) if token else None
+    except SystemExit:
+        return None
+
+
+def token_of(address, rules):
+    """The token of a line that a person chose: its project's, or its forge's; None without one."""
+    host, given = host_of(address), os.environ.get("CODE_GIT_TOKEN", "")
+    theirs = {project: token for forge, token, project in tokens() if forge == host}
+    return given if "=" not in given else theirs.get(token_project(rules)) or theirs.get("")
 
 
 def under(address, account):
@@ -214,7 +250,7 @@ def projects():
     listed, accounts = [], []
     for name, address, rules in lines():
         if "/*" not in address:
-            listed.append((name, address, shield(name, address, rules), ""))
+            listed.append((name, address, merging(name, address, shield(name, address, rules)), ""))
         elif not re.fullmatch(r"https://[a-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._-]+)+/\*", address):
             die(f"CODE_PROJECTS: \"{name}\" must be https://<forge>/<account>/*: this is for the operator")
         elif "worker" in rules.split("|"):
@@ -228,7 +264,7 @@ def projects():
     for rules, name, address, at, number in found:
         if known.isdisjoint({same(address), (host_of(address), number)}):   # its own line, and that line's rules, are the ones that count
             known.add(same(address))
-            yield name, address, rules, at
+            yield name, address, merging(name, address, rules, number), at
 
 
 def tokens():
@@ -342,7 +378,7 @@ def main():
         return
     wanted = slug(sys.argv[1]) if len(sys.argv) > 1 else ""
     # a line of the list by its own name: no account to ask for
-    every = [(name, address, shield(name, address, rules), "") for name, address, rules in lines() if name == wanted and "/*" not in address] or list(projects())
+    every = [(name, address, merging(name, address, shield(name, address, rules)), "") for name, address, rules in lines() if name == wanted and "/*" not in address] or list(projects())
     if len(sys.argv) == 1:
         print("\n".join("\t".join(p) for p in every))
         return

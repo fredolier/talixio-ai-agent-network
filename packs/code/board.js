@@ -2,7 +2,8 @@
 // board's token is in a file only root reads, and Claude Code never sees it. A board that does not answer changes
 // nothing to the session. Everything Claude Code wrote is data here: parsed, cut, passed on, never run.
 //
-//   node board.js event <kind> [text file] [question file]   tells the board; prints "<sequence number> [stop]"
+//   node board.js event <kind> [text file] [question file] [merge file]   tells the board; prints "<sequence number> [stop]"
+//                                                            the merge file is what merge.js wrote: its url, commit, branch, reason
 //                                                            PreToolUse: the text file is what Claude Code gives its hook
 //   node board.js cost <claude.json>                         what the session cost, for the plan's week
 //   node board.js wait <sequence number> <seconds> <file>    waits for a reply and writes it to the file;
@@ -55,11 +56,15 @@ function noted(file) {
 }
 const TEXT_FIELD = { UserPromptSubmit: 'prompt', Stop: 'last_assistant_message', Notification: 'message' };
 
-async function tell(kind, textFile, questionFile) {
+async function tell(kind, textFile, questionFile, mergeFile) {
   const more = kind === 'PreToolUse' ? { ...noted(textFile) } : {};
   if (textFile && TEXT_FIELD[kind]) more[TEXT_FIELD[kind]] = read(textFile, TEXT_MAX);
   const question = questionFile ? read(questionFile, QUESTION_MAX).trim() : '';
   if (question) more.question = question;
+  if (mergeFile) try {
+    more.merge = JSON.parse(read(mergeFile, TEXT_MAX));
+    more.notification_type = more.merge.commit ? 'merged' : 'merge_refused';
+  } catch { /* the text says it */ }
   const r = await event(kind, more);
   if (Number.isInteger(r.seq)) console.log(r.seq + (r.stop === true ? ' stop' : ''));
 }
