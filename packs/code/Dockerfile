@@ -2,17 +2,17 @@
 # PostgreSQL, a browser driven by Playwright, Rust, a compiler for npm modules in C++), the session script and the managed settings Claude Code cannot override. Built by code-image as talixio-code:<pack version>.
 # One image for every project: the containers share it on the disk, and a tool that is not used takes no memory. What only one
 # project needs is installed by its own « tools.sh setup » (session.sh).
-FROM rust:1.100.1-slim-bookworm AS rust
+FROM rust:1.100.1-slim-trixie AS rust
 # many projects ask for « stable » (rust-toolchain.toml): it is this version, instead of a download at each container
 RUN rustup component add clippy rustfmt && cd /usr/local/rustup/toolchains && host="$(rustc -vV | sed -n 's/^host: //p')" && ln -s "$RUST_VERSION-$host" "stable-$host"
 # rust's image leaves its programs open to every account
 RUN chmod -R go-w /usr/local/rustup /usr/local/cargo
 
-FROM node:22-bookworm-slim
+FROM node:22-trixie-slim
 ARG CLAUDE_CODE_VERSION=2.1.352
 ARG PLAYWRIGHT_VERSION=1.65.2
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates git iptables python3 ripgrep util-linux \
+ && apt-get install -y --no-install-recommends ca-certificates curl git iptables python3 ripgrep util-linux \
       chromium fonts-liberation cmake g++ libssl-dev make pkg-config python3-pip python3-venv \
       composer php-cli php-curl php-gd php-mbstring php-sqlite3 php-xml php-zip postgresql \
  && rm -rf /var/lib/apt/lists/* \

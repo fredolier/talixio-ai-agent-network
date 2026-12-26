@@ -16,7 +16,7 @@ RUN_ID='^[0-9a-f]{16}$'
 apart_pid=""
 
 as_apart() {
-    setpriv --reuid="$APART_UID" --regid="$APART_UID" --clear-groups --inh-caps=-all --bounding-set=-all \
+    setpriv --reuid="$APART_UID" --regid="$APART_UID" "${no_rights[@]}" \
         env -i HOME="$APART/run" TMPDIR="$APART/run/tmp" PATH="$PATH" LANG=C.UTF-8 TERM=dumb "$@"
 }
 

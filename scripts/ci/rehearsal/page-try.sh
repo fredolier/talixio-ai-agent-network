@@ -15,7 +15,10 @@ document.querySelector('button').onclick = () => { document.querySelector('outpu
 </script>
 HTML
 cat > "$dir/try.sh" <<'SH'
-php -r 'foreach (["curl", "gd", "mbstring", "pdo_sqlite", "sqlite3", "dom", "zip"] as $e) if (!extension_loaded($e)) { echo "PHP lacks $e\n"; exit(1); } echo "php ok\n";'
+# no right to use, none to be had from a program it starts
+[ "$(grep -cE '^(Cap(Inh|Prm|Eff|Amb):[[:space:]]*0+|NoNewPrivs:[[:space:]]*1)$' /proc/self/status)" = 5 ] && echo 'no right' || grep -E '^(Cap|NoNew)' /proc/self/status
+php -r 'if (PHP_VERSION_ID < 80400) { echo "PHP is ", PHP_VERSION, "\n"; exit(1); } foreach (["curl", "gd", "mbstring", "pdo_sqlite", "sqlite3", "dom", "zip"] as $e) if (!extension_loaded($e)) { echo "PHP lacks $e\n"; exit(1); } echo "php ok\n";'
+curl --version | head -n 1 | grep -o "^curl [0-9]*" && git --version
 psql "$(postgres-start page_test)" -Atc "SELECT 'database ' || current_database()"
 # its ready-made file is on GitHub, out of reach: it is built here
 ( mkdir "$HOME/native" && cd "$HOME/native" && npm init -y && npm install --no-audit --no-fund bcrypt@5.1.1 ) > /tmp/native.log 2>&1 || tail -n 20 /tmp/native.log
@@ -54,6 +57,6 @@ SH
 said="$(env -i PATH="$PATH" TMPDIR="$dir" TALIXIO_AGENT=/opt/talixio/talixio-agent CODE_SSH_KEY=this-machine \
     CODE_PROJECTS='page=https://forge.invalid/page|worker' CODE_EGRESS_HOSTS=registry.npmjs.org bash "$try" "$dir/repo" "$dir/try.sh" 2>&1)" || { echo "$said"; exit 1; }
 echo "$said"
-for line in 'script of tmp started' 'browser noted' 'php ok' 'rust ok' 'pip and composer ok' 'toolchains writable' 'database page_test' 'native module: true' 'page error: missing is not defined' 'output: 1' 'picture: true' 'outside: refused' 'past the proxy: refused' 'ended with status 0'; do
+for line in 'script of tmp started' 'browser noted' 'no right' 'curl 8' 'git version 2.4' 'php ok' 'rust ok' 'pip and composer ok' 'toolchains writable' 'database page_test' 'native module: true' 'page error: missing is not defined' 'output: 1' 'picture: true' 'outside: refused' 'past the proxy: refused' 'ended with status 0'; do
     grep -qF "$line" <<< "$said" || { echo "page-try: \"$line\" is missing" >&2; exit 1; }
 done

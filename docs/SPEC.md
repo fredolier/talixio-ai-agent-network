@@ -2022,6 +2022,15 @@ Demandé le 2026-11-20. Rien n'est codé.
       rien ne détecte seul qu'une fusion déploie.
     - Revue de sécurité : soixante-huitième passe, section 7.
 
+108. **L'image des sessions sur Debian 13** (2026-12-27, v0.86.0). Une session rapportait seize essais en échec faute de `curl`, avec PHP 8.2 et git 2.39,
+    alors que le même code passe à la forge (dit par la session, pas revérifié un par un).
+    - Bases `node:22-trixie-slim` et `rust:…-slim-trixie` : PHP 8.4, git 2.47, PostgreSQL 17, Python 3.13. `curl` ajouté.
+    - Écarté : un dépôt de paquets tiers pour PHP seul, une source de plus à croire à chaque construction.
+    - Sécurité : aucun droit nouveau. `curl` sort par le même mandataire et le même pare-feu que Node et Python, déjà là ; la recherche des fichiers
+      ouverts au second compte tourne toujours à la construction, et l'arrête. Les comptes sans droits ne demandent plus à vider les capacités
+      possibles du conteneur (`--bounding-set`) : `setpriv` ne le faisait pas, faute de CAP_SETPCAP, et ne le disait pas ; le nouveau refuse. À la place,
+      `--no-new-privs`, qui empêche un programme de rendre un droit ; Docker le pose déjà. Mesuré dans les deux images de base. Contrôle : la répétition d'installation construit l'image et y lance `page-try.sh`.
+
 ## 5. Architecture
 
 ```

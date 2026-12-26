@@ -104,9 +104,12 @@ BOARD_BEAT="${TALIXIO_CODE_LIVE_BEAT:-15}"   # seconds between two « at work »
 # npm_config_nodedir: npm builds a module in C++ against this node's own headers, instead of asking nodejs.org for them
 # PATH: what a project installs for its account (cargo install, pip --user) comes last, and takes the place of nothing
 tools=(PATH="$PATH:$AGENT_HOME/.cargo/bin:$AGENT_HOME/.local/bin" RUSTUP_HOME="${RUSTUP_HOME:-/usr/local/rustup}" npm_config_nodedir=/usr/local NODE_PATH=/usr/local/lib/node_modules CHROME_BIN=/usr/local/bin/page-browser PUPPETEER_EXECUTABLE_PATH=/usr/local/bin/page-browser)
+# how an account without rights is entered: no group, no capability, and none to be had from a program. The container's bounding set
+# cannot be emptied from here (no CAP_SETPCAP; setpriv refuses it since util-linux 2.41, and only seemed to do it before).
+no_rights=(--clear-groups --inh-caps=-all --no-new-privs)
 # what runs as the account without rights: no capability, nothing of root's environment
 as_agent() {
-    setpriv --reuid="$AGENT_UID" --regid="$AGENT_UID" --clear-groups --inh-caps=-all --bounding-set=-all \
+    setpriv --reuid="$AGENT_UID" --regid="$AGENT_UID" "${no_rights[@]}" \
         env -i HOME="$AGENT_HOME" PATH="$PATH" LANG=C.UTF-8 TERM=dumb "$@"
 }
 # the same, for what runs in a tree the agent wrote: its git configuration can start any program, so root never waits
@@ -114,7 +117,7 @@ as_agent() {
 # of them, and end_agent ends them.
 GIT_SECONDS="${TALIXIO_CODE_GIT_SECONDS:-120}"
 as_agent_bounded() {
-    timeout --kill-after=5 "${GIT_SECONDS}s" setpriv --reuid="$AGENT_UID" --regid="$AGENT_UID" --clear-groups --inh-caps=-all --bounding-set=-all \
+    timeout --kill-after=5 "${GIT_SECONDS}s" setpriv --reuid="$AGENT_UID" --regid="$AGENT_UID" "${no_rights[@]}" \
         env -i HOME="$AGENT_HOME" PATH="$PATH" LANG=C.UTF-8 TERM=dumb "$@"
 }
 . "$LIB/forge.sh"
@@ -285,7 +288,7 @@ prepare() {
     say "preparing the project: tools.sh setup, $((SETUP_SECONDS / 60)) minutes at most"
     mkdir -m 700 "$SETUP_HOME" && chown "$AGENT_UID:$AGENT_UID" "$SETUP_HOME" && chown 0:0 "$AGENT_HOME" && chmod 700 "$AGENT_HOME" || return 1
     : > "$S/setup-doing"
-    timeout --kill-after=5 "${SETUP_SECONDS}s" setpriv --reuid="$AGENT_UID" --regid="$AGENT_UID" --clear-groups --inh-caps=-all --bounding-set=-all \
+    timeout --kill-after=5 "${SETUP_SECONDS}s" setpriv --reuid="$AGENT_UID" --regid="$AGENT_UID" "${no_rights[@]}" \
         env -i HOME="$SETUP_HOME" PATH="$PATH" LANG=C.UTF-8 TERM=dumb CI=1 TALIXIO_SESSION=1 "${tools[@]}" "${proxy[@]}" PATH="$PATH:$SETUP_HOME/.cargo/bin:$SETUP_HOME/.local/bin" \
         sh -c 'cd "$1" && exec bash tools.sh setup > "$2" 2>&1' _ "$W" "$SETUP_LOG" < /dev/null &
     pid=$!
@@ -341,7 +344,7 @@ turn() {
     rm -f "$S/stop" "$S/stream"; mkfifo -m 600 "$S/stream"
     "${board_js[@]}" follow "$S/claude.json" "$S/stop" < "$S/stream" 2>/dev/null &
     follower=$!
-    timeout --kill-after=30 "${left_s}s" setpriv --reuid="$AGENT_UID" --regid="$AGENT_UID" --clear-groups --inh-caps=-all --bounding-set=-all \
+    timeout --kill-after=30 "${left_s}s" setpriv --reuid="$AGENT_UID" --regid="$AGENT_UID" "${no_rights[@]}" \
         env -i HOME="$AGENT_HOME" PATH="$PATH" LANG=C.UTF-8 TERM=dumb CLAUDE_CODE_OAUTH_TOKEN="$claudetoken" "${tools[@]}" "${proxy[@]}" \
         sh -c 'cd "$1" && shift && exec claude "$@"' _ "$W" -p --output-format stream-json --verbose --permission-mode bypassPermissions --append-system-prompt "$rules" "${resume[@]}" \
         < "$prompt" > "$S/stream" 2> "$S/claude.err" &
