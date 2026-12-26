@@ -11,4 +11,5 @@ state="$(docker inspect --format '{{.State.Status}}' "$name" 2>/dev/null)" || di
 [ "$state" = exited ] || [ "$state" = dead ] || die "session $1 is still $state: try code-status $1, and come back when it has ended"
 docker logs "$name" 2>&1 | sed -n '/^=== talixio-code result ===$/,$p' | head -c 30000 | plain
 docker logs "$name" 2>&1 | grep -q '^=== talixio-code result ===$' || { echo "(the session printed no result; its last lines:)"; docker logs --tail 30 "$name" 2>&1 | cut -c1-300 | plain; }
+if [ "$(docker inspect --format '{{.State.ExitCode}}' "$name" 2>/dev/null)" = "$KEPT" ]; then echo "(the forge did not get all of its work: the container is kept, with /work, for the operator)"; exit 0; fi
 docker rm --force --volumes "$name" >/dev/null 2>&1 || true

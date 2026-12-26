@@ -10,12 +10,19 @@
 #        code-start <project> <name> <brief file> live [<branch>]   the same on a project marked `companion`: the session of
 #        that name stays open, on the branch fleet/<name>, and takes up its conversation and its memory when it is started
 #        again. As many as the machine holds, each with its own name.
+#        … live [<branch>] --again   for the master (src/sessions.rs), at night: the open session of that name, just stopped, starts on
+#        this version of the image; the brief is not given to it, it waits for the person
 #        code-start <project> fleet/<topic>-<date> <brief file>   continues a session's branch: a new
 #        session clones it, works on from where it stopped and pushes to it again (never forced)
 ME=code-start
 . "$(dirname "$(readlink -f "$0")")/lib.sh"
 . "$here/project.sh"
 . "$here/open.sh"
+again=""; only_look=""; kept=""
+case "${!#}" in
+    --again) again=1; set -- "${@:1:$#-1}" ;;
+    --could-again) again=1; only_look=1; set -- "${@:1:$#-1}" ;;
+esac
 [ $# -eq 3 ] || { [ $# -ge 4 ] && [ $# -le 5 ] && [ "$4" = live ]; } || die "usage: code-start <project> <topic> <brief file> [live [<branch>]]"
 live="${4:-}"
 project="$1"; topic="$2"; brief="$3"
@@ -28,6 +35,7 @@ if [ $# -eq 5 ]; then from="$5"; branch_name "$from" || die "\"$from\" is not a 
 [ "$europe" = 0 ] || die "project \"$project\" stays in Europe by its owner's rule: Claude Code (Anthropic, outside Europe) never works on it; tell your parent"
 [ "$client" != closed ] || die "project \"$project\" belongs to a client: its code does not go through the owner's Claude subscription; tell your parent (the owner can allow it, with the rule client=claude)"
 if [ -n "$companion" ] && [ -n "$live" ]; then open_names; else companion=""; fi
+[ -z "$again" ] || [ -n "$companion" ] || die "only a session that stays open is started again"
 if [ -n "$live" ]; then
     [ -n "$projlive" ] || die "project \"$project\" is not marked live by its owner: start the session without \"live\", or tell your parent"
     [ -z "$client" ] || die "project \"$project\" belongs to a client: no live session there (its whole conversation would be kept in the owner's Claude account); start it without \"live\""
@@ -48,6 +56,7 @@ way_out
 pull_request
 
 has_image
+if [ -n "$only_look" ]; then known_account; echo "it could start again"; exit 0; fi
 # a hard cap on sessions at once, on that Docker: each one spends the subscription
 # (made or running, counted under a lock: two code-start at once do not both pass)
 lock="${TMPDIR:-/tmp}/talixio-code-start.lock"
@@ -75,7 +84,7 @@ id="cs-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 # a live session never gets that token: it runs on the person's own sign-in, which the token would replace
 claude_token=""; [ -n "$live" ] || claude_token="$CODE_CLAUDE_TOKEN"
 mount=(); [ -z "$live" ] || mount=(--mount "type=volume,src=$SIGN_IN,dst=$SIGN_IN_AT" --label "talixio.code-live=$project")
-[ -z "$companion" ] || mount+=(--mount "type=volume,src=$memory,dst=$MEMORY_AT" --label "talixio.code-companion=$project")
+[ -z "$companion" ] || mount+=(--mount "type=volume,src=$memory,dst=$MEMORY_AT" --label "talixio.code-companion=$project" --label "talixio.code-from=${5:-$DEFAULT_BRANCH}")
 # what the session needs, in a file copied into the container before it starts: never on a
 # command line, never in the container's environment that docker inspect shows
 ( umask 077
@@ -83,6 +92,7 @@ mount=(); [ -z "$live" ] || mount=(--mount "type=volume,src=$SIGN_IN,dst=$SIGN_I
       "$url" "$branch" "$minutes" "$CODE_GIT_TOKEN" "$claude_token" "$id" "$project" "$continue" > "$work/session.env"
   if [ -n "$live" ]; then printf 'CODE_LIVE=%s\nCODE_ACCOUNT=%s\n' "$projlive" "$account" >> "$work/session.env"; fi
   if [ -n "$companion" ]; then printf 'CODE_COMPANION=1\n' >> "$work/session.env"; fi
+  if [ -n "$again" ]; then printf 'CODE_AGAIN=1\n' >> "$work/session.env"; fi
   if [ -n "$from" ]; then printf 'CODE_FROM=%s\n' "$from" >> "$work/session.env"; fi
   # the assistant's agent board, when given: the session shows there and on its burndown
   if [ -n "$board_url" ]; then printf 'CODE_BOARD_URL=%s\nCODE_BOARD_TOKEN=%s\nCODE_ASK=%s\n' "$board_url" "$CODE_BOARD_TOKEN" "$ask" >> "$work/session.env"; fi
@@ -107,4 +117,5 @@ rm -rf "$work/in" "$work/session.env"
 docker start "$container" >/dev/null 2>"$work/err" || { docker rm --force "$container" >/dev/null 2>&1 || true; die "the session could not start"; }
 echo "session $id started on $where: project $project, branch $branch$([ "$continue" = 1 ] && echo ' (continued)')$([ -n "$companion" ] && echo ', open until the person ends it' || echo ", $minutes minutes at most")."
 [ -z "$live" ] || echo "It is live: the owner talks to it in the Claude app, Code tab, under the name \"Fleet: $project, ${branch#fleet/}\" (code-status $id gives its address). It ends with /exit there$([ -n "$companion" ] || echo ", or after $projlive minutes without a message")."
+[ -z "$kept" ] || echo "An earlier container of that name is kept on $where: the forge did not get all of its work, which is in /work there. This is for the operator."
 echo "Follow it with code-status $id; when it has ended, code-result $id gives what it did."

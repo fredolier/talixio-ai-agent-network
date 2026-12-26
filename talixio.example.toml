@@ -94,6 +94,12 @@ api_key_env = "ANTHROPIC_API_KEY"
 # key_file = "/etc/talixio/inventory.key"      # a read-only key, from the inventory's page « API keys »
 # switch = "auto"                              # replace by an equivalent of the same provider, then tell; "ask": always ask
 
+# The code sessions that stay open: one nobody uses is started again at night on the new image, when there is one, with Claude
+# Code's new version and its conversation.
+# [sessions]
+# renew = true
+# renew_hour = 4                               # the master's own clock, after the hour a new version of the fleet installs itself at
+
 # --- Modèles de service ---------------------------------------------------------------------
 # Un modèle qui ne tient pas une conversation dit sa nature. Les agents l'appellent par un outil,
 # toujours à travers le maître, et chaque appel est compté ([capabilities.max_calls] plus bas).

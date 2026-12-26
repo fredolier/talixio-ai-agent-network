@@ -6,8 +6,12 @@
 //! the command for that role. The rules on projects are the commands' own.
 
 use std::io::Write;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::Semaphore;
 
@@ -28,6 +32,40 @@ const MAX_REASON: usize = 600;
 const NAME: &str = "companion";
 /// What a session is told when the person gave it no task yet.
 const NO_TASK: &str = "The person opened this session to work with you, and has not said on what yet. Look at the project (its README, the last commits, this branch) without changing anything, say in three sentences where it stands, then wait for them.";
+
+/// What `code-start` is told besides, that no agent's form of the command holds: the session takes the place of an idle one.
+const AGAIN: &str = "--again";
+/// The same, asked before it is stopped: whether that start would be refused.
+const COULD_AGAIN: &str = "--could-again";
+/// Between two looks at the sessions to start again, during the hour it is done at.
+const LOOK: Duration = Duration::from_secs(600);
+/// Nobody has written to it for this long, and it has nothing under way that it said.
+const IDLE_SECONDS: u64 = 2 * 3600;
+/// How many looks a session that was stopped, and could not start again, is tried at.
+const TRIES: u32 = 12;
+
+/// `[sessions]` in the master's configuration: when the open sessions that nobody uses move to a new version of their image,
+/// Claude Code's included.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct SessionsConfig {
+    pub renew: bool,
+    /// The hour of the master's clock, 0 to 23. After the one at which a new version of the fleet installs itself.
+    pub renew_hour: u8,
+}
+
+impl Default for SessionsConfig {
+    fn default() -> Self {
+        SessionsConfig { renew: true, renew_hour: 4 }
+    }
+}
+
+impl SessionsConfig {
+    pub fn validate(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(self.renew_hour < 24, "[sessions] renew_hour: an hour, 0 to 23");
+        Ok(())
+    }
+}
 
 /// The brief of a session, in a file of its own that is gone with it.
 struct Brief(PathBuf);
@@ -156,13 +194,133 @@ fn started(printed: &str) -> Option<Value> {
     Some(json!({ "id": after("session ")?, "project": after("project ")?, "name": branch.strip_prefix("fleet/").unwrap_or(&branch), "branch": branch, "already": line.contains(" already runs ") }))
 }
 
+fn is_id(id: &str) -> bool {
+    id.starts_with("cs-") && id.len() == 15 && id[3..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 pub async fn stop(node: &Node, id: &str, from: &str) -> Result<Value, String> {
-    if !(id.starts_with("cs-") && id.len() == 15 && id[3..].bytes().all(|b| b.is_ascii_hexdigit())) {
+    if !is_id(id) {
         return Err("a session id looks like cs-0123456789ab".into());
     }
     node.emit("input", format!("session {id}: stop asked by « {} »", crate::clean(from, 40, false)));
     let printed = run(node, "code-stop", &[id], None).await?;
     Ok(json!({ "id": id, "result": crate::clean(printed.trim(), MAX_REASON, false) }))
+}
+
+/// An open session on another version of the image than the master's.
+struct Outdated {
+    id: String,
+    project: String,
+    name: String,
+    /// The branch it was started from, when it was not the project's own.
+    from: Option<String>,
+    /// Nothing when it is at work, or waits for an answer.
+    idle: Option<u64>,
+}
+
+/// One line of `code-status outdated`.
+fn outdated(line: &str) -> Option<Outdated> {
+    let fields: Vec<&str> = line.split('\t').collect();
+    let [id, project, name, from, idle] = fields[..] else { return None };
+    let all_words = [project, name].iter().all(|w| !w.is_empty() && !w.starts_with('-')) && !from.starts_with('-');
+    (is_id(id) && all_words).then(|| Outdated {
+        id: id.into(),
+        project: project.into(),
+        name: name.into(),
+        from: Some(from).filter(|f| !f.is_empty()).map(str::to_string),
+        idle: idle.parse().ok(),
+    })
+}
+
+/// `code-start` for that session, `how`: `AGAIN` or `COULD_AGAIN`. What it printed.
+async fn start_again(node: &Node, old: &Outdated, how: &str) -> Result<String, String> {
+    let brief = Brief::write(NO_TASK)?;
+    let mut args = vec![old.project.as_str(), old.name.as_str(), brief.path(), "live"];
+    args.extend(old.from.as_deref());
+    run_with(node, "code-start", &args, Some(&brief.0), Some(how), Instead::default()).await
+}
+
+/// Moves to the master's version of the image the open sessions nobody uses: each is stopped, its work pushed, and started
+/// again under its name, where it finds its conversation. One that could not start again, that somebody uses again, or whose work
+/// does not reach the forge, is left as it is. `left`: those stopped that could not start yet, and how often it was tried;
+/// `told`: what was said of those left alone, once.
+async fn renew(node: &Node, left: &mut Vec<(Outdated, u32)>, told: &mut HashSet<String>, due: bool) -> Result<(), String> {
+    let mut stopped: Vec<(Outdated, u32)> = std::mem::take(left);
+    let stop = format!("--idle={IDLE_SECONDS}");
+    let mut fault = None;
+    if due {
+        match run(node, "code-status", &["outdated"], None).await {
+            Ok(printed) => {
+                for old in printed.lines().filter_map(outdated).filter(|o| o.idle.is_some_and(|s| s >= IDLE_SECONDS)) {
+                    let gone = match start_again(node, &old, COULD_AGAIN).await {
+                        Ok(_) => run_with(node, "code-stop", &[&old.id], None, Some(&stop), Instead::default()).await,
+                        Err(e) => Err(e),
+                    };
+                    match gone {
+                        Ok(_) => stopped.push((old, 0)),
+                        Err(e) => {
+                            let what = format!("session « {} » on {} not moved to the new image: {e}", old.name, old.project);
+                            if told.insert(what.clone()) {
+                                node.emit("status", what);
+                            }
+                        }
+                    }
+                }
+            }
+            Err(e) => fault = Some(e),
+        }
+    }
+    for (old, tries) in stopped {
+        let what = format!("session « {} » on {}", old.name, old.project);
+        let again = start_again(node, &old, AGAIN).await;
+        let again = again.and_then(|printed| started(&printed).ok_or("code-start answered something else than a session".into()));
+        match again.map(|s| s["id"].as_str().unwrap_or_default().to_string()) {
+            Ok(id) => node.emit("status", format!("{what} started again on the new image, with its conversation: {id}")),
+            Err(e) if tries + 1 < TRIES => {
+                if tries == 0 {
+                    node.emit("status", format!("{what} was stopped for the new image and could not start again yet: {e}"));
+                }
+                left.push((old, tries + 1));
+            }
+            Err(e) => node.emit("status", format!("{what} is closed: it could not start again on the new image ({e}). Its work and its conversation are kept: open it again under the same name")),
+        }
+    }
+    fault.map_or(Ok(()), Err)
+}
+
+/// The hour of this machine's clock, in its own time zone (UTC on Windows).
+fn hour_here() -> u8 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    #[cfg(unix)]
+    {
+        let at = now as libc::time_t;
+        let mut there: libc::tm = unsafe { std::mem::zeroed() };
+        // SAFETY: both pointers are to locals that live through the call; localtime_r keeps none of them.
+        if !unsafe { libc::localtime_r(&at, &mut there) }.is_null() {
+            return there.tm_hour as u8;
+        }
+    }
+    (now / 3600 % 24) as u8
+}
+
+/// Every night, for as long as the master runs.
+pub async fn keep_current(node: Arc<Node>, config: SessionsConfig) {
+    let installed = node.packs.iter().flat_map(|p| &p.commands).any(|c| c.name == format!("{PACK}/code-start"));
+    if !config.renew || !installed {
+        return;
+    }
+    let (mut left, mut told, mut said) = (Vec::new(), HashSet::new(), String::new());
+    loop {
+        let due = hour_here() == config.renew_hour;
+        if due || !left.is_empty() {
+            let fault = renew(&node, &mut left, &mut told, due).await.err().unwrap_or_default();
+            if !fault.is_empty() && fault != said {
+                node.emit("status", format!("open sessions not looked at for a new image: {fault}"));
+            }
+            said = fault;
+        }
+        tokio::time::sleep(LOOK).await;
+    }
 }
 
 #[cfg(test)]
@@ -183,6 +341,19 @@ mod tests {
         let old = started("session cs-0123456789ab already runs on project demo, branch fleet/export: nothing was started").unwrap();
         assert!(old["already"] == true && old["project"] == "demo" && old["branch"] == "fleet/export");
         assert!(started("nothing").is_none());
+    }
+
+    #[test]
+    fn only_a_whole_line_makes_a_session_to_start_again() {
+        let old = outdated("cs-0123456789ab\tdemo\texport\tfeature/csv\t9000").unwrap();
+        assert_eq!((old.id.as_str(), old.project.as_str(), old.name.as_str(), old.from.as_deref(), old.idle), ("cs-0123456789ab", "demo", "export", Some("feature/csv"), Some(9000)));
+        let old = outdated("cs-0123456789ab\tdemo\texport\t\t").unwrap();
+        assert!(old.from.is_none() && old.idle.is_none());
+        for bad in ["", "cs-0123456789ab\tdemo\texport", "cs-1\tdemo\texport\t\t1", "cs-0123456789ab\t\texport\t\t1", "cs-0123456789ab\tdemo\t--again\t\t1", "cs-0123456789ab\tdemo\tx\t--upload-pack=x\t1"] {
+            assert!(outdated(bad).is_none(), "{bad}");
+        }
+        assert!(hour_here() < 24);
+        assert!(SessionsConfig::default().validate().is_ok() && SessionsConfig { renew: true, renew_hour: 24 }.validate().is_err());
     }
 
     #[test]

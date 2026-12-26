@@ -86,6 +86,8 @@ here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"
 version="$(sed -n 's/^version = "\([0-9a-z.-]*\)"$/\1/p' "$here/pack.toml" | head -n 1)"
 [ -n "$version" ] || die "the pack's version cannot be read"
 image="talixio-code:$version"
+DEFAULT_BRANCH="@"   # in the label of an open session: it was started from no branch in particular
+KEPT=3   # an open session that ended with work the forge did not get (ONLY_HERE in session.sh): its container is not thrown away
 
 # A session id: what code-start printed, and nothing else.
 session_id() {

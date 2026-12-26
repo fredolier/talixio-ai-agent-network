@@ -16,6 +16,7 @@ fi
 # a live session: its address on the screen, a commit, its hooks' files, a conversation in its own folder, then it waits
 talk=1290270d-985b-401b-8511-7a96c5755dc3
 talks="$CLAUDE_CONFIG_DIR/projects/$(pwd | tr -c 'A-Za-z0-9\n' -)"
+touch "$HOME/live/there"
 echo '{"prompt":"brief"}' > "$HOME/live/asked"
 [ "$1" = --resume ] && what="taken up" || what="new"
 printf 'https://claude.ai/code/session_%s\n' "$(git branch --show-current | tr -dc 'A-Za-z0-9')"

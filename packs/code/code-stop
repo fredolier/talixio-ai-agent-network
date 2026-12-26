@@ -2,22 +2,33 @@
 # Ends a code session as its « Stop » on the assistant's board would: Claude Code stops, what it committed or left is
 # pushed to its branch. A session that stays open keeps its conversation and its notes for the next time.
 # Usage: code-stop <session id>
+#        … --idle=<seconds>   for the master (src/sessions.rs), before it starts it again: only a session nobody used for that long,
+#        looked at again at this very moment, and it fails unless all of its work reached the forge
 ME=code-stop
 . "$(dirname "$(readlink -f "$0")")/lib.sh"
+idle=""
+if [ $# -eq 2 ] && [[ "$2" =~ ^--idle=([1-9][0-9]{0,8})$ ]]; then idle="${BASH_REMATCH[1]}"; set -- "$1"; fi
 [ $# -eq 1 ] || die "usage: code-stop <session id>"
 session_id "$1"
 name="talixio-code-$1"
 STOP_SECONDS=100   # to stop Claude Code and push: past them the container is stopped as it is
 state() { docker inspect --format '{{.State.Status}}' "$name" 2>/dev/null; }
 now="$(state)" || die "no session $1 on $where"
+[ -z "$idle" ] || [ "$now" = running ] || die "session $1 had already ended"
 case "$now" in running) ;; created | restarting | paused) die "session $1 is $now: try again in a moment" ;; *) echo "session $1 had already ended: read it with code-result $1"; exit 0 ;; esac
-docker exec "$name" touch /run/talixio/end 2>"$work/err" || die "the session could not be told to end: $(tail -n 1 "$work/err" | cut -c1-200 | plain)"
+if [ -n "$idle" ]; then
+    # shellcheck disable=SC2016
+    docker exec "$name" sh -c 'at="$(stat -c %Y /run/talixio/idle)" && [ $(($(date +%s) - at)) -ge "$1" ] && touch /run/talixio/end' _ "$idle" >/dev/null 2>&1 || die "session $1 is in use again: left as it is"
+else docker exec "$name" touch /run/talixio/end 2>"$work/err" || die "the session could not be told to end: $(tail -n 1 "$work/err" | cut -c1-200 | plain)"; fi
 end=$((SECONDS + ${TALIXIO_CODE_STOP:-$STOP_SECONDS}))
 while now="$(state)" && [ "$now" = running ]; do
     if [ "$SECONDS" -ge "$end" ]; then
         docker stop --time 10 "$name" >/dev/null 2>&1 || die "session $1 does not stop: this is for the operator"
+        [ -z "$idle" ] || die "session $1 did not end by itself and was cut: it is closed, and what it had not pushed is lost"
         echo "session $1 did not end by itself and was cut: what it had not pushed is lost"; exit 0
     fi
     sleep 1
 done
-echo "session $1 stopped. $(docker logs "$name" 2>&1 | grep '^outcome: ' | tail -n 1 | cut -c1-300 | plain)"
+outcome="$(docker logs "$name" 2>&1 | grep '^outcome: ' | tail -n 1 | cut -c1-300 | plain)" || true
+[ -z "$idle" ] || [ "$(docker inspect --format '{{.State.ExitCode}}' "$name" 2>/dev/null)" = 0 ] || die "session $1 is closed, and the forge did not get all of its work, which its container keeps: $outcome"
+echo "session $1 stopped. $outcome"

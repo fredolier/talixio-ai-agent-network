@@ -456,6 +456,40 @@ fn a_companion_talks_on_the_board_and_in_the_app_and_takes_up_its_conversation_l
     let kept: Vec<String> = s.home("kept").lines().map(|l| l.rsplit('/').next().unwrap().to_string()).collect();
     assert_eq!(kept, [format!("{TALK}.jsonl"), "MEMORY.md".to_string()]);
     assert!(s.git(&["log", "--format=%s", "fleet/companion"]).starts_with("add third\nadd second\n"), "{printed}");
+
+    // started again by the master while nobody used it: the same conversation, no task and so no turn to pay; it is idle
+    // until somebody writes to it, on the board too
+    std::fs::remove_dir_all(s.dir.join("work")).unwrap();
+    std::fs::create_dir(s.dir.join("work")).unwrap();
+    let idle = s.dir.join("run/idle");
+    script(&s.dir.join("bin/claude"), &format!("{}{TALKS}sleep 2; touch \"$HOME/live/there\"; typed; prompt ignored; sleep 2; touch \"$HOME/told\"; sleep 3; answer 'Awake.'; sleep 3; exit 0\n", claude.split("for a in").next().unwrap()));
+    std::fs::write(s.dir.join("run/brief.md"), "Not for it.\n").unwrap();
+    heard.lock().unwrap().clear();
+    let (port, heard) = board(|path, body| match path {
+        p if p.starts_with("/api/agents/wait") && (p.contains("seq=7&") || p.ends_with("seq=7")) => (200, "good morning".into()),
+        p if p.starts_with("/api/agents/wait") => (204, String::new()),
+        _ if body.contains("\"Stop\"") && !body.contains("Awake") => (200, r#"{"seq":7}"#.into()),
+        _ => (200, r#"{"seq":9}"#.into()),
+    });
+    s.companion(port);
+    let mut env = std::fs::read_to_string(s.dir.join("run/session.env")).unwrap();
+    env.push_str("CODE_AGAIN=1\n");
+    std::fs::write(s.dir.join("run/session.env"), env).unwrap();
+    let told = s.dir.join("home/told");
+    let seen = std::thread::spawn({
+        let idle = idle.clone();
+        move || {
+            let wait = |what: &dyn Fn() -> bool| (0..600).any(|_| what() || { std::thread::sleep(std::time::Duration::from_millis(100)); false });
+            (wait(&|| idle.exists()), wait(&|| told.exists() && !idle.exists()))
+        }
+    });
+    let (ok, printed) = s.go_with("3");
+    assert_eq!(seen.join().unwrap(), (true, true), "idle, then at work: {printed}");
+    let args = s.home("args");
+    assert!(ok && args.contains(&format!("[--resume]\n[{TALK}]\n[--remote-control]")) && args.contains("started again in a new container") && !args.contains("Your task") && !args.contains("Not for it"), "{printed}\n{args}");
+    assert!(unhex(&s.home("typed")).contains("good morning") && idle.exists(), "{printed}");
+    let all = heard.lock().unwrap().join("\n");
+    assert!(all.contains("Restarted in a new container") && all.contains("Awake.") && !all.contains("Not for it"), "{all}");
 }
 
 #[test]
@@ -563,4 +597,35 @@ fn an_open_session_the_team_is_asked_to_stop_ends_and_keeps_its_work() {
     assert!(ok && started.elapsed().as_secs() < 60 && printed.contains("outcome: stopped by the team; pushed to fleet/companion"), "{printed}\n{:?}", heard.lock().unwrap());
     assert!(s.git(&["log", "--format=%s", "fleet/companion"]).starts_with("add first\n"), "{printed}");
     assert!(heard.lock().unwrap().join("\n").contains("SessionEnd"));
+}
+
+/// The night's change of image stops an idle session and throws its container away: one whose last work the forge refused,
+/// or that asked something, is not idle, and its end says that its container must be kept (review of 2026-12-26).
+#[test]
+fn a_session_whose_work_is_only_there_is_never_idle() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    if !root_with_tools() {
+        return;
+    }
+    // without a board, where a question is known from the answer alone
+    let s = Session::new(true, &format!("{TALKS}prompt brief; answer 'QUESTION: red?'; sleep 4; prompt red; save first; answer Done.; sleep 4; exit 0\n"));
+    run("git", &["-C", s.dir.join("seed").to_str().unwrap(), "push", "-q", s.dir.join("origin.git").to_str().unwrap(), "main:release"]);
+    s.companion(9);
+    let settings = std::fs::read_to_string(s.dir.join("run/session.env")).unwrap();
+    let settings: String = settings.lines().filter(|l| !l.starts_with("CODE_BOARD_")).map(|l| format!("{l}\n")).collect();
+    std::fs::write(s.dir.join("run/session.env"), settings).unwrap();
+    script(&s.dir.join("origin.git/hooks/pre-receive"), "#!/bin/sh\necho protected branch >&2\nexit 1\n");
+    let (idle, done) = (s.dir.join("run/idle"), s.dir.clone());
+    let watch = std::thread::spawn(move || {
+        let mut seen = false;
+        while !done.join("over").exists() {
+            seen |= idle.exists();
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        seen
+    });
+    let (ok, printed) = s.go_with("30");
+    std::fs::write(s.dir.join("over"), "").unwrap();
+    assert!(!watch.join().unwrap(), "idle: {printed}");
+    assert!(!ok && printed.contains("push refused") && printed.contains("hook declined"), "{printed}");
 }

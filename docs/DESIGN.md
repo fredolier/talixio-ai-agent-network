@@ -832,6 +832,11 @@ asks the forge, with its token, for the repository of that name; a line of its o
 **Sessions without a model**: `GET` and `POST /api/sessions`, `GET /api/sessions/projects`, `POST /api/sessions/{id}/stop`
 (`src/sessions.rs`) run those commands with the secrets of the role `code/lead`, as a person's own act: listing takes the scope `read`,
 opening and stopping `message`. They run nothing but these four commands, with checked arguments, and are written in the journal.
+**The night's change of image** (`keep_current`, same file; `[sessions]`): at `renew_hour`, `code-status outdated` lists the open sessions that
+run another image than the master's, with the branch each came from and since when nothing happened there (`idle`, a file only root writes: touched
+after an answer, removed when somebody writes, absent when it asked something or the forge refused its work). For those idle for two hours, the start is first tried
+without doing it (`--could-again`), `code-stop --idle=…` looks again and fails unless all the work left, then they are started again with
+`--again`. No agent can give those arguments: no task and no turn, the conversation taken up. A start that fails is tried again for two hours.
 **The repositories a person chooses** (`src/projects.rs`): `GET /api/sessions/repositories` runs `code-repos --all`, an argument no form
 of the pack gives an agent: the projects, then whatever else the git tokens reach. `POST` takes one of those addresses, never another, and
 a state (`open`, `closed`, `client`), with the scope `approve`. The master keeps the choices in `code-projects.json` and lays them over `CODE_PROJECTS`
@@ -1028,6 +1033,7 @@ asking for an update need `approve`; everything else needs `admin`.
 | 101 | A version installs itself the night after it is announced, and the master's own page has the button. | A day counted again from each new version put everything off for good when several came out a day. At night nobody is cut, and eight hours leave time to see a version nobody published. |
 | 102 | One image for every session, with the usual languages (Rust included), and a `tools.sh setup` of the project for the rest. | An image per family of tools multiplies what is built, stored and kept up to date; the layers of one are shared, and a tool nobody starts costs disk only. What one project needs is known by its repository, so it is versioned there. No cache is kept between containers: it would carry a misled session's work into the next. |
 | 103 | Untrusted code runs in the session's own container, as a second account without any network. | A second container would need something with Docker's rights that sessions can ask, on the machine or in the master: a larger surface than what it protects. Docker's filter refuses a sandbox inside, and lifting it exposes the kernel. Both walls share that kernel anyway. |
+| 104 | The master moves the open sessions nobody uses to the new image, at night, by stopping and starting them again. | Claude Code then changes version without a gesture, and only to one the image was built and rehearsed with. Updating itself inside the container would need one more host and a program the session could change. A session at work, or waiting for an answer, is never cut. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews

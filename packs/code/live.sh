@@ -71,6 +71,8 @@ live_idle() {
 
 # True once Claude Code has taken up the task.
 live_started() { as_agent sh -c '[ -f "$HOME/live/asked" ]'; }
+# True once Claude Code is there, its first screens behind it (the hook SessionStart).
+live_there() { as_agent sh -c '[ -f "$HOME/live/there" ]'; }
 
 # live_push: pushes what Claude Code committed, while it stays open. The bundle is made and read as the agent: root's
 # copy of it is data, whatever the agent does to the file meanwhile. What is not committed waits.
@@ -109,22 +111,42 @@ live_answered() {
     busy=""; status=0; outcome="the session stays open"
     live_push
     [ -z "$companion" ] || note_talk
-    [ -n "$boardurl" ] || return 0
     live_answer
     node "$LIB/answer.js" "$S/claude.json" "$S"
+    # idle: it asked nothing, and all it committed is at the forge
+    if [ ! -s "$S/answer-question" ] && [ "$(as_agent_bounded git -C "$W" rev-parse HEAD 2>/dev/null)" = "$live_head" ]; then touch "$S/idle"; fi
+    [ -n "$boardurl" ] || return 0
+    live_listen
+    live_told=1
+}
+
+# live_listen: tells the board the turn has ended, and waits there for what the person writes next
+live_listen() {
     stop_waiting
     if say_turn; then
         "${board_js[@]}" wait "$said" 1000000000 "$S/live-reply" 8>&- 2>/dev/null &
         waiter=$!
     fi
     [[ "$said" != *" stop" ]] || live_stop=1
-    live_told=1
+}
+
+# live_again: this open session takes the place of one that was idle, in a container of the new version: it has nothing to
+# do, and says so on the board without asking anything of anybody.
+live_again() {
+    busy=""; asked_at=0
+    touch "$S/idle"
+    [ -n "$boardurl" ] || return 0
+    echo "Restarted in a new container, on the new version of the sessions' image. It has its conversation, and waits for you." > "$S/live-prompt"
+    board event Notification "$S/live-prompt" >/dev/null
+    : > "$S/answer-question"; : > "$S/answer-text"
+    live_listen
 }
 
 # live_asked: a message was given to Claude Code: the board shows it, unless it came from there (it already has it) or is the brief
 live_asked() {
     local first="$1" from_there="$typed"
     busy=1; beat=$SECONDS; live_told=""; typed=""
+    rm -f "$S/idle"
     stop_waiting
     [ -n "$boardurl" ] && [ -z "$first" ] && [ -z "$from_there" ] || return 0
     as_agent sh -c 'head -c 200000 "$HOME/live/asked"' 2>/dev/null \
@@ -178,21 +200,24 @@ live_look() {
 # live_run <name> <rules> <idle minutes>: runs until the person ends it (/exit), it is idle, the board asks to
 # stop, or the time is over. Sets $status.
 live_run() {
-    local name="$1" rules="$2" idle="$3" pid started="" since=$SECONDS go_on=""
+    local name="$1" rules="$2" idle="$3" pid started="" since=$SECONDS go_on="" task=""
     live_head="$base"; beat=$SECONDS
     commits=""; pushed="no commit: nothing to push"; news=""
     [ -z "$companion" ] || go_on="$(talk_to_take_up)"
     as_agent sh -c 'rm -rf "$HOME/live" && mkdir "$HOME/live"'
     # a keyboard nobody types on, and that never closes: an end of input would end Claude Code
     mkfifo -m 600 "$S/keys"; exec 8<>"$S/keys"
+    # started again while nobody wrote to it: it is told nothing, which would be a turn to pay
+    [ -n "$again" ] || task="Your task:
+
+$(cat "$S/brief.md")"
     # what Claude Code is told goes through variables the shell drops before it starts: nothing to quote
     timeout --kill-after=30 "${minutes}m" setpriv --reuid="$AGENT_UID" --regid="$AGENT_UID" --clear-groups --inh-caps=-all --bounding-set=-all \
         env -i HOME="$AGENT_HOME" "${signed[@]}" PATH="$PATH" LANG=C.UTF-8 TERM=xterm-256color SHELL=/bin/sh DISABLE_AUTOUPDATER=1 "${tools[@]}" "${proxy[@]}" \
-        L_DIR="$W" L_NAME="$name" L_RULES="$rules" L_SETTINGS="$LIB/live-settings.json" L_GO_ON="$go_on" L_TASK="Your task:
-
-$(cat "$S/brief.md")" \
+        L_DIR="$W" L_NAME="$name" L_RULES="$rules" L_SETTINGS="$LIB/live-settings.json" L_GO_ON="$go_on" L_TASK="$task" \
         script -qefc 'stty rows 50 cols 200; cd "$L_DIR" || exit 1
-            set -- --remote-control "$L_NAME" --settings "$L_SETTINGS" --permission-mode bypassPermissions --append-system-prompt "$L_RULES" "$L_TASK"
+            set -- --remote-control "$L_NAME" --settings "$L_SETTINGS" --permission-mode bypassPermissions --append-system-prompt "$L_RULES"
+            [ -z "$L_TASK" ] || set -- "$@" "$L_TASK"
             [ -z "$L_GO_ON" ] || set -- --resume "$L_GO_ON" "$@"
             unset L_GO_ON L_DIR L_NAME L_RULES L_SETTINGS L_TASK
             exec claude "$@"' /dev/null \
@@ -205,9 +230,10 @@ $(cat "$S/brief.md")" \
         if ! live_look; then stopped=1; live_ended="$ASKED"; end_turn "$pid"; break; fi
         if asked_to_end; then live_ended="$ASKED"; end_turn "$pid"; break; fi
         if live_idle "$idle"; then live_ended="ended after $idle minutes without a message"; end_turn "$pid"; break; fi
+        if [ -z "$started" ] && [ -n "$again" ] && live_there; then started=1; live_started || live_again; fi
         [ -n "$started" ] || ! live_started || started=1
         if [ -z "$started" ] && [ $((SECONDS - since)) -ge "$LIVE_START" ]; then
-            say "Claude Code did not take up the task: a question may hold its screen (below); fleet-live-login.sh answers it once"
+            say "Claude Code did not take up the ${again:+conversation}${task:+task}: a question may hold its screen (below); fleet-live-login.sh answers it once"
             end_turn "$pid"; break
         fi
     done

@@ -20,7 +20,7 @@ open_names() {
 }
 
 # open_place: one container per name, and no more open sessions than the machine holds: one for each GiB of its memory,
-# less one for itself. Clears away what the container before left: its work was pushed as it went.
+# less one for itself. Clears away what the container before left, unless the forge did not get its work: those are in $kept.
 open_place() {
     local here_too=(--filter "label=talixio.code-project=$project" --filter "label=talixio.code-branch=$branch") known most memory_bytes
     known="$(docker ps --all --format '{{.Label "talixio.code"}}' "${here_too[@]}" --filter status=created --filter status=running --filter status=restarting | head -n 1)"
@@ -32,6 +32,8 @@ open_place() {
     most=$((memory_bytes / 1073741824 - 1)); [ "$most" -ge 1 ] || most=1
     [ "$open" -lt "$most" ] || die "$open sessions are already open on $where, all its memory holds: stop one first (code-status lists them, code-stop <id> ends one; its work and its memory stay)"
     known="$(docker ps --all --quiet "${here_too[@]}" --filter status=exited --filter status=dead)"
+    kept="$(docker ps --all --quiet "${here_too[@]}" --filter "exited=$KEPT")"
+    [ -z "$kept" ] || known="$(grep -vxF "$kept" <<< "$known" || true)"
     # shellcheck disable=SC2086
     [ -z "$known" ] || docker rm --force $known >/dev/null 2>&1 || true
 }
