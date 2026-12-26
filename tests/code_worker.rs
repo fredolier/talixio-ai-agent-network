@@ -337,7 +337,10 @@ fn a_try_is_bounded_in_what_it_prints_and_in_time() {
     let dir = b.take("mine");
     let d = dir.to_str().unwrap();
     let (ok, out) = b.open("code-try", &[d, &b.file("s.sh", "seq 2000000\necho the last\n")]);
-    assert!(ok && out.contains("the last") && out.contains("(the end)") && out.len() < 25_000, "{}", out.len());
+    assert!(ok && out.contains("the last") && out.contains("(the end)") && out.len() < 5_000, "{}", out.len());
+    // what failed is shown at length: the cause is rarely in the last lines
+    let (ok, out) = b.open("code-try", &[d, &b.file("s.sh", "seq 2000000\necho the last\nexit 3\n")]);
+    assert!(ok && out.contains("status 3") && out.contains("the last") && (20_000..25_000).contains(&out.len()), "{}", out.len());
     // a minute of the tool is a second here
     write(&b.at("minute"), "1", 0o644);
     let started = std::time::Instant::now();

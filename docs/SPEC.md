@@ -1914,6 +1914,21 @@ Demandé le 2026-11-20. Rien n'est codé.
       s'il est pris, il lirait le champ) ; accepter une forge inconnue (le maître interrogerait une adresse au choix de la demande).
     - Limite : gardé en clair pour le seul compte du maître, comme les autres secrets du coffre.
     - Revue de sécurité : soixantième passe, section 7.
+100. **Les agents relisent moins de texte** (2026-12-26, v0.78.0, paquet `code` v27). Amélioration proposée après la comparaison sur
+    Anki, sans essai payant : le texte déjà lu faisait 61 % du coût de DeepSeek et 72 % de celui de Mistral.
+    - Constat, dans le journal du 26/12 : un agent codeur renvoyait en moyenne 95 000 jetons à chaque appel, et `fold` ne s'est
+      déclenché chez aucun d'eux. Son seuil (90 000 jetons, à 4 caractères le jeton) était trop haut, et le message gardé tel que
+      le fournisseur l'a écrit (`raw`, raisonnement compris) n'était pas compté. La part de chaque cause n'a pas été mesurée.
+    - `fold` commence à la moitié de `context_tokens` et descend au quart, si cela libère au moins un tiers de ce seuil ; au-delà de
+      `context_tokens`, il coupe dans tous les cas. D'abord les résultats qu'un même appel a remplacés, puis les plus vieux.
+    - `code-try` montre 4 000 octets d'un script réussi, 20 000 d'un script en échec.
+    - Gain estimé par une simulation de la forme d'un vrai passage, avec des tailles supposées : 20 à 32 % de jetons en moins, 12 à
+      29 % de coût d'entrée en moins, tant que l'agent ne redemande pas plus des trois quarts de ce qui est coupé. S'il redemandait
+      tout, à chaque fois, cela coûterait plus cher qu'avant. À confirmer par un vrai essai, avec l'accord de Fred.
+    - Écartés après la même simulation, sans gain : couper en dernier ce que l'agent a redemandé ; revenir à l'ancien seuil après
+      quelques relectures.
+    - Limite : ce que l'agent écrit lui-même (`write_file`, `edit_file`) n'est toujours pas coupé.
+    - Revue de sécurité : soixante et unième passe, section 7.
 
 ## 5. Architecture
 
@@ -2188,6 +2203,17 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 | AH13 | Basse | Un maître qui se tait après le premier contrôle était mis à jour à l'aveugle. | ✅ Refusé quand personne ne regarde. Test. |
 | AH14 | Basse | Une version publiée entre les deux lectures faisait passer une réussite pour un échec. | ✅ La version choisie est celle qui est installée (`--only`). |
 | AH15 | Basse | Un texte du maître dans le journal faisait passer un échec pour « occupé », donc retenté chaque heure. | ✅ Dit par un fichier de root, plus par le journal. Test. |
+
+### Soixante et unième passe (2026-12-26) : des conversations allégées plus tôt (décision 100)
+
+Passe de l'auteur. Hypothèse : un fichier du projet, une page ou la sortie d'un script est écrit par un attaquant.
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| AT1 | Moyenne | Un appel d'outil lu dans un résultat, puis coupé, ne serait plus reconnu comme recopié par la réparation des appels. | ✅ Rien de changé : la marque de coupe reste dans le résultat, et ce que l'agent a cité compte alors comme lu (`copied.rs`). |
+| AT2 | Basse | La fin gardée d'un résultat est du texte de l'attaquant, placé après la phrase du harnais. | 📌 Il reste dans le résultat d'outil, comme avant la coupe, et ne donne aucun droit. |
+| AT3 | Basse | L'avertissement de fin de budget, joint à un résultat, peut n'en garder que la fin. | ✅ Il est redit après une coupe (`budget_told`). La marque de l'agent reste effacée de toute sortie d'outil. |
+| AT4 | Info | Un essai réussi qui cache une erreur au début de sa sortie se voit moins. | 📌 L'état de sortie est toujours dit, et « (the end) » annonce la coupe. Un script qui avale ses erreurs trompait déjà. |
 
 ### Soixantième passe (2026-12-25) : les jetons git donnés depuis l'assistant (décision 99)
 

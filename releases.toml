@@ -7,6 +7,28 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.78.0"
+date = "2026-12-26"
+title = "Les agents relisent moins de texte"
+summary = "Une longue conversation est allégée deux fois plus tôt : chaque appel au modèle renvoie moins de texte. Le gain est estimé par le calcul, pas encore mesuré avec un vrai modèle."
+
+[[release.changes]]
+kind = "amélioration"
+text = "Les vieux résultats d'outils sont coupés dès la moitié de `context_tokens`, quand cela libère assez de place, en commençant par ceux qu'un appel plus récent a remplacés. Le début et la fin de chacun restent."
+
+[[release.changes]]
+kind = "correction"
+text = "La taille d'une conversation compte maintenant le raisonnement que certains modèles renvoient. Il partait à chaque appel sans être compté, et l'allègement pouvait ne jamais se déclencher."
+
+[[release.changes]]
+kind = "amélioration"
+text = "`code-try` montre les 4 000 derniers octets d'un script qui réussit, au lieu de 20 000. Un script qui échoue en montre toujours 20 000."
+
+[[release.changes]]
+kind = "attention"
+text = "L'image des sessions est reconstruite à la mise à jour (paquet `code` v27). Pour retrouver l'ancien comportement, doubler `context_tokens` dans `[harness]`, sauf pour un modèle dont la fenêtre est de 128 000 jetons."
+
+[[release]]
 version = "0.77.0"
 date = "2026-12-25"
 title = "Les jetons git se donnent depuis l'assistant"
