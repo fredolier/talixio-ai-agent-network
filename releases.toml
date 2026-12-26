@@ -22,7 +22,17 @@ text = "Une session ne présente plus « git push » comme un refus : sa branche
 
 [[release.changes]]
 kind = "attention"
-text = "L'image des sessions est reconstruite à la mise à jour (paquet `code` v31). Une session dont la consigne dit d'attendre ton accord attend toujours : dis-lui que ce n'est plus nécessaire."
+text = "L'image des sessions est reconstruite à la mise à jour (paquet `code` v32). Une session dont la consigne dit d'attendre ton accord attend toujours : dis-lui que ce n'est plus nécessaire."
+
+[[release]]
+version = "0.82.1"
+date = "2026-12-26"
+title = "Les versions pour Mac reviennent"
+summary = "Aucune version n'était sortie pour Mac depuis la 0.63.0. Rien ne change sur un maître Linux."
+
+[[release.changes]]
+kind = "correction"
+text = "Sur un Mac, ouvrir une session de code ou donner un jeton de forge échouait : l'ancien bash de macOS et son dossier temporaire sont maintenant pris en compte (paquet `code` v31, l'image des sessions est donc reconstruite à la mise à jour)."
 
 [[release]]
 version = "0.82.0"

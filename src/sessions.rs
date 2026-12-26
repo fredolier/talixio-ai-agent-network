@@ -72,7 +72,9 @@ struct Brief(PathBuf);
 
 impl Brief {
     fn write(text: &str) -> Result<Self, String> {
-        let path = std::env::temp_dir().join(format!("talixio-brief-{}", crate::random_hex(1)));
+        // its real place: the rights are checked against that one, and macOS reaches its temporary folder through a link
+        let folder = std::env::temp_dir();
+        let path = folder.canonicalize().unwrap_or(folder).join(format!("talixio-brief-{}", crate::random_hex(1)));
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
