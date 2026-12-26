@@ -2315,7 +2315,8 @@ Relecture par le fil d'audit, avant la fusion (attaques rejouées par lui) :
 | N° | Gravité | Constat | Suite |
 |---|---|---|---|
 | BA8 | Haute | Le oui était porté par un nom sur la ligne du compte : celui d'un dépôt en ouvrait un autre de même nom. | ✅ Adresse et numéro, appliqués au dépôt même par `code-repos`. Test. |
-| BA9 | Haute | La session change son contrôle sans toucher un nom que la CI écrit : `Makefile`, `package.json`, dossier, script lancé par un script. | ✅ `held.js`. Test, une quarantaine de cas. 📌 Un essai affaibli, ses réglages, une dépendance passent. |
+| BA9 | Haute | La session change son contrôle sans toucher un nom que la CI écrit : `Makefile`, `package.json`, dossier, script lancé par un script. | ✅ `held.js`. Test, une quarantaine de cas. 📌 Un essai affaibli, ses réglages, une dépendance passent ; un module importé par un script de la CI et un script au deuxième niveau aussi. |
+| BA16 | Moyenne | Un ancien contenu (règles des agents, script) revient quand les branches ont deux bases communes. | ✅ On compare ce que la fusion apporterait vraiment (`git merge-tree`), plus une base commune. Test. |
 | BA10 | Haute | « [skip ci] » saute les contrôles ; celui d'une autre application reste seul et vert. | ✅ Refusé, et les contrôles de la branche du projet sont exigés. Message du commit de fusion écrit par la flotte. Test. |
 | BA11 | Moyenne | Dépôt fermé puis rouvert : la fusion était encore allumée. | ✅ Le oui est effacé. Test. |
 | BA12 | Moyenne | Un non ne valait pas dans les sessions déjà ouvertes. | ✅ Marque de root, relue juste avant l'ordre. Test. 📌 Une session qui démarre à cet instant. |

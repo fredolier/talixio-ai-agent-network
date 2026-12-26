@@ -118,7 +118,7 @@ merge_asked() {
     [ "$wanted" = "$live_head" ] && [ "$wanted" = "$(as_agent_bounded git -C "$W" rev-parse HEAD 2>/dev/null)" ] || { tell_agent merged "not merged: that commit is not the last one pushed; see ~/live/pushed, then ask for it again"; return 0; }
     rm -f "$S/merge.json"
     if git_root -C "$R" log -1 --format=%B "refs/heads/$branch" | grep -qiE "$UNCHECKED"; then merge_over "not merged: the message of its last commit tells the CI to skip it; make another commit without that, then ask again"; return 0; fi
-    project_branch && held="$(left_to_person "refs/heads/$branch")" || { merge_over "not merged: what it changes could not be compared with $from; ask for it again"; return 0; }
+    project_branch && held="$(left_to_person "refs/heads/$branch")" || { merge_over "not merged: it conflicts with $from, or could not be compared with it: merge refs/forge/$from into yours, then ask for it again"; return 0; }
     if [ -n "$held" ]; then
         merge_over "left to the person, because it changes: $(sort -u <<< "$held" | head -n 8 | cut -c1-120 | paste -sd, | tr -c '\12\40-\176' '?')"; return 0
     fi

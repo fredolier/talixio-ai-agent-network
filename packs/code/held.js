@@ -89,10 +89,10 @@ const namer = (texts) => {
   };
 };
 
-const since = git(["merge-base", FROM, COMMIT]).toString().trim();
-const now = changed(FROM, COMMIT);
-// what is already so in the project's branch is not the work's
-const work = [...changed(since, COMMIT)].filter(([p]) => now.has(p));
+// what the merge would bring to the project's branch, as git would make it: not what changed since a common ancestor, which can be
+// several, and hide an old content that comes back. A conflict ends this with an error, so without a merge.
+const result = git(["merge-tree", "--write-tree", FROM, COMMIT]).toString().split("\n")[0];
+const work = [...changed(FROM, result)];
 if (work.length) {
   const tree = git(["ls-tree", "-r", "-z", "-l", FROM]).toString().split("\0").filter(Boolean).map((l) => {
     const at = l.indexOf("\t"), [mode, kind, id, size] = l.slice(0, at).split(/ +/);
@@ -104,6 +104,6 @@ if (work.length) {
   const named = namer(texts), followed = tree.filter((f) => !first.includes(f) && !SCRIPTED.test(f.path) && !READ.test(f.path) && named(f.path, [f.mode]));
   const further = namer([...texts, ...contents(followed.map((f) => f.id))]);
   const held = work.filter(([p, f]) => ofCi(p) || f.modes.includes("160000") || (NEVER.some((n) => n.test(p)) && !EXAMPLE.test(p))
-    || (SCRIPTED.test(p) ? !sameScripts(now.get(p)) : !READ.test(p) && further(p, f.modes)));
+    || (SCRIPTED.test(p) ? !sameScripts(f) : !READ.test(p) && further(p, f.modes)));
   for (const [p] of held) console.log(p.replace(/[^\x20-\x7e]/g, "?"));
 }

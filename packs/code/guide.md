@@ -87,7 +87,8 @@ with the rule `merge` in `CODE_PROJECTS`; `merge=off` there wins over any choice
   for the next sessions.
 - It cannot be allowed for the fleet's own repository: what is merged there installs itself on the master, these very checks included.
 - It is a merge commit. The board says each one, with its address; the button Revert of that page undoes it, or ask the session.
-- What it does not see: a test the work itself made weaker, its settings (`conftest.py`, `build.rs`) or a dependency it changed. Do not allow it where a merge deploys or publishes by itself, unless you want that.
+- What it does not see: a test the work itself made weaker, its settings (`conftest.py`, `build.rs`) or a dependency it changed; a module
+  that a script of the CI imports, or a script two steps away from what the CI names. Do not allow it where a merge deploys or publishes by itself, unless you want that.
 - The token needs to write to the target branch ("Contents" and "Pull requests: write" on GitHub; on GitLab, a role allowed to merge there).
 
 ## Set it up

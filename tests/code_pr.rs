@@ -449,13 +449,16 @@ fn what_decides_of_the_checks_waits_for_a_person() {
     put("Makefile", "test:\n\t./deep/make-test\n");
     git(&["add", "."]);
     git(&["commit", "-q", "-m", "first"]);
+    let held_js = |from: &str, commit: &str| {
+        Command::new("node").arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/held.js"))
+            .env("REPO", repo).env("FROM", from).env("COMMIT", commit).env("CI_PATHS", ".github/workflows\n.gitlab-ci.yml").output().unwrap()
+    };
     let held = |changes: &[(&str, &str)]| {
         git(&["checkout", "-q", "-B", "work", "main"]);
         changes.iter().for_each(|(path, text)| put(path, text));
         git(&["add", "-f", "."]);
         git(&["commit", "-q", "-m", "work"]);
-        let out = Command::new("node").arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/held.js"))
-            .env("REPO", repo).env("FROM", "refs/heads/main").env("COMMIT", "refs/heads/work").env("CI_PATHS", ".github/workflows\n.gitlab-ci.yml").output().unwrap();
+        let out = held_js("refs/heads/main", "refs/heads/work");
         git(&["checkout", "-q", "main"]);
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         String::from_utf8(out.stdout).unwrap()
@@ -476,4 +479,42 @@ fn what_decides_of_the_checks_waits_for_a_person() {
     // the work itself
     let work = [("web/package.json", r#"{"scripts":{"test":"node tests/web.js"},"version":"2"}"#), ("src/app.js", "x"), ("src/main.rs", "x"), ("README.md", "x"), ("tests/unit.py", "x"), (".env.example", "x"), ("checks/notes.txt", "x"), ("composer.json", "{}")];
     assert_eq!(held(&work), "");
+
+    // an older content that comes back: a person tightens the rules, work that left before them is merged, then the session takes
+    // their commit in while keeping the old text. The two branches then have two common ancestors, and in one of them the file is the same.
+    let commit = |date: &str, message: &str| {
+        let out = Command::new("git").arg("-C").arg(repo).args(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", message]).env("GIT_COMMITTER_DATE", date).env("GIT_AUTHOR_DATE", date).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    };
+    put("CLAUDE.md", "v1\n");
+    git(&["add", "."]);
+    commit("2027-01-01T00:00:00Z", "rules");
+    git(&["checkout", "-q", "-B", "work"]);
+    put("src/one.js", "x");
+    git(&["add", "."]);
+    commit("2027-01-03T00:00:00Z", "W1");
+    git(&["checkout", "-q", "main"]);
+    put("CLAUDE.md", "v2\n");
+    git(&["add", "."]);
+    commit("2027-01-02T00:00:00Z", "tightened");
+    git(&["branch", "tightened"]);
+    git(&["merge", "-q", "--no-ff", "-m", "W1 merged", "work"]);
+    git(&["checkout", "-q", "work"]);
+    git(&["merge", "-q", "--no-ff", "--no-commit", "tightened"]);
+    put("CLAUDE.md", "v1\n");
+    git(&["add", "."]);
+    commit("2027-01-04T00:00:00Z", "taken in, not the rules");
+    git(&["checkout", "-q", "main"]);
+    let out = held_js("refs/heads/main", "refs/heads/work");
+    assert!(out.status.success() && out.stdout == b"CLAUDE.md\n", "{out:?}");
+    // a conflict is not an empty list
+    put("src/one.js", "theirs");
+    git(&["add", "."]);
+    commit("2027-01-05T00:00:00Z", "theirs");
+    git(&["checkout", "-q", "work"]);
+    put("src/one.js", "ours");
+    git(&["add", "."]);
+    commit("2027-01-06T00:00:00Z", "ours");
+    let out = held_js("refs/heads/main", "refs/heads/work");
+    assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
 }
