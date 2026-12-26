@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use tokio::sync::Semaphore;
 
 use crate::node::Node;
-use crate::projects::Choice;
+use crate::projects::Instead;
 use crate::tools::{run_program, Ran};
 
 const PACK: &str = "code";
@@ -56,11 +56,11 @@ impl Drop for Brief {
 
 /// Runs a command of the pack; its output, or the reason it gave. `readable`: the one file it may be given.
 async fn run(node: &Node, command: &str, args: &[&str], readable: Option<&Path>) -> Result<String, String> {
-    run_with(node, command, args, readable, None, None).await
+    run_with(node, command, args, readable, None, Instead::default()).await
 }
 
-/// The same with an argument no agent's form of the command holds (`beyond`), and other choices than those kept (`instead`).
-pub(crate) async fn run_with(node: &Node, command: &str, args: &[&str], readable: Option<&Path>, beyond: Option<&str>, instead: Option<&[Choice]>) -> Result<String, String> {
+/// The same with an argument no agent's form of the command holds (`beyond`), and other choices or tokens than those kept (`instead`).
+pub(crate) async fn run_with(node: &Node, command: &str, args: &[&str], readable: Option<&Path>, beyond: Option<&str>, instead: Instead<'_>) -> Result<String, String> {
     let full = format!("{PACK}/{command}");
     let program = node.packs.iter().flat_map(|p| &p.commands).find(|c| c.name == full).map(|c| c.program.clone());
     let program = program.ok_or("the code sessions are not installed on this master (pack \"code\")")?;

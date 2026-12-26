@@ -440,9 +440,14 @@ pub fn seal(request: &str, asker_public: &str, given: &[Given]) -> Result<String
 /// Removes every secret value from what a command wrote, before a model reads it: the value
 /// itself, and the start of it that a cut output would end with.
 pub fn redact(output: &mut Vec<u8>, truncated: bool, given: &[Given]) {
-    for secret in given.iter().filter(|g| g.secret && g.value.len() >= MIN_VALUE) {
-        let value = secret.value.as_bytes();
-        let mark = format!("[secret {}]", secret.name).into_bytes();
+    // a list « name=token;name=token » is also each of its tokens
+    let parts = |g: &'_ Given| -> Vec<(String, String)> {
+        let each = g.value.split(';').filter_map(|item| item.split_once('=')).map(|(_, token)| token.to_string());
+        std::iter::once(g.value.clone()).chain(each).filter(|v| v.len() >= MIN_VALUE).map(|v| (g.name.clone(), v)).collect()
+    };
+    for (name, value) in given.iter().filter(|g| g.secret).flat_map(parts) {
+        let value = value.as_bytes();
+        let mark = format!("[secret {name}]").into_bytes();
         let mut clean = Vec::with_capacity(output.len());
         let mut at = 0;
         while at < output.len() {

@@ -48,13 +48,18 @@ async fn a_person_opens_lists_and_stops_a_session_without_a_model() {
     command("code-status", "printf 'cs-0123456789ab\\trunning\\tdemo\\tfleet/export\\t1766685600\\tdemo\\tdemo\\thttps://claude.ai/code/session_01A\\n'");
     command("code-stop", "echo \"session $1 stopped. outcome: stopped by the team; pushed to fleet/export\"");
     // `--all`: the lines it was given, then two repositories nobody opened, unless they are among those lines
-    let all = r#"if [ "$1" = --all ]; then
+    // `--tokens`: whose each one is; a forge that refuses one repeats it, as a careless one could
+    let all = r#"if [ "$1" = --tokens ]; then
+        IFS=';'; for l in $CODE_GIT_TOKEN; do case "$l" in *refused*) w=; e="answered 401 to ${l#*=}" ;; *) w="who-${#l}"; e= ;; esac; case "${l%%=*}" in *.*) f="${l%%=*}"; p= ;; *) f=gitlab.com; p="${l%%=*}" ;; esac; printf '%s\t%s\t%s\t2027-01-01\tapi\t%s\n' "$f" "$p" "$w" "$e"; done
+        printf 'git.example.org\t\t\t\t\tno token\n'; exit 0
+    fi
+    if [ "$1" = --all ]; then
         IFS=';'; for l in $CODE_PROJECTS; do n="${l%%=*}"; a="${l#*=}"; r="${a#*|}"; [ "$r" != "$a" ] || r=""; printf '%s\t%s\t%s\t2026\t\t7\n' "$n" "${a%%|*}" "$r"; done
         for n in site cards; do case "$CODE_PROJECTS" in *"/acme/$n"*) ;; *) printf '%s\thttps://github.com/acme/%s\t-\t2026\tdemo\t8\n' $n $n ;; esac; done
         printf '\tgit.example.org\t\tanswered 401\t\t\n'; exit 0
     fi"#;
     command("code-repos", &format!("{all}\nprintf 'demo\\thttps://github.com/acme/demo\\tcompanion|pr=draft\\t2026-12-25\\n'"));
-    let rule = |name: &str, args: &str| format!("[[command]]\nprogram = '{name}'\nargs = [{args}]\nsecrets = ['CODE_SSH_KEY']\nenv = ['CODE_PROJECTS']\n");
+    let rule = |name: &str, args: &str| format!("[[command]]\nprogram = '{name}'\nargs = [{args}]\nsecrets = ['CODE_SSH_KEY', 'CODE_GIT_TOKEN']\nenv = ['CODE_PROJECTS']\n");
     std::fs::write(
         source.join("pack.toml"),
         format!(
@@ -168,12 +173,50 @@ async fn a_person_opens_lists_and_stops_a_session_without_a_model() {
         let (status, answer) = api.call("POST", "/api/sessions/repositories", TOKEN, body).await;
         assert!(status == 400 && answer["error"].as_str().unwrap().contains(why), "{answer}");
     }
+    // the git tokens: tried at their forge first, kept beside the operator's, never given back
+    let mut git = secret("repos-git", "code/code-repos", json!({ "roles": ["code/lead"], "master": false }));
+    git["variable"] = json!("CODE_GIT_TOKEN");
+    git["value"] = json!("github.com=operators-own-token-1;demo=operators-own-token-22");
+    assert_eq!(api.call("POST", "/api/secrets", TOKEN, git).await.0, 200);
+    let tokens = || async {
+        let (status, all) = api.call("GET", "/api/sessions/tokens", TOKEN, Value::Null).await;
+        assert!(status == 200 && !all.to_string().contains("-token-"), "{all}");
+        let row = |r: &Value| format!("{}/{} {}{}{}", r["forge"].as_str().unwrap(), r["project"].as_str().unwrap(), r["who"].as_str().unwrap(), r["fault"].as_str().unwrap(), if r["given"] == true { " given" } else { "" });
+        all["tokens"].as_array().unwrap().iter().map(row).collect::<Vec<_>>().join(", ")
+    };
+    let theirs = "github.com/ who-32, gitlab.com/demo who-27, git.example.org/ no token";
+    assert_eq!(tokens().await, theirs);
+    let give = |forge: &str, token: &str| json!({ "forge": forge, "token": token });
+    let mine = "persons-own-token-333-longer";
+    let (status, answer) = api.call("POST", "/api/sessions/tokens", TOKEN, give("https://nope", mine)).await;
+    assert!(status == 400 && answer["error"].as_str().unwrap().contains("not a forge of this master"), "{answer}");
+    let (status, answer) = api.call("POST", "/api/sessions/tokens", TOKEN, give("GitHub.com", mine)).await;
+    assert!(status == 200 && answer["who"] == "who-39" && answer["given"] == true && !answer.to_string().contains(mine), "{answer}");
+    assert_eq!(tokens().await, "gitlab.com/demo who-27, github.com/ who-39 given, git.example.org/ no token");
+    // refused by its forge, whose word on it repeats it: not kept, not shown, and the one before stays
+    let refused = "this-one-is-refused-token-4444";
+    let (status, answer) = api.call("POST", "/api/sessions/tokens", TOKEN, give("github.com", refused)).await;
+    assert!(status == 400 && answer["error"].as_str().unwrap().starts_with("not kept") && !answer.to_string().contains(refused), "{answer}");
+    for bad in [give("github.com", "x;gitlab.com=0123456789012345"), give("github.com", "short"), give("github.com", "")] {
+        assert_eq!(api.call("POST", "/api/sessions/tokens", TOKEN, bad).await.0, 400);
+    }
+    let kept = std::fs::read_to_string(state.join("code-tokens.json")).unwrap();
+    assert!(kept.contains(mine) && !kept.contains(refused), "the token that worked is the one kept");
+    let journal = api.call("GET", "/api/activity?after=0&limit=5000", TOKEN, Value::Null).await.1.to_string();
+    assert!(journal.contains("git token of github.com given by « owner » (account who-39)") && !journal.contains(mine) && !journal.contains(refused), "{journal}");
+    // removed: the operator's serves again, and is not removed from here
+    assert_eq!(api.call("POST", "/api/sessions/tokens/remove", TOKEN, json!({ "forge": "github.com" })).await.0, 200);
+    assert_eq!(tokens().await, theirs);
+    assert_eq!(api.call("POST", "/api/sessions/tokens/remove", TOKEN, json!({ "forge": "github.com" })).await.0, 400);
     // to open one is a person's: a token that may launch sessions does not
     let made = agent(&["token", "add", "starter", "--scope", "message", "--state-dir", state.to_str().unwrap()]);
     let printed = String::from_utf8_lossy(&made.stdout).into_owned();
     let starter = printed.split_whitespace().find(|w| w.starts_with("tx") && w.len() > 32).unwrap();
     assert_eq!(api.call("GET", "/api/sessions/repositories", starter, Value::Null).await.0, 403);
     assert_eq!(api.call("POST", "/api/sessions/repositories", starter, choose("site", "open")).await.0, 403);
+    assert_eq!(api.call("GET", "/api/sessions/tokens", starter, Value::Null).await.0, 403);
+    assert_eq!(api.call("POST", "/api/sessions/tokens", starter, give("github.com", mine)).await.0, 403);
+    assert_eq!(api.call("POST", "/api/sessions/tokens/remove", starter, json!({ "forge": "github.com" })).await.0, 403);
     // choices that cannot be read open nothing
     std::fs::write(state.join("code-projects.json"), "{").unwrap();
     let (status, answer) = api.call("GET", "/api/sessions/repositories", TOKEN, Value::Null).await;

@@ -832,6 +832,10 @@ address however it is written, the forge's number, the whole account with its su
 master writes: `closed`; `chosen`, whose name stays its own once given;
 `id=<n>`, the forge's number, which a new name does not change; `token=<project>`, when the forge's only token was given for that project, checked
 to be on the same forge. The volume of a session's memory is marked with its repository: another one under the same name is refused it. If the file cannot be read, the commands get no list, so no project.
+**The git tokens a person gives** (`src/tokens.rs`): `POST /api/sessions/tokens` takes the token of one forge, that the master already knows (GitHub, GitLab, or
+one its `CODE_PROJECTS` names), has that forge say whose it is (`code-repos --tokens`), then keeps it in `code-tokens.json`, private to the master's account, and lays it
+over `CODE_GIT_TOKEN` each time it hands that secret to a command. A project's own token stays that project's. No route, journal line or error gives a token back:
+`secrets::redact` takes out each token of a list. If the file cannot be read, the operator's tokens stand.
 `CODE_GIT_TOKEN` may be a list, by project or by forge: `git_token` (`project.sh`) hands a container that one token only.
 First setup, in order: `docs/GETTING-STARTED.md`. Tested with a fake `claude` and a local repository; not yet with a real Docker and
 subscription.
@@ -919,6 +923,8 @@ use. **It is not yet a stable interface**: paths and payloads may change between
 | GET, POST | `/api/sessions` | The open code sessions, with their project, branch and address in the Claude app (scope `read`); opens one: `project`, and if wanted `name`, `branch` (where it starts), `task` (scope `message`). 400 with the command's own reason when refused. |
 | GET | `/api/sessions/projects` | The projects a session can be opened on, with their rules, those of a whole account included (scope `read`). |
 | GET, POST | `/api/sessions/repositories` | Every repository the git tokens reach: name, address, `state` (`open`, `closed`, `client`, `europe`, `listed`, `new`), `via`, `locked`; and the forges that did not answer. Sets one: `address`, `state`. Scope `approve` for both: clients' names are among them. |
+| GET, POST | `/api/sessions/tokens` | The git tokens, without their values: `forge`, `project` (one given for that project alone, in the settings), `who`, `until`, `scopes`, `fault`, `given` (from here). Gives one: `forge`, `token`; refused by its forge, it is not kept. Scope `approve`. |
+| POST | `/api/sessions/tokens/remove` | Forgets the one given from here (`forge`): the operator's serves again. Scope `approve`. |
 | POST | `/api/sessions/{id}/stop` | Ends an open session once its work is pushed (scope `message`). |
 | GET | `/api/models` | The master's models, its default model, and the catalogue of providers and models with their connection and activation state. Never a key. |
 | POST | `/api/providers/{id}/connect` | Tries a key (`key`) at the catalogue's address for the provider, then stores it. |
@@ -1008,6 +1014,7 @@ asking for an update need `approve`; everything else needs `admin`.
 | 96 | A session that changed a page and opened no browser gets one more turn. | Told at the start, Claude Code still handed over a broken page and said that it had not opened it; a check is not forgotten. |
 | 97 | The repositories of the code sessions are chosen from the assistant, and kept apart from the operator's list. | A terminal should not be needed to open one. A person's choice adds lines and never edits the operator's: any line of theirs that refuses a repository wins, by its address, its number, its account or its token. |
 | 98 | The master tells the model inventory which public libraries it is made of. | A flaw is often published after a version was built; one list then shows what to update in every tool, and only the inventory asks the public base. |
+| 99 | A git token is given from the assistant, in a masked field, and kept by the master. | The person should not need a terminal for it, and a conversation keeps what is written in it. The assistant passes it on without writing it down; a forge the master does not know is refused, so that a request cannot choose where a token goes. |
 | 40, 41 | Signed static pack repository; `pack tui` is only a front end to the `pack` commands. | Distribution without server-side code and without trusting the host. |
 
 ## 8. Security reviews
