@@ -1992,6 +1992,17 @@ Demandé le 2026-11-20. Rien n'est codé.
     - Aucun droit nouveau : ni jeton, ni réseau, ni branche. Fusion, publication, déploiement et production restent à une personne.
     - Revue de sécurité : soixante-sixième passe, section 7.
 
+106. **Une session écrit sa pull request et lit ses contrôles, sans jeton** (2026-12-26, v0.84.0). Demande du propriétaire : une session disait ne pas
+    pouvoir ouvrir sa PR, faute de `gh`. La flotte l'avait ouverte, titrée avec la première phrase de la consigne.
+    - `~/pull-request.md` : le titre, puis le texte. Root (`forge.sh`, `open-pr.js`) les pose à l'ouverture, et les change quand ce fichier change.
+      Une empreinte en fin de texte dit qu'ils sont encore de root ; sinon une personne y a écrit, et rien n'est changé.
+    - Sans ce fichier, une session ouverte prend pour titre son dernier commit.
+    - `~/live/checks` : noms et résultats des contrôles du dernier envoi, relus chaque minute pendant deux heures au plus (`checks.js`). Jamais les journaux.
+    - GitHub et GitLab. Écarté : `gh` ou `glab` dans l'image, qui demandent un jeton dans la session.
+    - Limites : une PR ouverte avant cette version garde ses mots ; un jeton GitHub limité (« fine-grained ») ne lit que les workflows, avec le droit Actions ;
+      les anciens « statuts » de commit de GitHub ne sont pas lus ; un contrôle qui échoue ne réveille pas la session.
+    - Revue de sécurité : soixante-septième passe, section 7.
+
 ## 5. Architecture
 
 ```
@@ -2265,6 +2276,19 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 | AH13 | Basse | Un maître qui se tait après le premier contrôle était mis à jour à l'aveugle. | ✅ Refusé quand personne ne regarde. Test. |
 | AH14 | Basse | Une version publiée entre les deux lectures faisait passer une réussite pour un échec. | ✅ La version choisie est celle qui est installée (`--only`). |
 | AH15 | Basse | Un texte du maître dans le journal faisait passer un échec pour « occupé », donc retenté chaque heure. | ✅ Dit par un fichier de root, plus par le journal. Test. |
+
+### Soixante-septième passe (2026-12-26) : les mots d'une session sur la forge (décision 106)
+
+Par l'auteur. Hypothèse : la session est trompée, et écrit ce qu'elle veut dans les deux fichiers.
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| AZ1 | Haute | GitLab exécute « /merge », « /approve » ou « /ready » lus dans une description, avec les droits du jeton. La réponse de la session y était déjà recopiée telle quelle (dépôts privés). | ✅ Un caractère sans largeur coupe tout début de ligne « / ». Test qui rejoue, échoue sans la correction. |
+| AZ2 | Moyenne | Une mention, une image venue d'ailleurs, du HTML ou « closes #3 » agissent ou font sortir une donnée à la lecture. | ✅ Coupés de même, entités comprises. Test. 📌 Un message de commit peut toujours fermer un ticket à la fusion. |
+| AZ3 | Moyenne | Un titre « Draft: » retiré rendrait une MR prête ; un texte d'une personne serait écrasé ; une autre PR serait changée. | ✅ L'état de brouillon vient de la règle de l'opérateur, puis de la forge ; empreinte du titre et du texte ; branche et dépôt comparés. Test. |
+| AZ4 | Basse | Un lien ou un tube à la place d'un des fichiers. | ✅ Lus et écrits par le compte de la session, 5 secondes et 20 000 caractères au plus. |
+| AZ5 | Basse | Le nom d'un contrôle est un texte venu d'ailleurs ; une erreur de la forge citerait le jeton. | ✅ Une ligne de 100 caractères par nom, jeton masqué, journaux jamais lus. Test. |
+| AZ6 | Basse | Sur un dépôt public, le texte de la session est lu par tous. | 📌 Comme ses commits, qui partent déjà ; la consigne le dit. |
 
 ### Soixante-sixième passe (2026-12-26) : des sessions qui demandent moins (décision 105)
 

@@ -109,7 +109,11 @@ with the model you give it, without Claude Code ("An agent that codes itself", b
    - Optional: `CODE_OPEN_PR` (`draft` or `ready`, GitHub addresses only): after the push, the script
      opens the branch's pull request, or finds the one already open, with the same git token (which
      then needs "pull requests: write"). It never merges. The result ends with `pull request: <url>`. On a private repository it
-     holds what was asked and what the session answered; on any other, only the branch's name.
+     holds what was asked and what the session answered; on any other, only the branch's name. A session that writes
+     `~/pull-request.md` (the title on the first line, then the text) gives the words itself, on any repository, and they follow
+     that file until a person changes them. Nothing in them acts on the forge: no command, no mention, no image.
+     An open session reads in `~/live/checks` which checks of its last push passed or failed, by name, never their logs: on a
+     private GitHub repository the token then needs "Actions: read".
    - Optional: `CODE_EGRESS_HOSTS` restricts where a session may connect: a comma-separated list of
      `host`, `host:port` or `.domain` (every name under it), port 443 unless written, for example
      `registry.npmjs.org,.pypi.org,files.pythonhosted.org`. `api.anthropic.com` is always added.
