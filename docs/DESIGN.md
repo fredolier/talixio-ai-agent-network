@@ -55,8 +55,11 @@ cannot call `finish_mission` while one of its children is still working.
 **The harness** (`src/harness.rs`, Decision 86) is what the loop does around the model, the same for every provider. It holds
 no right and grants none. Calls written in the text of an answer, or with arguments that are almost JSON, are read as calls
 (only when the answer is nothing else, only towards tools offered to that agent, and never a call the agent has read somewhere:
-the model may just be showing it, `src/model/copied.rs`). Past `context_tokens`, the oldest tool
-results are cut, down to half of the limit; the last four stay whole. A call that fails the same way is pointed out at the third
+the model may just be showing it, `src/model/copied.rs`). The whole conversation is sent
+again at each call, so it is kept short: from half of `context_tokens`, old tool results are cut to their start and end, first
+those that a later identical call replaced, then the oldest, down to a quarter of the limit. Each cut makes the provider's cache
+lose what follows it, so this waits until it frees enough, unless `context_tokens` itself is passed; the last four stay whole.
+A call that fails the same way is pointed out at the third
 time and no longer run after the fifth, until something else works. A mission is not concluded as achieved while its report names
 files, in the agent's own directories, that are missing or empty; this is said once. When its token budget only has room for some
 eight more calls, an agent is told, once, to hand over what is done (by nine tenths at the latest, and always while three calls of that size still fit). Each part can be switched off

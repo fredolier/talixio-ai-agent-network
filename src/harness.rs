@@ -3,12 +3,12 @@
 //! It holds no right and grants none. Each part can be switched off (`[harness] off`), so that
 //! `bench/` measures what it brings to a given model:
 //! - `repair`: calls that a model writes badly are read as what they are (`model/repair.rs`)
-//! - `fold`: old tool results are cut once the conversation is long
+//! - `fold`: old tool results are cut once the conversation is long, those a later call replaced first
 //! - `repeat`: a call that keeps failing the same way is not run for ever
 //! - `evidence`: a mission is not concluded on files that are not there
 //! - `budget`: an agent is told, once, that its token budget is about to end
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -24,7 +24,12 @@ const CHARS_PER_TOKEN: usize = 4;
 const KEPT_RESULTS: usize = 4;
 /// What stays of a result once cut, and the length under which cutting saves nothing.
 const CUT_TO: usize = 300;
+const CUT_END: usize = 200;
 const WORTH_CUTTING: usize = 1_000;
+/// The whole conversation is sent, and paid, again at each call: it is tidied well before the limit of the model, at the
+/// limit divided by this, provided that it frees at least this part of what is allowed then.
+const TIDY_AT: usize = 2;
+const TIDY_WORTH: usize = 3;
 /// Same call, same failure: from this one on the model is told, then the call is no longer run.
 const WARN_AT: usize = 3;
 const STOP_AT: usize = 5;
@@ -62,9 +67,10 @@ impl Part {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct HarnessConfig {
-    /// Size of a conversation, in tokens (estimated), beyond which its old tool results are cut. To
-    /// lower for a model with a small window. The default fits a window of 128,000 tokens, with
-    /// room for the instructions, the tools and the answer.
+    /// Size of a conversation, in tokens (estimated), beyond which its old tool results are cut whatever
+    /// it frees; from half of it on, they are when it frees enough. To lower for a model with a small
+    /// window. The default fits a window of 128,000 tokens, with room for the instructions, the tools
+    /// and the answer.
     pub context_tokens: usize,
     /// Parts switched off.
     pub off: Vec<Part>,
@@ -91,32 +97,76 @@ fn size(block: &Block) -> usize {
     }
 }
 
-/// Cuts the oldest tool results of a conversation that has grown past the limit, down to half of
-/// it: cutting changes the start of the conversation, which the provider's cache then loses, so it
-/// is done rarely and by a lot. Returns how many results were cut.
+/// What a message weighs once sent: as its provider wrote it when it is kept so, reasoning included.
+fn weight(message: &Message) -> usize {
+    message.raw.as_ref().map_or_else(|| message.content.iter().map(size).sum(), |raw| raw.to_string().len())
+}
+
+/// The results that a later one replaced: the same call, made again since, and answered.
+fn replaced(history: &[Message]) -> HashSet<String> {
+    let blocks = || history.iter().flat_map(|m| &m.content);
+    let answered: HashSet<&str> =
+        blocks().filter_map(|b| if let Block::ToolResult { tool_use_id, is_error: false, .. } = b { Some(tool_use_id.as_str()) } else { None }).collect();
+    let mut last: HashMap<(&str, String), &str> = HashMap::new();
+    let mut old = HashSet::new();
+    for block in blocks() {
+        let Block::ToolUse { id, name, input } = block else { continue };
+        if answered.contains(id.as_str()) {
+            old.extend(last.insert((name.as_str(), input.to_string()), id).map(str::to_string));
+        }
+    }
+    old
+}
+
+/// A result once cut: its start, its end (where a run says how it went), and what to do to have the rest.
+fn shortened(content: &str, replaced: bool) -> String {
+    let length = content.chars().count();
+    let start: String = content.chars().take(CUT_TO).collect();
+    let end: String = content.chars().skip(length.saturating_sub(CUT_END)).collect();
+    let rest = if replaced { "You made the same call again later." } else { "If you need the rest and the call only reads, make it again." };
+    format!("{start}\n{CUT_MARK} {length} characters in all. {rest}]\n{end}")
+}
+
+/// Cuts old tool results of a conversation that has grown long: first those a later call replaced, then the oldest.
+/// Cutting changes the start of the conversation, which the provider's cache then loses: it is done rarely and by a lot,
+/// and only when it frees enough, unless the limit itself is passed. Returns how many results were cut.
 pub fn fold(history: &mut [Message], context_tokens: usize) -> usize {
     let limit = context_tokens.saturating_mul(CHARS_PER_TOKEN);
-    let mut total: usize = history.iter().flat_map(|m| &m.content).map(size).sum();
-    if total <= limit {
+    let tidy = limit / TIDY_AT;
+    let mut total: usize = history.iter().map(weight).sum();
+    if total <= tidy {
         return 0;
     }
     let holds_results = |m: &Message| m.role == Role::User && m.content.iter().any(|b| matches!(b, Block::ToolResult { .. }));
-    let with_results = history.iter().filter(|m| holds_results(m)).count();
-    let mut cut = 0;
-    for message in history.iter_mut().filter(|m| holds_results(m)).take(with_results.saturating_sub(KEPT_RESULTS)) {
-        for block in &mut message.content {
-            if total <= limit / 2 {
-                return cut;
-            }
-            let Block::ToolResult { content, .. } = block else { continue };
-            let length = content.chars().count();
-            if length < WORTH_CUTTING {
+    let old_ones = history.iter().filter(|m| holds_results(m)).count().saturating_sub(KEPT_RESULTS);
+    let replaced = replaced(history);
+    // (is it still the last answer to its call, message, block, what stays of it, what it frees)
+    let mut cuts = Vec::new();
+    for (m, message) in history.iter().enumerate().filter(|(_, m)| holds_results(m)).take(old_ones) {
+        for (b, block) in message.content.iter().enumerate() {
+            let Block::ToolResult { content, tool_use_id, .. } = block else { continue };
+            if content.chars().count() < WORTH_CUTTING {
                 continue;
             }
-            let start: String = content.chars().take(CUT_TO).collect();
-            let short = format!("{start}\n{CUT_MARK} {length} characters in all. If you need the rest and the call only reads, make it again.]");
-            total = total.saturating_sub(content.len()) + short.len();
+            let old = replaced.contains(tool_use_id);
+            let short = shortened(content, old);
+            let freed = content.len().saturating_sub(short.len());
+            cuts.push((!old, m, b, short, freed));
+        }
+    }
+    let freed: usize = cuts.iter().map(|(.., freed)| freed).sum();
+    if total <= limit && freed < tidy / TIDY_WORTH {
+        return 0;
+    }
+    cuts.sort_by_key(|(last, ..)| *last); // stable: the oldest first among equals
+    let mut cut = 0;
+    for (_, m, b, short, freed) in cuts {
+        if total <= tidy / 2 {
+            break;
+        }
+        if let Block::ToolResult { content, .. } = &mut history[m].content[b] {
             *content = short;
+            total = total.saturating_sub(freed);
             cut += 1;
         }
     }
@@ -230,14 +280,14 @@ mod tests {
             history.extend(exchange(n, if n == 1 { "short" } else { &long }));
         }
         let before = serde_json::to_value(&history).unwrap();
-        assert_eq!(fold(&mut history, 10_000), 0, "under the limit, nothing moves");
+        assert_eq!(fold(&mut history, 20_000), 0, "under half the limit, nothing moves");
         assert_eq!(serde_json::to_value(&history).unwrap(), before);
 
-        let cut = fold(&mut history, 8_000);
+        let cut = fold(&mut history, 16_000);
         let sizes = results(&history);
         assert_eq!(cut, 5, "{sizes:?}");
         assert_eq!(sizes[1], "short".len());
-        assert!(sizes[..6].iter().all(|s| *s < 1_000), "{sizes:?}");
+        assert!(sizes[..6].iter().all(|s| *s < 1_300), "{sizes:?}");
         assert!(sizes[6..].iter().all(|s| *s == long.len()), "the last four are whole: {sizes:?}");
         assert_eq!(history[0].text(), "the mission");
         assert_eq!(history.len(), 21, "each call keeps its result");
@@ -246,10 +296,47 @@ mod tests {
     }
 
     #[test]
-    fn it_stops_cutting_at_half_the_limit() {
+    fn it_stops_cutting_at_half_of_where_it_begins() {
         let mut history: Vec<Message> = (0..20).flat_map(|n| exchange(n, &"x".repeat(4_000))).collect();
-        let cut = fold(&mut history, 19_000);
+        let cut = fold(&mut history, 38_000);
         assert!((11..=13).contains(&cut), "{cut}");
+    }
+
+    /// The cache is worth more than a small cut: below the limit it waits, past the limit it no longer does.
+    #[test]
+    fn it_waits_until_it_frees_enough_but_not_past_the_limit() {
+        let mut history = vec![Message::user(vec![Block::Text { text: "t".repeat(45_000) }])];
+        history.extend((0..6).flat_map(|n| exchange(n, &"x".repeat(4_000))));
+        assert_eq!(fold(&mut history.clone(), 20_000), 0, "two results to cut, for a conversation of 69,000 characters");
+        assert_eq!(fold(&mut history, 17_000), 2);
+    }
+
+    #[test]
+    fn what_a_later_call_replaced_goes_first() {
+        let mut history: Vec<Message> = (0..20).flat_map(|n| exchange(n, &format!("{}the end", "x".repeat(4_000)))).collect();
+        // the calls 14 and 15 are made again at the end; the second time, 15 fails
+        for (first, again, failed) in [(14, 18, false), (15, 19, true)] {
+            let Block::ToolUse { input: same, .. } = history[first * 2].content[0].clone() else { unreachable!() };
+            let Block::ToolUse { input, .. } = &mut history[again * 2].content[0] else { unreachable!() };
+            *input = same;
+            let Block::ToolResult { is_error, .. } = &mut history[again * 2 + 1].content[0] else { unreachable!() };
+            *is_error = failed;
+        }
+        let cut = fold(&mut history, 38_000);
+        let sizes = results(&history);
+        assert!((11..=13).contains(&cut), "{cut}");
+        assert!(sizes[14] < 1_000 && sizes[13] > 4_000 && sizes[15] > 4_000, "{sizes:?}");
+        let Block::ToolResult { content, .. } = &history[29].content[0] else { unreachable!() };
+        assert!(content.contains("same call again later") && content.ends_with("the end"), "{content}");
+    }
+
+    /// Reasoning goes back to the provider with the message: it weighs, though no block shows it.
+    #[test]
+    fn what_the_provider_keeps_in_a_message_weighs() {
+        let mut history: Vec<Message> = (0..10).flat_map(|n| exchange(n, &"x".repeat(2_000))).collect();
+        assert_eq!(fold(&mut history.clone(), 12_000), 0);
+        history[0].raw = Some(json!({ "role": "assistant", "reasoning_content": "r".repeat(8_000) }));
+        assert!(fold(&mut history, 12_000) > 0);
     }
 
     #[test]

@@ -29,7 +29,7 @@ die_after_secs = 300      # toujours sans nouvelles : extinction, descendance co
 
 # What the loop of every agent does around its model. Nothing to write here in general.
 # [harness]
-# context_tokens = 90000    # beyond this, old tool results are cut; lower it for a small window
+# context_tokens = 90000    # beyond this, old tool results are cut (from half of it when it frees enough); lower it for a small window
 # off = ["fold"]            # parts switched off, to compare: repair, fold, repeat, evidence, budget
 
 # Le maître fabrique son certificat au premier démarrage (dossier d'état). Pour un certificat
