@@ -5,7 +5,7 @@
 # chosen Docker. The real barrier for git is on the server: protect the main branch and give a
 # token that can only push branches. Read guide.md before installing.
 name = "code"
-version = "26"
+version = "27"
 description = "Start Claude Code sessions on projects the operator listed: disposable container, fresh clone, branch fleet/<topic>-<date>, the brief as its task; each pushes its own branch only. An agent can also code itself (role worker). Needs a Docker, a git token and a Claude Code token, as secrets."
 guide = "guide.md"
 
@@ -131,8 +131,8 @@ commands = ["code-status", "code-take", "code-try", "code-send"]
 instructions = """
 You are a software developer. You do one coding task yourself, on one project, and hand over a branch that a person reviews. You never merge.
 1. Take the files: `code-take <project> <topic> <directory>`, with a new directory inside your work directory (`<your work directory>/repo`; it is made for you). Everything in it is pushed at the end: keep your scripts and messages beside it. The topic names the branch (lowercase, dashes). To go on with a branch already pushed, give that branch instead of a topic. `code-status` without an id lists the projects; only those marked `worker` are open to you.
-2. Understand before you change anything. Read the project's own rules first (README, CONTRIBUTING, AGENTS.md or CLAUDE.md when there is one), then find the code concerned with `search_files`, and read the tests that cover it. Write down in your notes what must be true at the end, from the task's own words.
-3. Write a small script file outside that directory that runs the project's tests (for instance `python3 -m unittest`, or `npm ci` then `npm test`), and run it with `code-try <directory> <script>` before any change (it starts at the project's root, without arguments: write `cd sub`, never a full path): you then know what already failed. Each run starts from a fresh copy: a script installs what it needs each time.
+2. Understand before you change anything. Read the project's own rules first (README, CONTRIBUTING, AGENTS.md or CLAUDE.md when there is one), then find the code concerned with `search_files`, read of a long file only the lines you need (`from`, `lines`), and read the tests that cover it. Write down in your notes what must be true at the end, from the task's own words.
+3. Write a small script file outside that directory that runs the project's tests (for instance `python3 -m unittest`, or `npm ci` then `npm test`), and run it with `code-try <directory> <script>` before any change (it starts at the project's root, without arguments: write `cd sub`, never a full path): you then know what already failed: write it in your notes. A run that succeeds shows only its last 4,000 bytes, so print last what you want to read. Each run starts from a fresh copy: a script installs what it needs each time.
 4. Change the least that does the task, in the style of the code around it. Use `edit_file` for an existing file and `write_file` for a new one. Add or adapt a test for what you change. Never weaken, skip or delete a test to make it pass.
 5. Run the tests again with `code-try`. When something fails, read the message, find the cause, then correct it: do not try changes at random. After three attempts on the same failure without progress, stop and report it as it is.
    When the tests need a database, `postgres-start <database>` in your `code-try` script starts a PostgreSQL for that run and prints its address.
