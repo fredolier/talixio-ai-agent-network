@@ -123,12 +123,15 @@ impl Session {
         self.go_with("4")
     }
 
-    fn go_with(&self, start: &str) -> (bool, String) {
+    fn go_with(&self, start: &str) -> (bool, String) { self.go_in(start, &[]) }
+
+    fn go_in(&self, start: &str, more: &[(&str, &str)]) -> (bool, String) {
         std::fs::write(self.dir.join("managed.json"), "{\"cleanupPeriodDays\": 1}\n").unwrap();
         let node = PathBuf::from(run("sh", &["-c", "command -v node"]).trim());
         let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code");
         let out = Command::new("bash")
             .arg(pack.join("session.sh"))
+            .envs(more.iter().copied())
             .env("TALIXIO_CODE_RUN", self.dir.join("run"))
             .env("TALIXIO_CODE_WORK", self.dir.join("work"))
             .env("TALIXIO_CODE_HOME", self.dir.join("home"))
@@ -632,4 +635,58 @@ fn a_session_whose_work_is_only_there_is_never_idle() {
     std::fs::write(s.dir.join("over"), "").unwrap();
     assert!(!watch.join().unwrap(), "idle: {printed}");
     assert!(!ok && printed.contains("push refused") && printed.contains("hook declined"), "{printed}");
+}
+
+/// Claude Code holds no token of the forge: it writes the words of its pull request in a file and reads the state of the
+/// checks in another; root does the rest, and changes the words when only they changed.
+#[test]
+fn a_companion_writes_its_pull_request_and_reads_its_checks_without_a_token() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    if !root_with_tools() {
+        return;
+    }
+    let made = std::sync::Mutex::new(None::<serde_json::Value>);
+    let looked = std::sync::atomic::AtomicUsize::new(0);
+    let (port, heard) = board(move |path, body| {
+        let mut made = made.lock().unwrap();
+        match path {
+            p if p.contains("/check-runs") => (403, r#"{"message":"Resource not accessible by personal access token"}"#.into()),
+            p if p.contains("/actions/runs") && looked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 => (200, r#"{"workflow_runs":[{"name":"tests","status":"in_progress","conclusion":null}]}"#.into()),
+            p if p.contains("/actions/runs") => (200, r#"{"workflow_runs":[{"name":"tests","status":"completed","conclusion":"failure"},{"name":"lint","status":"completed","conclusion":"success"}]}"#.into()),
+            p if p.contains("/pulls") && !body.is_empty() => {
+                let mut sent: serde_json::Value = serde_json::from_str(body).unwrap();
+                for (k, v) in [("number", 7.into()), ("html_url", "https://github.com/acme/app/pull/7".into()), ("head", serde_json::json!({"ref": "fleet/companion", "repo": {"full_name": "acme/app"}}))] {
+                    sent[k] = v;
+                }
+                let code = if made.is_none() { 201 } else { 200 };
+                *made = Some(sent.clone());
+                (code, sent.to_string())
+            }
+            p if p.contains("/pulls") => (200, serde_json::json!(made.iter().collect::<Vec<_>>()).to_string()),
+            _ => (200, r#"{"default_branch":"main","private":false}"#.into()),
+        }
+    });
+    let s = Session::new(
+        true,
+        &format!(
+            "{TALKS}prompt brief; save first; printf 'Add the export\\n\\nIt closes #3, says @bob.\\n/merge\\n' > \"$HOME/pull-request.md\"; answer Done.; sleep 9; cp \"$HOME/live/checks\" \"$HOME/checks\"\n\
+             prompt more; printf 'Add the export button\\n\\nTried.\\n' > \"$HOME/pull-request.md\"; answer Changed.; sleep 5; exit 0\n"
+        ),
+    );
+    run("git", &["-C", s.dir.join("seed").to_str().unwrap(), "push", "-q", s.dir.join("origin.git").to_str().unwrap(), "main:release"]);
+    s.companion(9);
+    let settings = std::fs::read_to_string(s.dir.join("run/session.env")).unwrap();
+    std::fs::write(s.dir.join("run/session.env"), format!("{settings}CODE_OPEN_PR=draft\n")).unwrap();
+    let api = format!("http://127.0.0.1:{port}");
+    let (ok, printed) = s.go_in("30", &[("TALIXIO_CODE_FORGE_ADDRESS", "https://github.com/acme/app"), ("TALIXIO_CODE_GITHUB_API", &api), ("TALIXIO_CODE_CHECKS_BEAT", "1")]);
+    let all = heard.lock().unwrap().clone();
+    assert!(ok && printed.contains("pull request: https://github.com/acme/app/pull/7"), "{printed}\n{all:#?}");
+    let sent: Vec<&String> = all.iter().filter(|h| h.contains("\"title\"")).collect();
+    assert_eq!(sent.len(), 2, "opened once, changed once: {all:#?}");
+    assert!(sent[0].contains("\"title\":\"Add the export\"") && sent[0].contains("\"draft\":true") && !sent[0].contains("closes #3") && !sent[0].contains("@bob") && !sent[0].contains("\\n/merge"), "{}", sent[0]);
+    assert!(sent[1].contains("Add the export button") && sent[1].contains("Tried.") && !sent[1].contains("draft"), "{}", sent[1]);
+    let checks = s.home("checks");
+    assert!(checks.starts_with("checks of the last push (") && checks.contains("): 1 failed, 1 passed\nfailed: tests\n"), "{checks}");
+    assert!(s.home("live/pushed").contains("its title and text were changed"), "{}", s.home("live/pushed"));
+    assert!(s.home("args").contains("~/pull-request.md") && s.home("args").contains("~/live/checks") && !s.home("args").contains("secret-git-token"));
 }

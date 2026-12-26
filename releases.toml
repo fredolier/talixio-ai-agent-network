@@ -7,6 +7,28 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.84.0"
+date = "2026-12-26"
+title = "Les sessions écrivent leur pull request"
+summary = "Une session de code donne le titre et le texte de sa pull request en brouillon, et voit si les contrôles ont réussi, sans tenir de jeton."
+
+[[release.changes]]
+kind = "nouveau"
+text = "La session écrit le titre et le texte de sa pull request (GitHub) ou de sa merge request (GitLab) ; la flotte les met en ligne et les suit quand ils changent. Dès que tu modifies toi-même ce texte, elle n'y touche plus."
+
+[[release.changes]]
+kind = "nouveau"
+text = "Une session ouverte sait quels contrôles de son dernier envoi ont réussi ou échoué. Elle ne lit pas leurs journaux."
+
+[[release.changes]]
+kind = "sécurité"
+text = "Le texte d'une session ne peut plus rien déclencher sur la forge : ni commande GitLab comme « /merge », ni mention d'une personne, ni image venue d'ailleurs, ni fermeture de ticket."
+
+[[release.changes]]
+kind = "attention"
+text = "L'image des sessions est reconstruite à la mise à jour (paquet `code` v33). Une pull request déjà ouverte avant cette version garde son titre et son texte. Le jeton GitHub doit pouvoir lire « Actions » pour que l'état des contrôles d'un dépôt privé soit visible."
+
+[[release]]
 version = "0.83.0"
 date = "2026-12-26"
 title = "Des sessions ouvertes qui demandent moins"
