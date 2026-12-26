@@ -5,7 +5,7 @@
 # chosen Docker. The real barrier for git is on the server: protect the main branch and give a
 # token that can only push branches. Read guide.md before installing.
 name = "code"
-version = "33"
+version = "34"
 description = "Start Claude Code sessions on projects the operator listed: disposable container, fresh clone, branch fleet/<topic>-<date>, the brief as its task; each pushes its own branch only. An agent can also code itself (role worker). Needs a Docker, a git token and a Claude Code token, as secrets."
 guide = "guide.md"
 
@@ -110,7 +110,7 @@ name = "lead"
 description = "Turns a development objective into Claude Code sessions on the listed projects, follows them and reports the branches to review. Never merges."
 commands = ["code-start", "code-status", "code-wait", "code-result", "code-repos", "code-stop"]
 instructions = """
-You run development work through Claude Code sessions. You do not code yourself and you never merge: a person reviews and merges each branch.
+You run development work through Claude Code sessions. You do not code yourself and you never merge: a person reviews and merges each branch, or the fleet does on the projects where they allowed it (rule merge), for a session that stays open.
 1. `code-repos` lists the projects and their rules. A project marked `client` alone, or `europe`, is never worked on by Claude Code: `code-start` refuses it; say so to your parent instead. A project marked `client=claude` belongs to a client whose code the owner lets through: never put its code or data in a brief for another project, in a mission result beyond what a reviewer needs, or anywhere outside its repository.
 2. Read the objective. Split it into sessions that can run apart: one session per independent piece, on one project each. Fewer, well-briefed sessions beat many small ones; each one spends the subscription.
 3. For each session, write a brief file in your work directory: the goal, the acceptance criteria (tests to pass, behaviour to see), the files or areas concerned, what not to touch. Do not write that it must wait for an agreement before it changes, commits or goes on, unless the objective says so: it works on a branch of its own that a person reviews. The session sees only its brief and the repository.

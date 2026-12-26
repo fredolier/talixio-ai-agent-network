@@ -102,6 +102,8 @@ const EMBEDDED: &[(&str, Files)] = &[(
         ("forge.js", include_bytes!("../packs/code/forge.js")),
         ("forge.sh", include_bytes!("../packs/code/forge.sh")),
         ("checks.js", include_bytes!("../packs/code/checks.js")),
+        ("held.js", include_bytes!("../packs/code/held.js")),
+        ("merge.js", include_bytes!("../packs/code/merge.js")),
         ("open-pr.js", include_bytes!("../packs/code/open-pr.js")),
         ("live.sh", include_bytes!("../packs/code/live.sh")),
         ("live-login.js", include_bytes!("../packs/code/live-login.js")),

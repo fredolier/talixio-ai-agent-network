@@ -24,11 +24,11 @@ branch_name() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] && [[ "$1" != *
 find_project() {
     local entries entry found
     LISTED_PROJECTS="${CODE_PROJECTS:-}"
-    case "${CODE_PROJECTS:-}" in *'/*'* | *'|chosen'*) ;; *) return 0 ;; esac
+    case "${CODE_PROJECTS:-}" in *'/*'* | *'|chosen'* | *'|merge='[-h]*) ;; *) return 0 ;; esac
     IFS=';' read -r -a entries <<< "$CODE_PROJECTS"
     for entry in ${entries[@]+"${entries[@]}"}; do
-        # one that a person chose is looked at again: a line written since may refuse it
-        [ "${entry%%=*}" != "$project" ] || [[ "$entry|" = *'|chosen|'* ]] || return 0
+        # one that a person chose is looked at again: a line written since may refuse it; so is what they chose for its merges
+        [ "${entry%%=*}" != "$project" ] || [[ "$entry|" = *'|chosen|'* || "$entry" = *'|merge='[-h]* ]] || return 0
     done
     found="$("$here/code-repos" "$project" 2>"$work/err")" || die "$(tail -n 1 "$work/err" | cut -c1-600 | plain)"
     project="${found%%=*}"; project_name "$project"
@@ -76,7 +76,7 @@ small_file() {
 }
 
 # project_rules <project>: its address and its rules. Sets $url, $client, $europe, $worker, $ask, $ci, $projlive, $projmax,
-# $projpr, $projemail, $from (the branch its work starts from, empty: the default one), $companion, $tokenof, $chosen, $number and $forge; dies
+# $projpr, $projemail, $from (the branch its work starts from, empty: the default one), $companion, $tokenof, $chosen, $number, $merge and $forge; dies
 # when the list does not hold it, or when the person closed it.
 project_rules() {
     local project="$1" entries entry flags flag
@@ -88,8 +88,8 @@ project_rules() {
     done
     [[ "$url" != *'/*'* ]] || die "\"$project\" opens a whole account: name one of its repositories"
     [ -n "$url" ] || die "no project \"$project\" in the operator's list (CODE_PROJECTS): ask your parent which projects exist (code-status lists them)"
-    # the operator's rules for this project, after the address: name=https://…|client|client=claude|europe|worker|ask=N|max=N|pr=draft|gitlab|ci|email=…|base=…|companion
-    client=""; europe=0; ask=30; projmax=""; projpr=""; forge=""; projemail=""; ci=""; worker=""; from=""; companion=""; tokenof=""; chosen=""; number=""
+    # the operator's rules for this project, after the address: name=https://…|client|client=claude|europe|worker|ask=N|max=N|pr=draft|gitlab|ci|email=…|base=…|companion|merge
+    client=""; europe=0; ask=30; projmax=""; projpr=""; forge=""; projemail=""; ci=""; worker=""; from=""; companion=""; tokenof=""; chosen=""; number=""; merge=""; local never=""
     LIVE_IDLE=30; projlive=""   # a live session ends after so many minutes without a message, unless live=N says otherwise
     IFS='|' read -r -a flags <<< "$url"; url="${flags[0]}"
     for flag in ${flags[@]+"${flags[@]:1}"}; do
@@ -111,16 +111,22 @@ project_rules() {
             token=*) tokenof="${flag#token=}"; project_name "$tokenof" ;;
             id=*) [[ "${flag#id=}" =~ ^[0-9]{1,18}$ ]] || die "CODE_PROJECTS: \"$flag\" is not a repository's number: this is for the operator"; number="${flag#id=}" ;;
             max=[1-9] | max=1[0-6]) projmax="${flag#max=}" ;;
+            # the fleet merges the pull request a session asks for, once its checks passed. What the person chose is one of these two by
+            # now: code-repos applied it to this very repository (find_project). A no is stronger than any yes.
+            merge) merge=1 ;;
+            merge=off) never=1 ;;
             pr=draft | pr=ready | pr=off) projpr="${flag#pr=}" ;;
             gitlab | github) forge="$flag" ;;
             ci) ci=1 ;;                       # its sessions may change the files that drive the CI (put back otherwise)
             # who the commits are by: an address the forge knows ties them to that account (the name stays Talixio Fleet)
             email=*) [[ "${flag#email=}" =~ ^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}$ ]] && projemail="${flag#email=}" \
                      || die "CODE_PROJECTS: \"$flag\" is not an email address: this is for the operator" ;;
-            *) die "CODE_PROJECTS: \"$flag\" is not a project rule (client, client=claude, europe, live, live=N, worker, ask=N|off, max=N, pr=draft|ready|off, gitlab, ci, email=…, base=…, companion, closed): this is for the operator" ;;
+            *) die "CODE_PROJECTS: \"$flag\" is not a project rule (client, client=claude, europe, live, live=N, worker, ask=N|off, max=N, pr=draft|ready|off, gitlab, ci, email=…, base=…, companion, merge, merge=off, closed): this is for the operator" ;;
         esac
     done
     [ -z "$companion" ] || projlive=0
+    # never a client's: what goes into their branch is theirs to decide
+    [ -z "$never$client" ] && [ "$europe" = 0 ] || merge=""
     [[ "$url" =~ ^https://[a-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._/-]+$ ]] || die "the operator's address for \"$project\" is not an https address of a git repository"
 }
 
@@ -148,7 +154,7 @@ way_out() {
 
 # pull_request: whether a pushed branch gets one, and on which forge. Sets $openpr and $forge; after project_rules.
 pull_request() {
-    # a pull request for the branch once pushed (optional, GitHub only): draft or ready; merging stays a person's
+    # a pull request for the branch once pushed (optional, GitHub only): draft or ready; merging stays a person's, unless they opened it (rule merge)
     openpr=""
     case "${CODE_OPEN_PR:-}" in
         "" | off) ;;
@@ -156,5 +162,6 @@ pull_request() {
         *) die "CODE_OPEN_PR is draft, ready or off: this is for the operator" ;;
     esac
     case "$projpr" in "") ;; off) openpr="" ;; *) openpr="$projpr" ;; esac
+    [ -n "$openpr" ] || merge=""
     [ -n "$forge" ] || { [[ "$url" =~ ^https://gitlab\.com/ ]] && forge=gitlab || forge=github; }
 }

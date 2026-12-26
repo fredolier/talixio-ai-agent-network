@@ -2003,6 +2003,25 @@ Demandé le 2026-11-20. Rien n'est codé.
       les anciens « statuts » de commit de GitHub ne sont pas lus ; un contrôle qui échoue ne réveille pas la session.
     - Revue de sécurité : soixante-septième passe, section 7.
 
+107. **La flotte fusionne ce qu'une session demande, là où une personne l'a permis** (2026-12-26, v0.85.0). Demande du propriétaire : « Oui on autorise
+    les agents à fusionner ». Les garde-fous sont proposés par Claude. Change la règle « fusionner reste à une personne » (décisions 62 et 105) pour ces dépôts seulement.
+    - La session écrit le commit dans `~/live/merge`. Root compare les fichiers (`forge.sh`), puis demande à la forge (`merge.js`) : la PR de cette branche
+      et de ce commit, tous les contrôles réussis deux fois de suite, au moins un, pas de conflit, rien de plus demandé par les règles du dépôt.
+      Le commit accompagne l'ordre : la forge refuse si la branche a bougé. GitHub et GitLab.
+    - Les contrôles que la branche du projet passe doivent avoir réussi ici aussi ; un avis « changements demandés », un brouillon remis par quelqu'un ou un
+      commit qui dit à la CI de le sauter arrêtent tout.
+    - Laissé à une personne (`held.js`, lu dans la branche du projet, jamais dans le travail) : la CI, ce qu'elle nomme, ce que ces scripts lancent, `Makefile` et
+      semblables, les scripts de `package.json`, `CODEOWNERS`, règles des agents, déploiement, ce qui s'exécute à l'installation, fichiers de secrets.
+    - Réglage par dépôt : `code-merges.json` sur le maître (`src/merges.rs`), `merge` et `merge_locked` dans `/api/sessions/repositories` ; règles `merge` et
+      `merge=off` de l'opérateur. Éteint au départ, jamais pour un client ni pour le dépôt de la flotte. Un non l'emporte toujours sur un oui.
+    - Un choix vaut pour l'adresse et le numéro d'un dépôt (`code-repos` l'applique). Fermer le dépôt ou le donner à un client efface le oui. Un non vaut
+      tout de suite dans les sessions ouvertes (`code-stop <projet> --merge=off` y pose une marque de root) ; `warning` dit celles qui n'ont pas pu l'apprendre.
+    - Un commit de fusion, jamais un « squash » : la branche continue, et un seul commit défait tout. Chaque fusion et chaque refus sont dits au tableau.
+    - Limites : seulement les sessions qui restent ouvertes ; un essai affaibli par le travail lui-même passe ; la demande est perdue si la session s'arrête avant
+      la fin des contrôles ; une session qui démarre pendant qu'on éteint garde l'ancien réglage ; un changement de `CODE_PROJECTS` vaut à la prochaine session ;
+      rien ne détecte seul qu'une fusion déploie.
+    - Revue de sécurité : soixante-huitième passe, section 7.
+
 ## 5. Architecture
 
 ```
@@ -2277,6 +2296,34 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 | AH14 | Basse | Une version publiée entre les deux lectures faisait passer une réussite pour un échec. | ✅ La version choisie est celle qui est installée (`--only`). |
 | AH15 | Basse | Un texte du maître dans le journal faisait passer un échec pour « occupé », donc retenté chaque heure. | ✅ Dit par un fichier de root, plus par le journal. Test. |
 
+### Soixante-huitième passe (2026-12-26) : les fusions demandées par une session (décision 107)
+
+Par l'auteur. Hypothèse : la session est trompée par un fichier ou une page, et veut faire entrer son travail dans la branche du projet.
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| BA1 | Haute | Elle rend ses contrôles verts en changeant la CI ou un script qu'elle lance. | ✅ Fichiers de la CI remis en place avant l'envoi ; un script que la CI nomme, ou un fichier de CI, attend une personne. Test. 📌 Elle peut affaiblir un essai que la CI ne nomme pas : dit dans le guide. |
+| BA2 | Haute | Elle fait fusionner un autre commit que celui qui a été vérifié. | ✅ Le commit vient de la copie de root et accompagne l'ordre ; un nouvel envoi annule la demande. Test. |
+| BA3 | Haute | Un dépôt sans contrôle, ou dont les contrôles ne se lisent pas, passerait pour vert. | ✅ Au moins un contrôle réussi ; illisible, inconnu ou plus de cent : refusé. Test. |
+| BA4 | Haute | Un agent ou une session ouvre la fusion pour un dépôt, ou pour celui d'un client. | ✅ Portée `approve` seulement ; `client`, `europe`, `closed` et `merge=off` l'emportent, côté maître et dans `project.sh`. Test. |
+| BA5 | Moyenne | Elle change les règles des agents, lues par les sessions suivantes. | ✅ Attend une personne, à toute profondeur, sans tenir compte des majuscules. Test. |
+| BA6 | Moyenne | Un choix illisible sur le maître rouvrirait ce qu'une personne a fermé. | ✅ Illisible : fermé partout. Test. |
+| BA7 | Moyenne | Une fusion déploie ou publie, et personne n'a regardé. | 📌 Éteint au départ, dit dans le guide et à l'écran ; le choix est celui de la personne. |
+
+Relecture par le fil d'audit, avant la fusion (attaques rejouées par lui) :
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| BA8 | Haute | Le oui était porté par un nom sur la ligne du compte : celui d'un dépôt en ouvrait un autre de même nom. | ✅ Adresse et numéro, appliqués au dépôt même par `code-repos`. Test. |
+| BA9 | Haute | La session change son contrôle sans toucher un nom que la CI écrit : `Makefile`, `package.json`, dossier, script lancé par un script. | ✅ `held.js`. Test, une quarantaine de cas. 📌 Un essai affaibli, ses réglages, une dépendance passent ; un module importé par un script de la CI et un script au deuxième niveau aussi. |
+| BA16 | Moyenne | Un ancien contenu (règles des agents, script) revient quand les branches ont deux bases communes. | ✅ On compare ce que la fusion apporterait vraiment (`git merge-tree`), plus une base commune. Test. |
+| BA10 | Haute | « [skip ci] » saute les contrôles ; celui d'une autre application reste seul et vert. | ✅ Refusé, et les contrôles de la branche du projet sont exigés. Message du commit de fusion écrit par la flotte. Test. |
+| BA11 | Moyenne | Dépôt fermé puis rouvert : la fusion était encore allumée. | ✅ Le oui est effacé. Test. |
+| BA12 | Moyenne | Un non ne valait pas dans les sessions déjà ouvertes. | ✅ Marque de root, relue juste avant l'ordre. Test. 📌 Une session qui démarre à cet instant. |
+| BA13 | Moyenne | Un avis « changements demandés » ou un brouillon remis étaient ignorés. | ✅ Lus à la forge. Test. |
+| BA14 | Moyenne | Dépôt de la flotte : une session y affaiblirait ces garde-fous, installés la nuit suivante. | ✅ Impossible à allumer, par l'assistant comme par une règle de compte. Test. |
+| BA15 | Faible | Réponse perdue après l'ordre : dit « pas fusionné ». Un tube à la place d'un fichier retenait la boucle deux minutes. | ✅ La PR fusionnée est retrouvée ; vingt secondes. Test pour la première. |
+
 ### Soixante-septième passe (2026-12-26) : les mots d'une session sur la forge (décision 106)
 
 Par l'auteur. Hypothèse : la session est trompée, et écrit ce qu'elle veut dans les deux fichiers.
@@ -2284,7 +2331,7 @@ Par l'auteur. Hypothèse : la session est trompée, et écrit ce qu'elle veut da
 | N° | Gravité | Constat | Suite |
 |---|---|---|---|
 | AZ1 | Haute | GitLab exécute « /merge », « /approve » ou « /ready » lus dans une description, avec les droits du jeton. La réponse de la session y était déjà recopiée telle quelle (dépôts privés). | ✅ Un caractère sans largeur coupe tout début de ligne « / ». Test qui rejoue, échoue sans la correction. |
-| AZ2 | Moyenne | Une mention, une image venue d'ailleurs, du HTML ou « closes #3 » agissent ou font sortir une donnée à la lecture. | ✅ Coupés de même, entités comprises. Test. 📌 Un message de commit peut toujours fermer un ticket à la fusion. |
+| AZ2 | Moyenne | Une mention, une image venue d'ailleurs, du HTML ou « closes #3 » agissent ou font sortir une donnée à la lecture. | ✅ Coupés de même, entités comprises. Test. 📌 Un message de commit peut toujours fermer un ticket à la fusion ; un renvoi vers un autre dépôt y laisse une trace au nom du jeton. |
 | AZ3 | Moyenne | Un titre « Draft: » retiré rendrait une MR prête ; un texte d'une personne serait écrasé ; une autre PR serait changée. | ✅ L'état de brouillon vient de la règle de l'opérateur, puis de la forge ; empreinte du titre et du texte ; branche et dépôt comparés. Test. |
 | AZ4 | Basse | Un lien ou un tube à la place d'un des fichiers. | ✅ Lus et écrits par le compte de la session, 5 secondes et 20 000 caractères au plus. |
 | AZ5 | Basse | Le nom d'un contrôle est un texte venu d'ailleurs ; une erreur de la forge citerait le jeton. | ✅ Une ligne de 100 caractères par nom, jeton masqué, journaux jamais lus. Test. |

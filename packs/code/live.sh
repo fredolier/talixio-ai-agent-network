@@ -117,11 +117,12 @@ live_answered() {
     fi
     # for Claude Code, which reaches no forge: whether its work left, and where its pull request is
     [ -z "$news" ] || tell_agent pushed "$news"
+    merge_asked
     [ -z "$companion" ] || note_talk
     live_answer
     node "$LIB/answer.js" "$S/claude.json" "$S"
-    # idle: it asked nothing, and all it committed is at the forge
-    if [ ! -s "$S/answer-question" ] && [ "$(as_agent_bounded git -C "$W" rev-parse HEAD 2>/dev/null)" = "$live_head" ]; then touch "$S/idle"; fi
+    # idle: it asked nothing, all it committed is at the forge, and nothing waits to be merged
+    if [ -z "$merge_sha" ] && [ ! -s "$S/answer-question" ] && [ "$(as_agent_bounded git -C "$W" rev-parse HEAD 2>/dev/null)" = "$live_head" ]; then touch "$S/idle"; fi
     [ -n "$boardurl" ] || return 0
     live_listen
     live_told=1
@@ -240,13 +241,14 @@ $(cat "$S/brief.md")"
         if live_idle "$idle"; then live_ended="ended after $idle minutes without a message"; end_turn "$pid"; break; fi
         if [ -z "$started" ] && [ -n "$again" ] && live_there; then started=1; live_started || live_again; fi
         [ -n "$started" ] || ! live_started || started=1
-        checks_look
+        checks_look; merge_look
         if [ -z "$started" ] && [ $((SECONDS - since)) -ge "$LIVE_START" ]; then
             say "Claude Code did not take up the ${again:+conversation}${task:+task}: a question may hold its screen (below); fleet-live-login.sh answers it once"
             end_turn "$pid"; break
         fi
     done
-    stop_waiting; checks_stop
+    stop_waiting; checks_stop; merge_wait
+    [ -z "$merge_sha" ] || merge_over "not merged: the session ended before its checks did; ask for it again"
     wait "$pid"; status=$?
     [ "$status" -eq 0 ] || [ "$SECONDS" -lt "$deadline" ] || status=124
     [ -z "$live_ended" ] || status=0

@@ -400,3 +400,45 @@ fn the_tokens_are_told_without_being_shown() {
     let (ok, out) = repos("a=https://github.com/acme/a", &refusing, &["--tokens"]);
     assert!(ok && out.matches("answered 401: this token is refused there, or has ended").count() == 2, "{out}");
 }
+
+/// A person's yes or no is for one repository: neither another of the same name, nor one made later at its address.
+#[test]
+fn a_persons_word_on_merges_reaches_their_repository_and_no_other() {
+    if !has_python() {
+        return;
+    }
+    let all = r#"[{"path_with_namespace":"acme/tools/site","id":5},{"path_with_namespace":"acme/my.site","id":6},{"path_with_namespace":"acme/cards","id":7}]"#;
+    let (api, _) = forge(all, "200 OK");
+    let rules = |list: &str, name: &str| {
+        let (ok, out) = repos(list, &api, &[name]);
+        assert!(ok, "{list}: {out}");
+        out.trim().split_once('|').map_or(String::new(), |(_, rules)| rules.to_string())
+    };
+    let lab = "https://gitlab.com/acme";
+    // `site` is a name of acme/tools/site, and would be one of acme/site; only the address and the number count
+    for (rule, name, open) in [
+        (format!("merge={lab}/tools/site#5"), "my-site", false),
+        (format!("merge={lab}/my-site#6"), "my-site", false),
+        (format!("merge={lab}/my.site#6"), "my-site", true),
+        (format!("merge={lab}/My.Site.git#6"), "my-site", true),
+        (format!("merge={lab}/cards#99"), "cards", false),   // made again at that address
+        (format!("merge={lab}/cards#"), "cards", false),
+        (format!("merge|merge=-{lab}/cards#7"), "cards", false),
+        (format!("merge|merge=-{lab}/decks#7"), "cards", false),   // renamed since the no
+        (format!("merge|merge=-{lab}/decks#8"), "cards", true),
+        (format!("merge={lab}/cards#7|merge=-{lab}/cards#7"), "cards", false),
+    ] {
+        let kept = rules(&format!("lab={lab}/*|companion|{rule}"), name);
+        assert_eq!(kept, if open { "companion|merge" } else { "companion" }, "{rule} on {name}");
+    }
+    // a line of its own: its number is asked for
+    let one = |number: &str, rule: &str| {
+        let (api, _) = forge(Box::leak(format!(r#"{{"id":{number}}}"#).into_boxed_str()), "200 OK");
+        repos(&format!("cards={lab}/cards|companion|{rule}"), &api, &["cards"])
+    };
+    assert_eq!(one("7", &format!("merge={lab}/cards#7")).1, format!("cards={lab}/cards|companion|merge\n"));
+    assert_eq!(one("8", &format!("merge={lab}/cards#7")).1, format!("cards={lab}/cards|companion\n"));
+    assert_eq!(one("7", &format!("merge|merge=-{lab}/decks#7")).1, format!("cards={lab}/cards|companion\n"));
+    // the forge does not say which one it is: no
+    assert_eq!(repos(&format!("cards={lab}/cards|companion|merge={lab}/cards#7"), &forge("{}", "404 Not Found").0, &["cards"]).1, format!("cards={lab}/cards|companion\n"));
+}
