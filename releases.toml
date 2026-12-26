@@ -7,6 +7,16 @@
 # « attention » : ce qu'il faut faire ou savoir avant de mettre à jour.
 
 [[release]]
+version = "0.82.1"
+date = "2026-12-26"
+title = "Les versions pour Mac reviennent"
+summary = "Aucune version n'était sortie pour Mac depuis la 0.63.0. Rien ne change sur un maître Linux."
+
+[[release.changes]]
+kind = "correction"
+text = "Sur un Mac, ouvrir une session de code ou donner un jeton de forge échouait : l'ancien bash de macOS et son dossier temporaire sont maintenant pris en compte (paquet `code` v31, l'image des sessions est donc reconstruite à la mise à jour)."
+
+[[release]]
 version = "0.82.0"
 date = "2026-12-26"
 title = "Les sessions ouvertes se mettent à jour la nuit"

@@ -36,7 +36,8 @@ find_project() {
 }
 
 # forge_name <host>: the one form of a forge's name, whatever way it is written, as host_of in code-repos.
-forge_name() { local name="${1,,}"; name="${name%:443}"; printf '%s' "${name#www.}"; }
+# With tr, not ${1,,}: macOS has bash 3.2.
+forge_name() { local name; name="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"; name="${name%:443}"; printf '%s' "${name#www.}"; }
 
 # git_token: the token of this project alone. CODE_GIT_TOKEN is one token for every project, or a list
 # name=token;host=token: a project's own first, then its forge's. A forge never receives the token of another one.
