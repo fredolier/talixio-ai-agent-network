@@ -1,7 +1,8 @@
 //! The models that stop, and what replaces them.
 //!
 //! Providers retire models. Once a day the master asks a model inventory (`[inventory]`, the check route of Talixio Cloud
-//! Inventory) about its models: only names and prices are sent. The answer gives the current prices, the end dates and what
+//! Inventory) about its models: only names and prices are sent, and which ones serve. It is also told what the master is made of
+//! (`components.rs`), for the published security flaws. The answer gives the current prices, the end dates and what
 //! replaces each model. An agent holds an alias, never a model: the alias stays, the model behind it changes, for every
 //! agent at once and without a restart.
 //!
@@ -29,6 +30,7 @@ use crate::model::Providers;
 use crate::node::Node;
 
 const CHECK: &str = "/api/v1/models/check";
+const SOFTWARE: &str = "/api/v1/software";
 const DAY: u64 = 86_400;
 /// Asked about only this many days before the end: earlier, the answer may still change.
 const ASK_DAYS: u64 = 30;
@@ -190,8 +192,8 @@ fn finding(line: &Value) -> Option<Finding> {
     })
 }
 
-/// Asks the inventory about these models. Only what was asked about is kept from its answer.
-async fn ask(cfg: &InventoryConfig, models: &[Value]) -> Result<BTreeMap<String, Finding>, String> {
+/// Sends to one route of the inventory, with its key.
+async fn send(cfg: &InventoryConfig, route: &str, body: &Value) -> Result<reqwest::Response, String> {
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(60))
@@ -199,7 +201,7 @@ async fn ask(cfg: &InventoryConfig, models: &[Value]) -> Result<BTreeMap<String,
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| e.to_string())?;
-    let mut request = client.post(format!("{}{CHECK}", cfg.url.trim_end_matches('/'))).json(&json!({ "models": models }));
+    let mut request = client.post(format!("{}{route}", cfg.url.trim_end_matches('/'))).json(body);
     if let Some(path) = &cfg.key_file {
         let key = std::fs::read_to_string(path).map_err(|e| {
             eprintln!("model inventory: {}: {e}", path.display());
@@ -207,9 +209,27 @@ async fn ask(cfg: &InventoryConfig, models: &[Value]) -> Result<BTreeMap<String,
         })?;
         request = request.bearer_auth(key.trim());
     }
-    let mut response = request.send().await.map_err(|e| format!("unreachable: {}", e.without_url()))?;
+    request.send().await.map_err(|e| format!("unreachable: {}", e.without_url()))
+}
+
+fn refused(response: &reqwest::Response) -> String {
+    format!("it answered HTTP {}", response.status().as_u16())
+}
+
+/// Says what this master is made of. An inventory too old to know the route is left alone.
+async fn tell_components(cfg: &InventoryConfig) -> Result<(), String> {
+    let response = send(cfg, SOFTWARE, &crate::components::list()?).await?;
+    if response.status().is_success() || response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(());
+    }
+    Err(refused(&response))
+}
+
+/// Asks the inventory about these models. Only what was asked about is kept from its answer.
+async fn ask(cfg: &InventoryConfig, models: &[Value]) -> Result<BTreeMap<String, Finding>, String> {
+    let mut response = send(cfg, CHECK, &json!({ "models": models })).await?;
     if !response.status().is_success() {
-        return Err(format!("it answered HTTP {}", response.status().as_u16()));
+        return Err(refused(&response));
     }
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|e| format!("answer cut: {}", e.without_url()))? {
@@ -342,7 +362,12 @@ pub async fn tick(node: &Node, cfg: Option<&InventoryConfig>, now: u64) -> Resul
     let mut saved = load(&node.state_dir);
     if let Some(cfg) = cfg {
         match ask(cfg, &to_check(providers)).await {
-            Ok(found) => (saved.found, saved.read_at, saved.error) = (found, now, String::new()),
+            Ok(found) => {
+                (saved.found, saved.read_at, saved.error) = (found, now, String::new());
+                if let Err(e) = tell_components(cfg).await {
+                    node.emit("status", format!("the model inventory did not take the list of what the master is made of: {}", crate::clean(&e, 200, false)));
+                }
+            }
             Err(e) => {
                 saved.error = crate::clean(&e, 200, false);
                 node.emit("status", format!("model inventory not read ({}): its last answer stays in use", saved.error));
@@ -392,7 +417,7 @@ pub async fn tick(node: &Node, cfg: Option<&InventoryConfig>, now: u64) -> Resul
     Ok(questions)
 }
 
-/// Names and prices: the catalogue's models and those in use. Nothing else leaves.
+/// Names and prices: the catalogue's models and those in use, marked `used`. Nothing else leaves.
 fn to_check(providers: &Providers) -> Vec<Value> {
     let mut out: BTreeMap<String, Value> = catalog::checkable()
         .map(|m| {
@@ -406,7 +431,7 @@ fn to_check(providers: &Providers) -> Vec<Value> {
         })
         .collect();
     for (provider, model) in providers.in_use() {
-        out.entry(key(&provider, &model)).or_insert_with(|| json!({ "provider": provider, "model": model }));
+        out.entry(key(&provider, &model)).or_insert_with(|| json!({ "provider": provider, "model": model }))["used"] = json!(true);
     }
     out.into_values().collect()
 }
