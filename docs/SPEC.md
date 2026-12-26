@@ -1956,9 +1956,18 @@ Demandé le 2026-11-20. Rien n'est codé.
       pour un outil de plusieurs Go ; un cache gardé d'un conteneur à l'autre (il porterait à la session suivante ce qu'une session
       trompée y a posé), à revoir si les durées mesurées le demandent.
     - Isolation (`bubblewrap`) essayée dans Docker avec les droits d'une session : refusée par le filtre de Docker. Rien n'est ouvert ;
-      un second conteneur jetable, sans connexion ni jeton, est prévu pour le code non fiable.
+      voir la décision 103 pour le code non fiable.
     - Claude Code reste à la version de l'image. Reste : relancer la nuit les sessions ouvertes et inoccupées sur la nouvelle image.
     - Revue de sécurité : soixante-troisième passe, section 7.
+
+103. **Le code non fiable s'essaie à part, sous un second compte du conteneur** (2026-12-26, v0.81.0). Besoin de la session qui audite des dépôts.
+    - `run-apart <dossier> <script>`, lancé par Claude Code ; le script de root copie, lance sous le compte 65531, rend la fin de la
+      sortie et efface tout. Aucun réseau, boucle locale comprise ; ni la connexion Claude, ni le projet, ni les jetons ; dix minutes.
+    - Écartés : un second conteneur (il faudrait un service aux droits de Docker que les sessions puissent appeler) ; bubblewrap (il faut
+      lever le filtre de Docker, donc exposer le noyau de la machine).
+    - Limites : mémoire, processeurs, disque, noyau et liste des processus partagés avec la session ; un serveur local n'y marche pas ;
+      Claude Code est prié de s'en servir, rien ne l'y oblige.
+    - Revue de sécurité : soixante-quatrième passe, section 7.
 
 ## 5. Architecture
 
@@ -2233,6 +2242,25 @@ Passe de l'auteur, relue le jour même par une autre session (AH9 à AH15, attaq
 | AH13 | Basse | Un maître qui se tait après le premier contrôle était mis à jour à l'aveugle. | ✅ Refusé quand personne ne regarde. Test. |
 | AH14 | Basse | Une version publiée entre les deux lectures faisait passer une réussite pour un échec. | ✅ La version choisie est celle qui est installée (`--only`). |
 | AH15 | Basse | Un texte du maître dans le journal faisait passer un échec pour « occupé », donc retenté chaque heure. | ✅ Dit par un fichier de root, plus par le journal. Test. |
+
+### Soixante-quatrième passe (2026-12-26) : le code non fiable à part (décision 103)
+
+Par l'auteur, puis relue par une autre session. Hypothèse : le dossier et le script essayés sont écrits par un attaquant.
+
+| N° | Gravité | Constat | Suite |
+|---|---|---|---|
+| AW1 | Haute | Lire la connexion Claude, le projet ou les notes. | ✅ Dossiers du premier compte fermés (700), vérifié sous le second compte avant de proposer la commande. Test. |
+| AW2 | Haute | Sortir par le mandataire de la session, qui écoute sur la boucle locale. | ✅ Tout paquet du compte est refusé, boucle comprise, IPv6 aussi. Sans pare-feu, la commande n'est pas proposée. Test. |
+| AW3 | Moyenne | Poser dans `/tmp` un fichier que Claude Code lancerait ou croirait. | ✅ `/tmp`, `/var/tmp`, `/dev/shm` et les autres dossiers ouverts à tous lui sont fermés. Test. |
+| AW9 | Haute | `rustup` et ses outils, copiés de l'image officielle ouverts à tous : l'essai les remplaçait, Claude Code les lançait ensuite et la connexion était lue (trouvé et rejoué par la relecture). | ✅ Droits retirés dans l'image ; la construction échoue si un autre chemin est ouvert à tous, et une session qui en trouve un ne propose pas la commande. Tests, et essai d'écriture dans la vraie image. |
+| AW4 | Moyenne | Un lien ou une archive piégés suivis par root. | ✅ L'archive est lue par le premier compte et dépliée par le second ; root ne fait qu'effacer, sans suivre de lien, une fois tout processus arrêté. |
+| AW5 | Moyenne | Un processus laissé en place. | ✅ Tout le compte est arrêté après chaque essai ; sinon l'essai suivant est refusé. Test. |
+| AW6 | Basse | Épuiser la mémoire, les processus ou le disque. | ✅ En partie : tué le premier si la mémoire manque, 512 processus, 1 Go par fichier. 📌 Le disque total n'est pas borné. |
+| AW7 | Basse | Des séquences de terminal dans la sortie. | ✅ Retirées. Ce texte reste celui de l'attaquant, que Claude Code lit comme une matière. Test. |
+| AW8 | Information | Une prise abstraite (socket Unix) du premier compte resterait joignable. | 📌 Aucun outil de l'image n'en ouvre à notre connaissance ; non vérifié pour les outils d'un projet. |
+| AW10 | Basse | Pendant l'arrêt du second compte, un de ses processus prenait à la commande d'arrêt la sortie de root, et changeait le statut rendu (trouvé et rejoué par la relecture). | ✅ Cette commande n'a plus ni entrée ni sortie, la boucle de root non plus. |
+| AW11 | Basse | Un compte qui ne s'arrête pas aurait fait attendre root sans fin. | ✅ Il n'est plus attendu ; l'essai suivant est refusé. |
+| AW12 | Basse | Claude Code coupait `run-apart`, et l'essai bloquait les suivants dix minutes. | ✅ `run-apart` se signale chaque seconde ; sans lui, l'essai est arrêté en quinze secondes environ. Test. |
 
 ### Soixante-troisième passe (2026-12-26) : l'image avec Rust, `tools.sh setup` (décision 102)
 

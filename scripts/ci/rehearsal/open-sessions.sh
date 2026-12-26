@@ -32,6 +32,14 @@ one="$(fleet code-start e2e one "$dir/brief.md" live)"; want "now serves every p
 two="$(fleet code-start e2e two "$dir/brief.md" live)"; want "branch fleet/two, open until" "$two"
 one="$(id_of "$one")"; two="$(id_of "$two")"
 answered "$one"; answered "$two"
+# code nobody trusts, run apart from an open session: it compiles and runs Rust, and reaches neither the sign-in nor the network
+apart="$(docker exec --user 65532:65532 --env HOME=/home/agent "talixio-code-$one" bash -c '
+    mkdir /tmp/suspect && cd /tmp/suspect && cargo init -q --lib --name suspect
+    printf "%s\n" "id -u" "cargo test -q" "cat /home/agent/.signin/claude/.credentials.json && echo SIGN-IN-READ || echo sign-in closed" \
+        "touch /tmp/planted && echo SHARED-WRITTEN || echo shared closed" \
+        "echo x >> /usr/local/bin/rustup && echo TOOL-CHANGED || echo tools closed" "echo x >> /usr/local/rustup/settings.toml && echo TOOL-CHANGED || echo settings closed" "node -e \"require(\\\"net\\\").connect(3128, \\\"127.0.0.1\\\").on(\\\"error\\\", () => console.log(\\\"network closed\\\")).on(\\\"connect\\\", () => { console.log(\\\"NETWORK-REACHED\\\"); process.exit(); })\"" > /tmp/try.sh
+    run-apart /tmp/suspect /tmp/try.sh' 2>&1)" || true
+for line in 65531 '1 passed' 'sign-in closed' 'shared closed' 'tools closed' 'settings closed' 'network closed' 'ended with status 0'; do want "$line" "$apart"; done
 want "session $one already runs" "$(fleet code-start e2e one "$dir/brief.md" live)"
 list="$(fleet code-status list)"
 want "https://claude.ai/code/session_fleetone" "$list"; want "https://claude.ai/code/session_fleettwo" "$list"

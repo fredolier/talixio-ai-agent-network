@@ -247,6 +247,8 @@ function done() { if (finished) return; finished = true; require('fs').writeFile
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/session.sh"))
         .env("TALIXIO_CODE_RUN", t.join("run"))
         .env("TALIXIO_CODE_WORK", t.join("work"))
+        .env("TALIXIO_CODE_SHARED", t.join("shared"))
+        .env("TALIXIO_CODE_EVERYWHERE", &t)
         .env("TALIXIO_CODE_LIB", Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code"))
         .env("TALIXIO_CODE_EGRESS", Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/code/egress.js"))
         .env("TALIXIO_CODE_PATH", format!("{}:{}:/usr/local/bin:/usr/bin:/bin", t.join("bin").display(), node_dir.display()))
