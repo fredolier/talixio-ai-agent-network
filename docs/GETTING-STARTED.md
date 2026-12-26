@@ -47,7 +47,8 @@ above. A version that failed, or that you went back from, waits for you to ask. 
 notice of `auto` is there for you to see a version you did not publish, and to stop it (**Do not install it**, on the master's page
 or in the assistant, or `POST /api/update/hold`). It is of at least eight hours: a version first seen after 7 pm waits for the night
 after. For a longer one, put `FLEET_NOTICE_S=86400` (a day, in seconds) in `/root/fleet-setup/update.env`. A file replaced after the
-announcement starts the wait again; a newer version does not. Where the repository is private, put
+announcement starts the wait again; a newer version does not: the one announced is still installed that night, unless you stop it,
+delete its release or mark it as a pre-release. Where the repository is private, put
 `TALIXIO_GITHUB_TOKEN=…` in `/root/fleet-setup/update.env` (root only). Log: `/root/fleet-setup/auto.log`.
 
 ### When another tool decides the version

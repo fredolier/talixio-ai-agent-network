@@ -56,7 +56,7 @@ jobs:
         id: same
         run: |
           if [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ]; then echo "same=true" >> "$GITHUB_OUTPUT"
-          elif [ "$GITHUB_EVENT_NAME" = push ]; then echo "::notice::The branch moved during the tests: the merge that came after publishes both."
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then echo "::notice::The branch moved during the tests, nothing published here. A merge that came after publishes both; otherwise, Actions → publish → Run workflow."
           else echo "The branch moved during the tests; run again." >&2; exit 1; fi
       - name: Publish
         if: steps.same.outputs.same == 'true'
