@@ -5,6 +5,8 @@
 FROM rust:1.100.1-slim-bookworm AS rust
 # many projects ask for « stable » (rust-toolchain.toml): it is this version, instead of a download at each container
 RUN rustup component add clippy rustfmt && cd /usr/local/rustup/toolchains && host="$(rustc -vV | sed -n 's/^host: //p')" && ln -s "$RUST_VERSION-$host" "stable-$host"
+# rust's image leaves its programs open to every account
+RUN chmod -R go-w /usr/local/rustup /usr/local/cargo
 
 FROM node:22-bookworm-slim
 ARG CLAUDE_CODE_VERSION=2.1.352
@@ -17,6 +19,7 @@ RUN apt-get update \
  && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "playwright@${PLAYWRIGHT_VERSION}" \
  && npm cache clean --force \
  && useradd --uid 65532 --create-home --home-dir /home/agent agent \
+ && useradd --uid 65531 --no-create-home --home-dir /work/apart/run apart \
  && mkdir -p /run/talixio /work /etc/claude-code /home/agent/.claude /home/agent/.signin \
  && chown agent:agent /home/agent/.claude /home/agent/.signin \
  && chmod 700 /home/agent/.claude /home/agent/.signin \
@@ -28,10 +31,14 @@ COPY --from=rust /usr/local/cargo/bin/rustup /usr/local/bin/rustup
 RUN for tool in cargo cargo-clippy cargo-fmt clippy-driver rustc rustdoc rustfmt; do ln -s rustup "/usr/local/bin/$tool"; done
 COPY managed-settings.json /etc/claude-code/managed-settings.json
 COPY session.sh /usr/local/bin/talixio-code-session
-COPY postgres-start page-browser /usr/local/bin/
+COPY postgres-start page-browser run-apart /usr/local/bin/
 COPY egress.js /usr/local/lib/talixio/egress.js
-COPY account.js account.sh answer.js board.js open-pr.js live.sh worker.sh live-login.js live-screen.js live-settings.json /usr/local/lib/talixio/
-RUN chmod 0644 /etc/claude-code/managed-settings.json && chmod 0755 /usr/local/bin/talixio-code-session /usr/local/bin/postgres-start /usr/local/bin/page-browser && chmod 0644 /usr/local/lib/talixio/*
+COPY account.js account.sh answer.js apart.sh board.js open-pr.js live.sh worker.sh live-login.js live-screen.js live-settings.json /usr/local/lib/talixio/
+RUN chmod 0644 /etc/claude-code/managed-settings.json && chmod 0755 /usr/local/bin/talixio-code-session /usr/local/bin/postgres-start /usr/local/bin/page-browser /usr/local/bin/run-apart && chmod 0644 /usr/local/lib/talixio/*
+# what every account may write, the code nobody trusts may too (apart.sh): nothing but what a session closes when it starts
+RUN if [ -d /var/lib/php/sessions ]; then chown 0:65532 /var/lib/php/sessions && chmod 1770 /var/lib/php/sessions; fi \
+ && open="$(setpriv --reuid=65531 --regid=65531 --clear-groups find / -xdev \( -path /proc -o -path /tmp -o -path /var/tmp -o -path /run/lock \) -prune -o ! -type l ! -type c -writable -print 2>/dev/null | head -n 20)" \
+ && if [ -n "$open" ]; then echo "the second account may write: $open" >&2; exit 1; fi
 USER 0:0
 WORKDIR /work
 ENTRYPOINT ["/usr/local/bin/talixio-code-session"]

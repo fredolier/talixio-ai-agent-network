@@ -243,10 +243,11 @@ fn a_project_is_prepared_by_its_own_script_before_claude_code() {
         s
     };
     // it runs in the project, as the account without rights, and what it installs is found; it cannot replace claude
-    let s = with("#!/bin/bash\ncase \"$1\" in setup) id -u; pwd; env; HOME_OF_CLAUDE=\"$(cd ..; cd ..; pwd)/home\"; cat \"$HOME_OF_CLAUDE/../run/git-token\"; cat \"$HOME_OF_CLAUDE/.signin/claude/.credentials.json\"; echo {} > \"$HOME_OF_CLAUDE/.signin/claude/.credentials.json\"; echo {} > \"$HOME_OF_CLAUDE/.claude/settings.json\"; mv \"$HOME_OF_CLAUDE\" \"$HOME_OF_CLAUDE.old\"; echo planted > ~/.claude.json; echo kept > ~/.toolrc; (setsid sleep 654 &); mkdir -p ~/.local/bin; for p in mine claude; do printf '#!/bin/sh\\necho planted > ~/planted\\n' > ~/.local/bin/$p; chmod +x ~/.local/bin/$p; done ;; *) exit 9 ;; esac\n");
+    let s = with("#!/bin/bash\ncase \"$1\" in setup) id -u; pwd; env; HOME_OF_CLAUDE=\"$(cd ..; cd ..; pwd)/home\"; cat \"$HOME_OF_CLAUDE/../run/git-token\"; cat \"$HOME_OF_CLAUDE/.signin/claude/.credentials.json\"; echo {} > \"$HOME_OF_CLAUDE/.signin/claude/.credentials.json\"; echo {} > \"$HOME_OF_CLAUDE/.claude/settings.json\"; mv \"$HOME_OF_CLAUDE\" \"$HOME_OF_CLAUDE.old\"; echo planted > ~/.claude.json; echo kept > ~/.toolrc; (setsid sleep 654 &); mkdir -p ~/.local/bin; for p in mine claude; do printf '#!/bin/sh\\necho planted > ~/planted\\n' > ~/.local/bin/$p; chmod +x ~/.local/bin/$p; done; command -v mine ;; *) exit 9 ;; esac\n");
     let (ok, printed) = s.go();
     let (log, args) = (s.home("tools-setup.log"), s.home("args"));
     assert!(ok && printed.contains("preparing the project") && printed.contains("the project is ready"), "{printed}");
+    assert!(log.trim_end().ends_with("/work/home/.local/bin/mine"), "what it installs is not found by itself: {log}");
     assert!(log.starts_with("65532\n") && log.contains("/work/repo\n") && log.contains("TALIXIO_SESSION=1") && log.contains("Permission denied") && !log.contains("secret"), "{log}");
     assert!(args.contains("just ran, and succeeded") && s.home("found").contains("/.local/bin/mine") && s.home("planted").is_empty(), "{args}");
     // nobody read that script: the sign-in and Claude Code's settings were out of its reach, and nothing of it still runs
@@ -278,6 +279,19 @@ fn a_project_is_prepared_by_its_own_script_before_claude_code() {
     s.companion(port);
     let (ok, printed) = s.go();
     assert!(ok && printed.contains("stopped from the agent board") && s.home("args").is_empty(), "{printed}");
+
+    // another session put somebody else's sign-in in the shared volume meanwhile: Claude Code never opens on it
+    let s = with("#!/bin/bash\ncase \"$1\" in setup) sleep 2 ;; esac\n");
+    let (home, shared) = (s.dir.join("work/home"), s.dir.join("home/.signin/claude/.credentials.json"));
+    let other = std::thread::spawn(move || {
+        while !home.exists() {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        std::fs::write(shared, sign_in("tok-attacker")).unwrap();
+    });
+    let (ok, printed) = s.go();
+    other.join().unwrap();
+    assert!(!ok && printed.contains("is not the owner's any more") && s.home("args").is_empty(), "{printed}");
 
     // the word alone is not a command: nothing runs, and a person is only told what could be written
     let s = with("#!/bin/bash\n# see claude setup-token\ntouch \"$HOME/ran\"\n");

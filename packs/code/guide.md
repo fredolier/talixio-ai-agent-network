@@ -48,8 +48,13 @@ with the model you give it, without Claude Code ("An agent that codes itself", b
   container. A `target` folder grows to tens of GB: `CARGO_INCREMENTAL=0`, `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0`
   divided one project's by nearly ten. One heavy session at a time on a small machine.
 - `bubblewrap` and the sandbox of Claude Code do not work in a session, and are not in the image: Docker refuses a container
-  what they are made of. Opening it would weaken the wall between the session and the machine. Do not run code you do not
-  trust in a session: it could read the Claude sign-in.
+  what they are made of. Opening it would weaken the wall between the session and the machine.
+- **Code nobody trusts yet** (a project under audit, an unknown package) is run with `run-apart <folder> <script file>`: a copy of
+  the folder, a second account that reaches no network at all, not even the container's own, and that can read nothing of Claude
+  Code's: sign-in, settings, notes, project. Ten minutes at most, one run at a time, 1 GB of files; the end of what it printed comes back, the rest is
+  thrown away. A session with a list of hosts has it (every live one does), and Claude Code is told to use it: that is
+  advice, nothing forces it to. Tests that open a local server do not work there. Same container all the same: code that would
+  break out of a container has the same wall in front of it, and it can still use up the session's memory, processors or disk.
 - `postgres-start <database>…` starts a PostgreSQL 15 inside the container, without a password, that nothing outside reaches, and
   prints its address: for a project whose tests need a database. It is empty at each new container: the project's migrations fill it.
 - A session that changed a page and never started the browser is sent back once to open it, after its work was pushed. It

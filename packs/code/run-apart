@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Runs a script on a copy of a folder, apart from the session: another account, no network at all, nothing of the session
+# within reach (apart.sh). Prints the end of what it printed, and ends with its status. The copy is thrown away.
+# Usage: run-apart <folder> <script file>
+set -euo pipefail
+[ $# -eq 2 ] && [ -d "$1" ] && [ -f "$2" ] || { echo "usage: run-apart <folder> <script file>" >&2; exit 2; }
+[ -d "$HOME/apart" ] || { echo "run-apart: not available in this session" >&2; exit 125; }
+at="$HOME/apart/$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+mkdir -m 700 "$at"; trap 'rm -rf "${at:?}"' EXIT
+tar -C "$1" -cf "$at/files.tar" .
+cp "$2" "$at/script"
+# « alive », touched while somebody waits: the run is stopped when it no longer is
+touch "$at/alive" "$at/request"
+until [ -f "$at/answer" ]; do sleep 1; touch "$at/alive"; done
+status="$(head -n 1 "$at/answer")"
+tail -n +2 "$at/answer"
+[[ "$status" =~ ^[0-9]{1,3}$ ]] || status=125
+echo "run-apart: ended with status $status" >&2
+exit "$status"
